@@ -25,6 +25,12 @@ As coleções de Streaming agrupam séries por emissora ou plataforma de origem.
 
 Nos títulos com progresso registrado pelo Social, o relógio laranja mostra quanto falta para atingir 90% de cobertura. Clique nele para conferir os horários sem registro. O final usa a duração do catálogo, que pode variar entre edições. Uma lacuna pode indicar uma falha de sincronização.
 
+## Assistir juntos e favoritos
+
+Quando alguém estiver reproduzindo o título da sessão, abra a pílula com as fotos dos participantes e escolha **Entrar na reprodução**. Selecione sua fonte para acompanhar o grupo no ponto atual. No Windows, o carregamento local não pausa automaticamente o grupo. Os comandos manuais continuam seguindo as permissões da sala.
+
+Em **Editar perfil → Editar favoritos**, arraste um cartão até a posição desejada. Os três primeiros aparecem em destaque. Clique em **Aplicar** e depois em **Salvar** no perfil.
+
 ## Atualização
 
 A partir da versão 0.1.54-alpha o Apex consulta as versões deste repositório ao abrir. Quando houver uma versão mais recente, confirme o download no aplicativo. Ele valida o instalador e abre o assistente do Windows. A confirmação do Windows pode ser necessária. Não é preciso entrar no GitHub.

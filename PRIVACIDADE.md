@@ -17,6 +17,10 @@ Nome, foto, capa e favoritos podem ser exibidos no perfil. Ajuste a visibilidade
 
 Você pode usar o catálogo sem conectar o Trakt, desconectar integrações nas configurações e revogar o acesso no [Trakt](https://app.trakt.tv/settings/apps). Revogar uma autorização interrompe o acesso futuro. Os dados já sincronizados permanecem nos serviços correspondentes até que sejam removidos conforme os controles e as políticas de cada serviço. Remover o programa não apaga automaticamente os dados remotos.
 
+## Retenção
+
+Configurações e arquivos locais permanecem até você removê-los ou limpar os dados do aplicativo. O cache pode ser substituído conforme o uso. O Social guarda as preferências, os favoritos e os registros de progresso e conquistas enquanto o perfil estiver ativo ou até a exclusão desses dados. Desconectar o Trakt não solicita a exclusão do perfil Social.
+
 ## Contato
 
 Para solicitar informações, correção ou exclusão dos dados do Social do Apex, [abra um pedido de contato com o mantenedor](https://github.com/TheusReis/Apex/issues/new) sem incluir dados pessoais. O pedido é público. Combine um canal privado antes de fornecer detalhes da conta. Nunca publique senhas, tokens ou códigos de acesso. Para dados mantidos diretamente pelo Trakt, Nuvio ou outros serviços, use também os canais do respectivo provedor.
