@@ -5,8 +5,7 @@
  * NuvioDeck (https://github.com/kllakm/NuvioDeck, GPLv3); the polling backends are adapted to run
  * on this app's supported desktop platforms:
  *
- * - Windows: XInput 1.4 / 1.3 / 9.1.0 (Xbox and XInput-compatible pads).
- * - Linux / macOS: SDL2 GameController API through JNA (Xbox, DualSense, DualShock, Switch Pro).
+ * SDL2 handles native gamepads on Windows, Linux and macOS. XInput is the Windows fallback.
  *
  * Both backends normalise their input into the same events and feed [ControllerManager], so the
  * spatial focus engine is platform independent.
@@ -23,7 +22,10 @@ import com.sun.jna.Native
 import com.sun.jna.Pointer
 import com.sun.jna.Structure
 import com.sun.jna.ptr.IntByReference
+import java.awt.EventQueue
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -58,7 +60,7 @@ internal object DesktopControllerInput {
             {
                 runCatching {
                     when (DesktopHostOs.current) {
-                        DesktopHostOs.WINDOWS -> runXInputLoop()
+                        DesktopHostOs.WINDOWS -> if (!runSdlLoop()) runXInputLoop() else Unit
                         DesktopHostOs.LINUX, DesktopHostOs.MACOS -> runSdlLoop()
                         else -> Unit
                     }
@@ -203,8 +205,7 @@ internal object DesktopControllerInput {
      * Keeps a pad from driving the app while another application is in front, where a game would
      * otherwise also pause, seek or close the player.
      */
-    internal class ForegroundGate {
-        private var inForeground = true
+    internal class ForegroundGate(private var inForeground: Boolean = true) {
 
         /** Returns whether this poll's input should reach the app. */
         fun allow(
@@ -357,8 +358,11 @@ internal object DesktopControllerInput {
     private fun runXInputLoop() {
         val xinput = loadXInput() ?: return
         val state = XInputState()
-        val input = PadState()
-        val analog = AnalogScrollState()
+        val dispatch: (ControllerEvent) -> Unit = { event ->
+            EventQueue.invokeLater { DesktopPadRouter.dispatch(event) }
+        }
+        val input = PadState(dispatch)
+        val analog = AnalogScrollState(dispatch)
         val gate = ForegroundGate()
         var connectedIndex = -1
         var rescanAt = 0L
@@ -385,6 +389,7 @@ internal object DesktopControllerInput {
             if (rc != 0) {
                 if (rc == ERROR_DEVICE_NOT_CONNECTED) {
                     log.i { "controller disconnected" }
+                    EventQueue.invokeLater { DesktopPadRouter.cancel() }
                     input.reset()
                     connectedIndex = -1
                 }
@@ -436,6 +441,7 @@ internal object DesktopControllerInput {
     // ------------------------------------------------------------------ Linux/macOS: SDL2
 
     interface Sdl2Library : Library {
+        fun SDL_SetHint(name: String, value: String): Int
         fun SDL_Init(flags: Int): Int
         fun SDL_QuitSubSystem(flags: Int)
         fun SDL_PumpEvents()
@@ -449,8 +455,16 @@ internal object DesktopControllerInput {
         fun SDL_GameControllerGetButton(controller: Pointer, button: Int): Int
         fun SDL_GameControllerGetAxis(controller: Pointer, axis: Int): Short
         fun SDL_GameControllerName(controller: Pointer): String?
+        fun SDL_GameControllerGetType(controller: Pointer): Int
+        fun SDL_GameControllerGetVendor(controller: Pointer): Short
+        fun SDL_GameControllerGetSerial(controller: Pointer): String?
+        fun SDL_GameControllerGetJoystick(controller: Pointer): Pointer?
+        fun SDL_JoystickCurrentPowerLevel(joystick: Pointer): Int
     }
 
+    private const val SDL_CONTROLLER_TYPE_PS5 = 7
+    private const val SDL_JOYSTICK_POWER_WIRED = 4
+    private const val SONY_VENDOR_ID = 0x054c
     private const val SDL_INIT_JOYSTICK = 0x00000200
     private const val SDL_INIT_GAMECONTROLLER = 0x00002000
 
@@ -459,6 +473,7 @@ internal object DesktopControllerInput {
     private const val SDL_CONTROLLER_BUTTON_X = 2
     private const val SDL_CONTROLLER_BUTTON_Y = 3
     private const val SDL_CONTROLLER_BUTTON_BACK = 4
+    private const val SDL_CONTROLLER_BUTTON_GUIDE = 5
     private const val SDL_CONTROLLER_BUTTON_START = 6
     private const val SDL_CONTROLLER_BUTTON_LEFTSTICK = 7
     private const val SDL_CONTROLLER_BUTTON_RIGHTSTICK = 8
@@ -468,6 +483,7 @@ internal object DesktopControllerInput {
     private const val SDL_CONTROLLER_BUTTON_DPAD_DOWN = 12
     private const val SDL_CONTROLLER_BUTTON_DPAD_LEFT = 13
     private const val SDL_CONTROLLER_BUTTON_DPAD_RIGHT = 14
+    private const val SDL_CONTROLLER_BUTTON_TOUCHPAD = 20
 
     private const val SDL_CONTROLLER_AXIS_LEFTX = 0
     private const val SDL_CONTROLLER_AXIS_LEFTY = 1
@@ -477,6 +493,12 @@ internal object DesktopControllerInput {
     private const val SDL_CONTROLLER_AXIS_TRIGGERRIGHT = 5
 
     private fun loadSdl2(): Sdl2Library? {
+        if (DesktopHostOs.current == DesktopHostOs.WINDOWS) {
+            return runCatching {
+                val dll = Native.extractFromResourcePath("/native/controller/SDL2.dll")
+                Native.load(dll.absolutePath, Sdl2Library::class.java)
+            }.onFailure { log.w(it) { "Bundled SDL2 unavailable; falling back to XInput" } }.getOrNull()
+        }
         val candidates = listOf(
             "SDL2",
             "SDL2-2.0.so.0",
@@ -496,18 +518,31 @@ internal object DesktopControllerInput {
         return null
     }
 
-    private fun runSdlLoop() {
-        val sdl = loadSdl2() ?: return
+    private fun runSdlLoop(): Boolean {
+        val sdl = loadSdl2() ?: return false
+        val windows = DesktopHostOs.current == DesktopHostOs.WINDOWS
+        if (windows) {
+            // SDL 2.32.10 Raw Input accumulates Win32 USER objects while polling even with
+            // a DualSense on HIDAPI. Windows eventually refuses to create UI objects.
+            // HIDAPI and the XInput backend remain available with Raw Input disabled.
+            sdl.SDL_SetHint("SDL_JOYSTICK_RAWINPUT", "0")
+            sdl.SDL_SetHint("SDL_JOYSTICK_HIDAPI_PS5", "1")
+            sdl.SDL_SetHint("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1")
+        }
         if (sdl.SDL_Init(SDL_INIT_JOYSTICK or SDL_INIT_GAMECONTROLLER) != 0) {
-            log.w { "SDL_Init failed - controller disabled" }
-            return
+            log.w { "SDL_Init failed" }
+            return false
         }
 
         // Every attached pad is polled with its own edge-detection state, so an Xbox pad and a
         // DualSense can be connected at the same time without one masking the other's inputs.
         val controllers = LinkedHashMap<Int, Pointer>()
         val padStates = HashMap<Int, PadState>()
-        val analog = AnalogScrollState()
+        val foregroundGates = HashMap<Int, ForegroundGate>()
+        val idleByPad = HashMap<Int, DualSenseIdle>()
+        val idleEligibility = ConcurrentHashMap<Int, AtomicLong>()
+        val idleClock = kotlin.time.TimeSource.Monotonic.markNow()
+        val analog = AnalogScrollState { event -> EventQueue.invokeLater { DesktopPadRouter.dispatch(event) } }
         var lastScan = 0L
 
         try {
@@ -525,8 +560,17 @@ internal object DesktopControllerInput {
                     detached.forEach { (instanceId, pad) ->
                         runCatching { sdl.SDL_GameControllerClose(pad) }
                         controllers.remove(instanceId)
-                        padStates.remove(instanceId)
+                        EventQueue.invokeLater { DesktopPadRouter.cancel() }
+                        padStates.remove(instanceId)?.reset()
+                        foregroundGates.remove(instanceId)
+                        idleByPad.remove(instanceId)
+                        idleEligibility.remove(instanceId)
                         log.i { "controller disconnected (instance $instanceId)" }
+                    }
+                    ControllerManager.updateConnectedCount(controllers.size)
+                    if (controllers.isEmpty()) {
+                        analog.stop()
+                        ControllerManager.updateControllerGlyphs(false)
                     }
                 }
 
@@ -544,10 +588,25 @@ internal object DesktopControllerInput {
                         if (controllers.containsKey(key)) continue
                         val opened = runCatching { sdl.SDL_GameControllerOpen(index) }.getOrNull() ?: continue
                         controllers[key] = opened
-                        padStates[key] = PadState()
+                        val dualSense = runCatching { sdl.SDL_GameControllerGetType(opened) }
+                            .getOrDefault(0) == SDL_CONTROLLER_TYPE_PS5
+                        if (windows && dualSense && sdl.SDL_GameControllerGetVendor(opened).toInt() == SONY_VENDOR_ID) {
+                            idleByPad[key] = DualSenseIdle()
+                            idleEligibility[key] = AtomicLong()
+                        }
+                        padStates[key] = PadState { event ->
+                            EventQueue.invokeLater {
+                                if (event is ControllerEvent.ButtonPressed || event is ControllerEvent.Navigate) {
+                                    ControllerManager.updateControllerGlyphs(dualSense)
+                                }
+                                DesktopPadRouter.dispatch(event)
+                            }
+                        }
+                        foregroundGates[key] = ForegroundGate(inForeground = false)
                         val name = runCatching { sdl.SDL_GameControllerName(opened) }.getOrNull()
                         log.i { "controller connected (instance $key): ${name ?: "unknown"}" }
                     }
+                    ControllerManager.updateConnectedCount(controllers.size)
                 }
 
                 if (controllers.isNotEmpty()) {
@@ -556,15 +615,15 @@ internal object DesktopControllerInput {
                     var ax = 0f
                     var ay = 0f
 
+                    val foreground = !windows || isAppInForeground()
                     controllers.forEach { (instanceId, pad) ->
-                        val padState = padStates.getOrPut(instanceId) { PadState() }
+                        val padState = padStates.getValue(instanceId)
                         val directions = HashSet<ControllerDirection>()
                         val buttons = HashSet<XboxButton>()
 
                         fun pressed(button: Int) = sdl.SDL_GameControllerGetButton(pad, button) != 0
                         fun axis(value: Int) = sdl.SDL_GameControllerGetAxis(pad, value) / 32768f
-                        fun trigger(value: Int) =
-                            (sdl.SDL_GameControllerGetAxis(pad, value).toInt() + 32768) / 65535f
+                        fun trigger(value: Int) = sdl.SDL_GameControllerGetAxis(pad, value) / 32767f
 
                         directions += directionsFromAxes(
                             axis(SDL_CONTROLLER_AXIS_LEFTX),
@@ -589,10 +648,35 @@ internal object DesktopControllerInput {
                         if (trigger(SDL_CONTROLLER_AXIS_TRIGGERLEFT) >= 0.55f) buttons += XboxButton.LT
                         if (trigger(SDL_CONTROLLER_AXIS_TRIGGERRIGHT) >= 0.55f) buttons += XboxButton.RT
 
-                        padState.update(directions, buttons, now)
-
                         val padAx = axis(SDL_CONTROLLER_AXIS_RIGHTX)
                         val padAy = axis(SDL_CONTROLLER_AXIS_RIGHTY)
+                        idleByPad[instanceId]?.let { idle ->
+                            val activity = directions.isNotEmpty() || buttons.isNotEmpty() ||
+                                abs(padAx) >= ANALOG_SCROLL_DEADZONE || abs(padAy) >= ANALOG_SCROLL_DEADZONE ||
+                                trigger(SDL_CONTROLLER_AXIS_TRIGGERLEFT) >= ANALOG_SCROLL_DEADZONE ||
+                                trigger(SDL_CONTROLLER_AXIS_TRIGGERRIGHT) >= ANALOG_SCROLL_DEADZONE ||
+                                pressed(SDL_CONTROLLER_BUTTON_GUIDE) || pressed(SDL_CONTROLLER_BUTTON_TOUCHPAD)
+                            val eligibility = idleEligibility.getValue(instanceId)
+                            if (activity || !foreground) eligibility.incrementAndGet()
+                            if (idle.update(idleClock.elapsedNow().inWholeMilliseconds, foreground, activity)) {
+                                val joystick = sdl.SDL_GameControllerGetJoystick(pad)
+                                val address = dualSenseBluetoothAddress(sdl.SDL_GameControllerGetSerial(pad))
+                                if (joystick != null && address != null &&
+                                    sdl.SDL_JoystickCurrentPowerLevel(joystick) != SDL_JOYSTICK_POWER_WIRED
+                                ) {
+                                    val ticket = eligibility.get()
+                                    WindowsDualSenseDisconnect.request(address) {
+                                        running && idleEligibility[instanceId] === eligibility &&
+                                            ticket == eligibility.get() && isAppInForeground()
+                                    }
+                                }
+                            }
+                        }
+                        if (!foregroundGates.getValue(instanceId).allow(foreground, padState, analog, directions, buttons)) {
+                            return@forEach
+                        }
+                        padState.update(directions, buttons, now)
+
                         if (abs(padAx) > abs(ax)) ax = padAx
                         if (abs(padAy) > abs(ay)) ay = padAy
                     }
@@ -607,9 +691,17 @@ internal object DesktopControllerInput {
                 val sleepMs = if (controllers.isEmpty()) 250L else POLL_INTERVAL_MS.coerceAtLeast(1L)
                 Thread.sleep(sleepMs)
             }
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
         } finally {
+            idleEligibility.clear()
+            padStates.values.forEach { it.releaseAll() }
+            analog.stop()
+            ControllerManager.updateConnectedCount(0)
+            ControllerManager.updateControllerGlyphs(false)
             controllers.values.forEach { runCatching { sdl.SDL_GameControllerClose(it) } }
             runCatching { sdl.SDL_QuitSubSystem(SDL_INIT_JOYSTICK or SDL_INIT_GAMECONTROLLER) }
         }
+        return true
     }
 }

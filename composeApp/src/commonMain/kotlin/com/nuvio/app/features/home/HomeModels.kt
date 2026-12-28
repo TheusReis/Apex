@@ -27,6 +27,8 @@ data class MetaPreview(
     val ageRating: String? = null,
     val language: String? = null,
     val externalRatings: List<MetaExternalRating> = emptyList(),
+    val previewCast: List<String> = emptyList(),
+    val previewAwards: String? = null,
 )
 
 fun MetaPreview.stableKey(): String = "$type:$id"

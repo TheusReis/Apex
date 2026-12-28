@@ -1,5 +1,10 @@
 package com.nuvio.app.core.ui
 
+import com.nuvio.app.LocalDesktopTvMode
+import com.nuvio.app.ProfileCardShape
+import com.nuvio.app.ProfileControlFill
+import com.nuvio.app.ProfileWhite
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
@@ -83,19 +88,26 @@ fun NuvioScreen(
     topPadding: Dp? = null,
     listState: LazyListState = rememberLazyListState(),
     onReorder: ((fromKey: Any, toKey: Any) -> Boolean)? = null,
+    showDesktopScrollbar: Boolean = true,
+    transparentBackground: Boolean = false,
+    bottomPadding: Dp? = null,
+    alignFocusedItemToStart: Boolean = false,
     content: LazyListScope.() -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val scrollViewportModifier = if (isDesktop) {
-        com.nuvio.app.controller.RegisterControllerVerticalScroll(lazyListState = listState)
+        com.nuvio.app.controller.RegisterControllerVerticalScroll(
+            lazyListState = listState,
+            alignFocusedItemToStart = alignFocusedItemToStart,
+        )
     } else {
         Modifier
     }
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(tokens.colors.background),
+            .then(if (transparentBackground) Modifier else Modifier.background(tokens.colors.background)),
     ) {
         NuvioReorderableLazyColumn(
             state = listState,
@@ -109,7 +121,7 @@ fun NuvioScreen(
                 start = horizontalPadding,
                 top = topPadding ?: tokens.spacing.screenTop + statusBarTop + nuvioPlatformExtraTopPadding,
                 end = horizontalPadding,
-                bottom = nuvioSafeBottomPadding(tokens.spacing.screenBottom),
+                bottom = nuvioSafeBottomPadding(bottomPadding ?: tokens.spacing.screenBottom),
             ).withVerticalBar(),
             scrollThresholdPadding = PaddingValues(
                 top = statusBarTop + nuvioPlatformExtraTopPadding + NuvioTokens.Space.s64,
@@ -117,13 +129,13 @@ fun NuvioScreen(
             ),
             content = content,
         )
-        NuvioDesktopVerticalScrollbar(
-            state = listState,
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .fillMaxHeight()
-                .padding(vertical = 8.dp, horizontal = 4.dp),
-        )
+        if (showDesktopScrollbar) {
+            NuvioDesktopVerticalScrollbar(
+                state = listState,
+                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight()
+                    .padding(vertical = 8.dp, horizontal = 4.dp),
+            )
+        }
     }
 }
 
@@ -207,7 +219,7 @@ fun NuvioScreenHeader(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(tokens.spacing.controlGap),
             ) {
-                if (onBack != null) {
+                if (onBack != null && LocalDesktopTvMode.current?.enabled != true) {
                     IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -309,6 +321,18 @@ fun NuvioIconActionButton(
 }
 
 @Composable
+internal fun TvScreenBackButton(onBack: () -> Unit, modifier: Modifier = Modifier) {
+    IconButton(
+        onClick = onBack,
+        modifier = modifier.size(32.dp).background(ProfileControlFill, ProfileCardShape)
+            .nuvioFocusBorder(ProfileCardShape).tvPadAction(onSelect = onBack),
+    ) {
+        Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(Res.string.action_back),
+            Modifier.size(17.dp), tint = ProfileWhite)
+    }
+}
+
+@Composable
 fun NuvioBackButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -320,6 +344,7 @@ fun NuvioBackButton(
     iconSize: Dp = NuvioTokens.Icon.md,
     contentDescription: String = stringResource(Res.string.action_back),
 ) {
+    if (LocalDesktopTvMode.current?.enabled == true) return
     if (LocalUseNativeNavigation.current && !LocalNativeNavigationBarHidden.current) return
     val effectiveContainerColor = if (isDesktop && !showContainerOnDesktop) Color.Transparent else containerColor
 
@@ -354,6 +379,7 @@ fun NuvioPrimaryButton(
         modifier = modifier
             .fillMaxWidth()
             .height(NuvioTokens.Space.s48 + NuvioTokens.Space.s4)
+            .tvPadAction(enabled, onClick)
             .nuvioFocusBorder(tokens.shapes.button),
         enabled = enabled,
         shape = tokens.shapes.button,

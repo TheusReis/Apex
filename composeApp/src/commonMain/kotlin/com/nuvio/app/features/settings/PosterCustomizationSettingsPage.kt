@@ -1,5 +1,6 @@
 package com.nuvio.app.features.settings
 
+import com.nuvio.app.core.ui.tvPadAction
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -475,33 +476,48 @@ private fun CardDepthFineTuneSheet(
                 sheenStrength = draftSheen,
                 edgeCoverage = draftCoverage,
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = "${stringResource(Res.string.settings_card_depth_edge_value)}: ${formatDepthPercentage(draftEdge)}",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
+            if (com.nuvio.app.LocalDesktopTvMode.current?.enabled == true) {
+                Text(stringResource(Res.string.settings_card_depth_edge_value) + " · " + formatDepthPercentage(draftEdge))
+                Slider(
+                    value = draftEdge, onValueChange = { draftEdge = it },
+                    valueRange = 0f..70f, steps = 69,
+                    onValueChangeFinished = { CardDepthStyleRepository.setEdgeStrength(draftEdge.roundToInt()) },
                 )
-                Text(
-                    text = "${stringResource(Res.string.settings_card_depth_sheen_value)}: ${formatDepthPercentage(draftSheen)}",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
+                Text(stringResource(Res.string.settings_card_depth_sheen_value) + " · " + formatDepthPercentage(draftSheen))
+                Slider(
+                    value = draftSheen, onValueChange = { draftSheen = it },
+                    valueRange = 0f..25f, steps = 24,
+                    onValueChangeFinished = { CardDepthStyleRepository.setSheenStrength(draftSheen.roundToInt()) },
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "${stringResource(Res.string.settings_card_depth_edge_value)}: ${formatDepthPercentage(draftEdge)}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "${stringResource(Res.string.settings_card_depth_sheen_value)}: ${formatDepthPercentage(draftSheen)}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                CardDepthTuningPad(
+                    edgeStrength = draftEdge,
+                    sheenStrength = draftSheen,
+                    onChange = { edge, sheen ->
+                        draftEdge = edge
+                        draftSheen = sheen
+                    },
+                    onCommit = { edge, sheen ->
+                        CardDepthStyleRepository.setEdgeStrength(edge.roundToInt())
+                        CardDepthStyleRepository.setSheenStrength(sheen.roundToInt())
+                    },
                 )
             }
-            CardDepthTuningPad(
-                edgeStrength = draftEdge,
-                sheenStrength = draftSheen,
-                onChange = { edge, sheen ->
-                    draftEdge = edge
-                    draftSheen = sheen
-                },
-                onCommit = { edge, sheen ->
-                    CardDepthStyleRepository.setEdgeStrength(edge.roundToInt())
-                    CardDepthStyleRepository.setSheenStrength(sheen.roundToInt())
-                },
-            )
             Text(
                 text = "${stringResource(Res.string.settings_card_depth_coverage_value)}: ${formatDepthPercentage(draftCoverage)}",
                 style = MaterialTheme.typography.labelLarge,
@@ -963,11 +979,13 @@ private fun PosterStyleOptionRow(
         )
 
         FlowRow(
+            modifier = Modifier.tvChoiceRow(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             options.forEach { option ->
                 FilterChip(
+                    modifier = Modifier.tvPadAction { onSelected(option.value) },
                     selected = option.value == selectedValue,
                     onClick = { onSelected(option.value) },
                     label = { Text(option.label) },

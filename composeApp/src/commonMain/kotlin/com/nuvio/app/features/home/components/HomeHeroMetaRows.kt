@@ -78,6 +78,7 @@ internal fun HomeHeroMetaRows(
             horizontalArrangement = rowArrangement,
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (isDesktop) com.nuvio.app.features.cinema.CinemaHint(item)
             HeroMetaText(text = typeLabel)
             genre?.let {
                 HeroMetaDot()

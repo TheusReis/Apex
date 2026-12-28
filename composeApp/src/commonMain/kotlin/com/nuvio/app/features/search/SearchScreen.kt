@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.controller.ControllerFocusZone
 import com.nuvio.app.controller.ControllerManager
+import com.nuvio.app.controller.TvControllerHintSafeArea
 import com.nuvio.app.controller.controllerFocusable
 import com.nuvio.app.core.network.NetworkCondition
 import com.nuvio.app.core.network.NetworkStatusRepository
@@ -96,7 +97,7 @@ import nuvio.composeapp.generated.resources.compose_search_remove_recent_search
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-fun SearchScreen(
+internal fun SearchScreen(
     modifier: Modifier = Modifier,
     topChromePadding: Dp? = null,
     listState: LazyListState = rememberLazyListState(),
@@ -104,6 +105,7 @@ fun SearchScreen(
     onPosterLongClick: ((MetaPreview) -> Unit)? = null,
     searchFocusRequestCount: Int = 0,
     scrollToTopRequests: Flow<Unit> = emptyFlow(),
+    dockSearch: DockSearchState? = null,
 ) {
     val focusRequester = remember { FocusRequester() }
     var isSearchFocused by remember { mutableStateOf(false) }
@@ -111,14 +113,14 @@ fun SearchScreen(
     ScreenActivityEffect(listState) { screenActive ->
         if (!screenActive) {
             isSearchFocused = false
-            focusRequester.freeFocus()
+            if (dockSearch == null) focusRequester.freeFocus()
             listState.stopScroll()
         }
     }
 
     var handledFocusRequests by rememberSaveable { mutableStateOf(0) }
     ScreenActivityEffect(searchFocusRequestCount) { screenActive ->
-        if (screenActive && searchFocusRequestCount > 0) {
+        if (dockSearch == null && screenActive && searchFocusRequestCount > 0) {
             val fresh = searchFocusRequestCount > handledFocusRequests
             handledFocusRequests = searchFocusRequestCount
             if (fresh || !ControllerManager.isNavigationActive.value) {
@@ -130,7 +132,7 @@ fun SearchScreen(
     LaunchedEffect(Unit) {
         AddonRepository.initialize()
         WatchedRepository.ensureLoaded()
-        SearchHistoryRepository.ensureLoaded()
+        if (dockSearch == null) SearchHistoryRepository.ensureLoaded()
     }
 
     val addonsUiState by AddonRepository.uiState.collectAsStateWithLifecycle()
@@ -144,7 +146,8 @@ fun SearchScreen(
     val watchedUiState by WatchedRepository.uiState.collectAsStateWithLifecycle()
     val fullyWatchedSeriesKeys by WatchedRepository.fullyWatchedSeriesKeys.collectAsStateWithLifecycle()
     val networkStatusUiState by NetworkStatusRepository.uiState.collectAsStateWithLifecycle()
-    var query by rememberSaveable { mutableStateOf("") }
+    var standaloneQuery by rememberSaveable { mutableStateOf("") }
+    val query = dockSearch?.query ?: standaloneQuery
     var lastRequestedQuery by rememberSaveable { mutableStateOf<String?>(null) }
     var observedOfflineState by remember { mutableStateOf(false) }
     val discoverInFocus by remember(query, listState) {
@@ -186,13 +189,13 @@ fun SearchScreen(
         }
     }
 
-    ScreenActivityEffect(listState, query, discoverUiState.canLoadMore, discoverUiState.isLoading) { screenActive ->
+    ScreenActivityEffect(listState, query, discoverUiState.nextSkip, discoverUiState.isLoading) { screenActive ->
         if (!screenActive || query.isNotBlank()) return@ScreenActivityEffect
 
         snapshotFlow { listState.layoutInfo }
             .map { layoutInfo ->
                 val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-                lastVisible >= layoutInfo.totalItemsCount - 4
+                lastVisible >= 0 && lastVisible >= layoutInfo.totalItemsCount - 4
             }
             .distinctUntilChanged()
             .filter { it && discoverUiState.canLoadMore && !discoverUiState.isLoading }
@@ -201,8 +204,8 @@ fun SearchScreen(
             }
     }
 
-    ScreenActivityEffect(query, lastRequestedQuery, uiState.isLoading, uiState.sections) { screenActive ->
-        if (!screenActive) return@ScreenActivityEffect
+    ScreenActivityEffect(dockSearch, query, lastRequestedQuery, uiState.isLoading, uiState.sections) { screenActive ->
+        if (!screenActive || dockSearch != null) return@ScreenActivityEffect
         val normalizedQuery = query.trim()
         if (normalizedQuery.isBlank()) return@ScreenActivityEffect
         if (lastRequestedQuery != normalizedQuery) return@ScreenActivityEffect
@@ -267,10 +270,29 @@ fun SearchScreen(
             else -> stringResource(Res.string.compose_nav_search)
         }
 
+        if (dockSearch != null) {
+            TvSearchWorkspace(
+                query, listState, uiState, discoverUiState,
+                waiting = query.isNotBlank() && lastRequestedQuery != query.trim(),
+                loadingSources = addonManifestsLoading, network = networkStatusUiState.condition,
+                watched = watchedUiState.watchedKeys, completed = fullyWatchedSeriesKeys,
+                submitted = dockSearch.submission, onHandled = dockSearch::consumeSubmission,
+                onRetry = {
+                    NetworkStatusRepository.requestRefresh(force = true)
+                    if (addonsUiState.addons.firstEnabledManifestError() != null) AddonRepository.refreshAll()
+                    else if (query.isBlank()) SearchRepository.refreshDiscover(addonsUiState.addons, forceRefresh = true)
+                    else SearchRepository.search(query.trim(), addonsUiState.addons, forceRefresh = true)
+                },
+                onPosterClick = onPosterClick, onPosterLongClick = onPosterLongClick,
+                topChromePadding = topChromePadding ?: 0.dp,
+            )
+            return@BoxWithConstraints
+        }
         NuvioScreen(
             horizontalPadding = 0.dp,
             topPadding = if (topChromePadding != null) 0.dp else null,
             listState = listState,
+            showDesktopScrollbar = true,
             modifier = Modifier.fillMaxSize(),
         ) {
         stickyHeader {
@@ -295,7 +317,7 @@ fun SearchScreen(
                             value = query,
                             onValueChange = {
                                 focusRequester.captureFocus()
-                                query = it
+                                standaloneQuery = it
                             },
                             placeholder = stringResource(Res.string.compose_search_placeholder),
                             textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
@@ -316,7 +338,7 @@ fun SearchScreen(
                                 },
                             trailingContent = if (query.isNotBlank()) {
                                 {
-                                    IconButton(onClick = { query = "" }) {
+                                    IconButton(onClick = { standaloneQuery = "" }) {
                                         Icon(
                                             imageVector = Icons.Rounded.Close,
                                             contentDescription = stringResource(Res.string.compose_search_clear),
@@ -340,7 +362,7 @@ fun SearchScreen(
                 item(key = "recent_searches") {
                     SearchRecentSection(
                         recentSearches = recentSearches,
-                        onSearchPress = { recentQuery -> query = recentQuery },
+                        onSearchPress = { recentQuery -> standaloneQuery = recentQuery },
                         onRemoveSearch = SearchHistoryRepository::removeSearch,
                     )
                 }
@@ -444,7 +466,7 @@ fun SearchScreen(
 }
 
 @Composable
-private fun SearchEmptyStateCard(
+internal fun SearchEmptyStateCard(
     reason: SearchEmptyStateReason?,
     errorMessage: String?,
     networkCondition: NetworkCondition,
@@ -538,16 +560,31 @@ internal fun SearchRecentRow(
     onRemovePress: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val tvMode = com.nuvio.app.LocalDesktopTvMode.current?.enabled == true
+    val shape = RoundedCornerShape(16.dp)
+    val removeLabel = stringResource(Res.string.compose_search_remove_recent_search)
+    val focusId = recentSearchFocusId(query)
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .then(if (!tvMode) Modifier else Modifier.controllerFocusable(
+                id = focusId,
+                groupKey = focusId,
+                shape = shape,
+                selectLabel = query,
+                secondaryActionLabel = removeLabel,
+                focusBottomInset = TvControllerHintSafeArea,
+                onSelect = onSearchPress,
+                onSecondaryAction = onRemovePress,
+            ))
             .clickable(onClick = onSearchPress)
             .padding(vertical = 2.dp)
             .background(
-                color = MaterialTheme.colorScheme.background,
-                shape = RoundedCornerShape(16.dp),
+                color = if (tvMode) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.34f)
+                else MaterialTheme.colorScheme.background,
+                shape = shape,
             )
-            .padding(start = 2.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            .padding(start = if (tvMode) 16.dp else 2.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -562,9 +599,11 @@ internal fun SearchRecentRow(
         IconButton(onClick = onRemovePress) {
             Icon(
                 imageVector = Icons.Rounded.Close,
-                contentDescription = stringResource(Res.string.compose_search_remove_recent_search),
+                contentDescription = removeLabel,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
 }
+
+internal fun recentSearchFocusId(query: String): String = "search_recent:$query"

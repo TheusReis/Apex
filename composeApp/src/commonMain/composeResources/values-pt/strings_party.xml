@@ -83,4 +83,5 @@
     <string name="party_chat_new_messages">Novas mensagens</string>
     <string name="party_companion_chatting_as">A conversar como %1$s</string>
     <string name="party_companion_seat_left">O teu outro dispositivo saiu da sessão de visualização.</string>
+    <string name="party_tv_keyboard_hint">Seleciona o campo do código e carrega em × para abrir o teclado no ecrã.</string>
 </resources>

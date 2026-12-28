@@ -1,5 +1,9 @@
 package com.nuvio.app.features.details.components
 
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+
 import com.nuvio.app.core.ui.rememberAnimatedArtworkAnimation
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
@@ -33,6 +37,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import com.nuvio.app.core.ui.tvFocusGroup
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -50,7 +55,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -73,6 +81,7 @@ import com.nuvio.app.core.ui.backdropControlColor
 import com.nuvio.app.core.ui.nuvioCardDepth
 import com.nuvio.app.core.ui.nuvioDesktopDragScroll
 import com.nuvio.app.core.ui.nuvioFocusBorder
+import com.nuvio.app.core.ui.tvFocusAboveHints
 import com.nuvio.app.core.ui.nuvioHorizontalScrollBleed
 import com.nuvio.app.core.ui.posterCardClickable
 import com.nuvio.app.core.ui.secondaryClick
@@ -98,6 +107,9 @@ import org.jetbrains.compose.resources.stringResource
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 import com.nuvio.app.core.i18n.localizedEpisodeTitle
+import com.nuvio.app.gapsFor
+import com.nuvio.app.verifiedCinemaForActiveProfile
+import com.nuvio.app.features.cinema.VerifiedWatchBadge
 
 private val log = Logger.withTag("SeriesContent")
 
@@ -244,6 +256,7 @@ fun DetailSeriesContent(
                             onEpisodeLongPress = onEpisodeLongPress,
                         )
                     } else {
+                        val verified = verifiedCinemaForActiveProfile()
                         Column(
                             verticalArrangement = Arrangement.spacedBy(sizing.cardGap),
                         ) {
@@ -256,6 +269,8 @@ fun DetailSeriesContent(
                                 )
                                 EpisodeListCard(
                                     video = episode,
+                                    verified = verified?.hasSeal(meta.id, meta.imdbId, true, episode.season, episode.episode) == true,
+                                    gaps = verified?.gapsFor(meta.id, meta.imdbId, episode.season, episode.episode),
                                     fallbackImage = meta.background ?: meta.poster,
                                     progressEntry = progressByVideoId[episodeVideoId],
                                     imdbRating = episode.seasonEpisodeKey()?.let { episodeRatings[it] } ?: episode.rating,
@@ -341,6 +356,8 @@ internal fun DetailSeriesListEpisode(
         )
         EpisodeListCard(
             video = episode,
+            verified = verifiedCinemaForActiveProfile()?.hasSeal(meta.id, meta.imdbId, true, episode.season, episode.episode) == true,
+            gaps = verifiedCinemaForActiveProfile()?.gapsFor(meta.id, meta.imdbId, episode.season, episode.episode),
             fallbackImage = meta.background ?: meta.poster,
             progressEntry = progressByVideoId[episodeVideoId],
             imdbRating = episode.seasonEpisodeKey()?.let { episodeRatings[it] } ?: episode.rating,
@@ -376,7 +393,7 @@ private fun SeriesSeasonSelector(
     var seasonViewMode by remember {
         mutableStateOf(SeasonViewModeStorage.load() ?: SeasonViewMode.Posters)
     }
-    val hasSeasonPosters = seasons.any { season ->
+    val hasSeasonPosters = com.nuvio.app.LocalDesktopTvMode.current?.enabled != true && seasons.any { season ->
         resolveSeasonPoster(
             season = season,
             groupedEpisodes = groupedEpisodes,
@@ -492,6 +509,13 @@ private fun SeasonViewModeToggle(
     }
 }
 
+@Composable
+internal fun SeasonTabs(seasons: List<Int>, currentSeason: Int, onSelect: (Int) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        SeasonTextChipScrollRow(seasons, currentSeason, defaultSeriesContentSizing(maxWidth.value), 0.dp, onSelect, null, overArtwork = false)
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SeasonTextChipScrollRow(
@@ -501,6 +525,7 @@ private fun SeasonTextChipScrollRow(
     horizontalScrollPadding: Dp,
     onSelect: (Int) -> Unit,
     onLongPress: ((Int) -> Unit)?,
+    overArtwork: Boolean = com.nuvio.app.LocalDesktopTvMode.current?.enabled == true,
 ) {
     val seasonListState = rememberLazyListState()
     var hasPositionedSeasonRow by remember(seasons) { mutableStateOf(false) }
@@ -520,6 +545,7 @@ private fun SeasonTextChipScrollRow(
     LazyRow(
         state = seasonListState,
         modifier = Modifier
+            .tvFocusGroup(horizontal = true)
             .nuvioHorizontalScrollBleed(horizontalScrollPadding)
             .fillMaxWidth()
             .nuvioDesktopDragScroll(seasonListState)
@@ -535,10 +561,11 @@ private fun SeasonTextChipScrollRow(
                 modifier = Modifier
                     .clip(chipShape)
                     .background(
-                        if (isSelected) {
-                            backdropControlColor(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                        } else {
-                            Color.Transparent
+                        when {
+                            overArtwork && isSelected -> Color.White
+                            overArtwork -> Color.Transparent
+                            isSelected -> backdropControlColor(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                            else -> Color.Transparent
                         },
                     )
                     .nuvioFocusBorder(chipShape)
@@ -558,11 +585,15 @@ private fun SeasonTextChipScrollRow(
                     style = MaterialTheme.typography.bodyLarge.copy(
                         fontSize = sizing.seasonChipTextSize,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                        shadow = if (overArtwork && !isSelected) {
+                            Shadow(Color.Black, Offset(0f, 1f), blurRadius = 5f)
+                        } else null,
                     ),
-                    color = if (isSelected) {
-                        MaterialTheme.colorScheme.onBackground
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                    color = when {
+                        overArtwork && isSelected -> Color(0xFF101113)
+                        overArtwork -> Color.White.copy(alpha = .95f)
+                        isSelected -> MaterialTheme.colorScheme.onBackground
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
                 )
             }
@@ -599,6 +630,7 @@ private fun SeasonPosterScrollRow(
     LazyRow(
         state = seasonListState,
         modifier = Modifier
+            .tvFocusGroup(horizontal = true)
             .nuvioHorizontalScrollBleed(horizontalScrollPadding)
             .fillMaxWidth()
             .nuvioDesktopDragScroll(seasonListState)
@@ -644,10 +676,11 @@ private fun SeasonPosterButton(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
 ) {
+    var focused by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .width(sizing.seasonPosterWidth)
-            .nuvioFocusBorder(RoundedCornerShape(sizing.seasonPosterRadius))
+            .onFocusChanged { focused = it.isFocused }
             .posterCardClickable(onClick = onClick, onLongClick = onLongClick),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -665,7 +698,8 @@ private fun SeasonPosterButton(
                         Color.White.copy(alpha = 0.1f)
                     },
                     shape = RoundedCornerShape(sizing.seasonPosterRadius),
-                ),
+                )
+                .nuvioFocusBorder(RoundedCornerShape(sizing.seasonPosterRadius), focused),
         ) {
             if (imageUrl != null) {
                 AsyncImage(
@@ -731,6 +765,7 @@ private fun EpisodeHorizontalRow(
     onEpisodeLongPress: ((MetaVideo) -> Unit)?,
 ) {
     val rowMetrics = rememberEpisodeHorizontalCardMetrics(maxWidthDp)
+    val verified = verifiedCinemaForActiveProfile()
     val listState = rememberLazyListState()
     var hasPositioned by remember(episodes) { mutableStateOf(false) }
 
@@ -753,6 +788,7 @@ private fun EpisodeHorizontalRow(
     LazyRow(
         state = listState,
         modifier = Modifier
+            .tvFocusGroup(horizontal = true)
             .nuvioHorizontalScrollBleed(horizontalScrollPadding)
             .fillMaxWidth()
             .nuvioDesktopDragScroll(listState),
@@ -774,6 +810,8 @@ private fun EpisodeHorizontalRow(
             )
             EpisodeHorizontalCard(
                 video = episode,
+                verified = verified?.hasSeal(parentMetaId, null, true, episode.season, episode.episode) == true,
+                gaps = verified?.gapsFor(parentMetaId, null, episode.season, episode.episode),
                 fallbackImage = fallbackImage,
                 progressEntry = progressByVideoId[episodeVideoId],
                 imdbRating = episode.seasonEpisodeKey()?.let { episodeRatings[it] } ?: episode.rating,
@@ -798,6 +836,8 @@ private fun EpisodeHorizontalRow(
 @Composable
 private fun EpisodeHorizontalCard(
     video: MetaVideo,
+    verified: Boolean,
+    gaps: com.nuvio.app.PlaybackGaps?,
     fallbackImage: String?,
     progressEntry: WatchProgressEntry?,
     imdbRating: Double?,
@@ -837,6 +877,8 @@ private fun EpisodeHorizontalCard(
                 fallbackBorderAlpha = 0.12f,
             )
             .nuvioFocusBorder(cardShape)
+            .tvFocusAboveHints()
+            .tvEpisodeFocus(video.id, onClick != null)
             .posterCardClickable(
                 onClick = onClick,
                 onLongClick = onLongPress,
@@ -872,17 +914,19 @@ private fun EpisodeHorizontalCard(
                 ),
         )
 
-        NuvioAnimatedWatchedBadge(
-            isVisible = isWatched,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(metrics.contentPadding),
-        )
+        val watchedBadgeModifier = Modifier.align(Alignment.TopEnd).padding(metrics.contentPadding)
+        if (gaps != null) {
+            com.nuvio.app.GapBadge(gaps, watchedBadgeModifier)
+        } else if (verified) {
+            VerifiedWatchBadge(watchedBadgeModifier)
+        } else {
+            NuvioAnimatedWatchedBadge(isVisible = isWatched, modifier = watchedBadgeModifier)
+        }
 
         EpisodeAvailabilityBadge(
             video = video,
             modifier = Modifier
-                .align(if (isWatched) Alignment.TopStart else Alignment.TopEnd)
+                .align(if (isWatched || verified || gaps != null) Alignment.TopStart else Alignment.TopEnd)
                 .padding(metrics.contentPadding),
         )
 
@@ -1015,8 +1059,35 @@ private data class EpisodeHorizontalCardMetrics(
 private fun rememberEpisodeHorizontalCardMetrics(maxWidthDp: Float): EpisodeHorizontalCardMetrics {
     val posterCardStyle = rememberPosterCardStyleUiState()
     val userCornerRadius = posterCardStyle.cornerRadiusDp.dp
-    return remember(maxWidthDp, userCornerRadius) {
+    val tvMode = com.nuvio.app.LocalDesktopTvMode.current?.enabled == true
+    return remember(maxWidthDp, userCornerRadius, tvMode) {
         when {
+            tvMode -> {
+                val width = (maxWidthDp * 0.24f).dp.coerceIn(220.dp, 330.dp)
+                EpisodeHorizontalCardMetrics(
+                    rowHorizontalPadding = 0.dp,
+                    rowVerticalPadding = 4.dp,
+                    itemSpacing = 14.dp,
+                    cardWidth = width,
+                    cardHeight = width * 0.56f,
+                    cornerRadius = userCornerRadius,
+                    contentPadding = 12.dp,
+                    contentBottomPadding = 12.dp,
+                    titleTextSize = 16.sp,
+                    titleLineHeight = 20.sp,
+                    bodyTextSize = 12.sp,
+                    bodyLineHeight = 16.sp,
+                    overviewMaxLines = 2,
+                    metaTextSize = 11.sp,
+                    badgeTextSize = 10.sp,
+                    badgeRadius = 6.dp,
+                    badgeHorizontalPadding = 8.dp,
+                    badgeVerticalPadding = 4.dp,
+                    imdbLogoWidth = 24.dp,
+                    imdbLogoHeight = 12.dp,
+                )
+            }
+
             maxWidthDp >= 1300f -> EpisodeHorizontalCardMetrics(
                 rowHorizontalPadding = 0.dp,
                 rowVerticalPadding = 0.dp,
@@ -1193,6 +1264,8 @@ private fun ImdbEpisodeRatingBadge(
 @Composable
 private fun EpisodeListCard(
     video: MetaVideo,
+    verified: Boolean,
+    gaps: com.nuvio.app.PlaybackGaps?,
     fallbackImage: String?,
     progressEntry: WatchProgressEntry?,
     imdbRating: Double?,
@@ -1223,6 +1296,8 @@ private fun EpisodeListCard(
                 shape = cardShape,
             )
             .nuvioFocusBorder(cardShape)
+            .tvFocusAboveHints()
+            .tvEpisodeFocus(video.id, onClick != null)
             .posterCardClickable(
                 onClick = onClick,
                 onLongClick = onLongPress,
@@ -1273,12 +1348,14 @@ private fun EpisodeListCard(
                         .padding(start = 8.dp, top = 8.dp),
                 )
 
-                NuvioAnimatedWatchedBadge(
-                    isVisible = isWatched,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(8.dp),
-                )
+                val watchedBadgeModifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
+                if (gaps != null) {
+                    com.nuvio.app.GapBadge(gaps, watchedBadgeModifier)
+                } else if (verified) {
+                    VerifiedWatchBadge(watchedBadgeModifier)
+                } else {
+                    NuvioAnimatedWatchedBadge(isVisible = isWatched, modifier = watchedBadgeModifier)
+                }
 
                 EpisodeAvailabilityBadge(
                     video = video,
@@ -1381,6 +1458,23 @@ private fun EpisodeListCard(
     }
 }
 
+internal class TvEpisodeFocus(val restoreId: String?, val onFocused: (String) -> Unit)
+
+internal val LocalTvEpisodeFocus = staticCompositionLocalOf<TvEpisodeFocus?> { null }
+
+@Composable
+private fun Modifier.tvEpisodeFocus(id: String, enabled: Boolean): Modifier {
+    val episodeFocus = LocalTvEpisodeFocus.current ?: return this
+    if (!enabled) return this
+    val requester = remember { FocusRequester() }
+    LaunchedEffect(episodeFocus.restoreId) {
+        if (episodeFocus.restoreId == id) requester.requestFocus()
+    }
+    return focusRequester(requester).onFocusChanged {
+        if (it.isFocused) episodeFocus.onFocused(id)
+    }
+}
+
 private data class SeriesContentSizing(
     val seasonHeaderSize: androidx.compose.ui.unit.TextUnit,
     val seasonToggleTextSize: androidx.compose.ui.unit.TextUnit,
@@ -1411,7 +1505,22 @@ private data class SeriesContentSizing(
     val badgeVerticalPadding: Dp,
 )
 
-private fun seriesContentSizing(maxWidthDp: Float): SeriesContentSizing =
+@Composable
+private fun seriesContentSizing(maxWidthDp: Float): SeriesContentSizing {
+    val defaults = defaultSeriesContentSizing(maxWidthDp)
+    if (com.nuvio.app.LocalDesktopTvMode.current?.enabled != true) return defaults
+    return defaults.copy(
+        seasonHeaderSize = 19.sp,
+        seasonToggleTextSize = 13.sp,
+        seasonChipGap = 12.dp,
+        seasonChipRadius = 9.dp,
+        seasonChipHorizontalPadding = 12.dp,
+        seasonChipVerticalPadding = 6.dp,
+        seasonChipTextSize = 14.sp,
+    )
+}
+
+private fun defaultSeriesContentSizing(maxWidthDp: Float): SeriesContentSizing =
     when {
         maxWidthDp >= 1440f -> SeriesContentSizing(
             seasonHeaderSize = 28.sp,

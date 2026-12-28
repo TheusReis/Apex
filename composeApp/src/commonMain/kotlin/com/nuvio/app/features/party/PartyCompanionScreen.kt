@@ -125,7 +125,7 @@ private fun CompanionError(
             color = tokens.colors.textPrimary,
             textAlign = TextAlign.Center,
         )
-        DialogButton(
+        if (com.nuvio.app.LocalDesktopTvMode.current?.enabled != true) DialogButton(
             text = stringResource(Res.string.action_back),
             onClick = onBack,
             modifier = Modifier.fillMaxWidth(),

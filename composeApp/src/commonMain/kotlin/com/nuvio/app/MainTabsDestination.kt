@@ -3,6 +3,7 @@ package com.nuvio.app
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
@@ -36,6 +37,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.controller.ControllerFocusEngine
 import com.nuvio.app.core.ui.LocalNuvioBottomNavigationOverlayPadding
 import com.nuvio.app.core.ui.LocalNuvioNavBarScrollState
 import com.nuvio.app.core.ui.NuvioNavBarScrollState
@@ -80,6 +82,10 @@ internal fun MainTabsDestination(
     onTabSelected: (AppScreenTab) -> Unit,
     onProfileSelected: (NuvioProfile) -> Unit,
     onAddProfileRequested: () -> Unit,
+    onProfileSettings: () -> Unit,
+    htpcTab: HtpcTab? = null,
+    htpcDirection: Int = 1,
+    htpcSectionContent: @Composable (HtpcTab) -> Unit = {},
 ) {
     PlatformBackHandler(enabled = rootRouteActive && !isDesktop, onBack = onBack)
 
@@ -92,11 +98,13 @@ internal fun MainTabsDestination(
         } else {
             liquidGlassNativeTabBarSupported && liquidGlassNativeTabBarEnabled && initialHomeReady
         }
-        val useDesktopSidebar = isDesktop &&
+        val tvMode = LocalDesktopTvMode.current
+        val tvEnabled = tvMode?.enabled == true
+        val useDesktopSidebar = !tvEnabled && isDesktop &&
             isTabletLayout &&
             !useNativeBottomTabs &&
             desktopNavigationLayout == DesktopNavigationLayout.Sidebar
-        val useDesktopTopBar = isDesktop && !useNativeBottomTabs && !useDesktopSidebar
+        val useDesktopTopBar = !tvEnabled && isDesktop && !useNativeBottomTabs && !useDesktopSidebar
         val useFloatingTopBar = !isDesktop && isTabletLayout && !useNativeBottomTabs
         val topChromePadding = if (useFloatingTopBar || useDesktopTopBar) {
             val statusBarPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -117,7 +125,7 @@ internal fun MainTabsDestination(
         val navBarStyleSetting by remember { ThemeSettingsRepository.navBarStyle }.collectAsStateWithLifecycle()
         val homeCatalogSettingsUiState by remember { HomeCatalogSettingsRepository.uiState }.collectAsStateWithLifecycle()
 
-        val isSidebarAlwaysExpanded = useDesktopSidebar && navBarStyleSetting == NavBarStyle.EXPANDED
+        val isSidebarAlwaysExpanded = useDesktopSidebar && !tvEnabled && navBarStyleSetting == NavBarStyle.EXPANDED
         val contentStartPadding = if (useDesktopSidebar) {
             if (isSidebarAlwaysExpanded) DesktopSidebarExpandedWidth else DesktopSidebarCollapsedWidth
         } else {
@@ -234,33 +242,52 @@ internal fun MainTabsDestination(
                     LocalNuvioBottomNavigationOverlayPadding provides if (useNativeBottomTabs) 49.dp else if (!isDesktop && !isTabletLayout && navBarStyleSetting != NavBarStyle.CLASSIC) 72.dp else 0.dp,
                     LocalNuvioNavBarScrollState provides if (navBarUsesScrollState) navBarScrollState else null,
                 ) {
-                    AppTabHost(
-                        selectedTab = selectedTab,
-                        requests = requests,
-                        state = state.copy(
-                            tabsRouteActiveState = tabsRouteActiveState,
-                            topChromePadding = topChromePadding,
-                        ),
-                        actions = tabActions,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .then(if (requiresNavBarHaze) Modifier.hazeSource(state = navBarHazeState) else Modifier)
-                            .then(if (shouldAttachNestedScroll) Modifier.nestedScroll(navBarScrollState.nestedScrollConnection) else Modifier)
-                            .padding(innerPadding)
-                            .padding(start = contentStartPadding),
-                    )
+                    val contentModifier = Modifier
+                        .fillMaxSize()
+                        .then(if (requiresNavBarHaze) Modifier.hazeSource(state = navBarHazeState) else Modifier)
+                        .then(if (shouldAttachNestedScroll) Modifier.nestedScroll(navBarScrollState.nestedScrollConnection) else Modifier)
+                        .padding(innerPadding)
+                        .padding(start = contentStartPadding)
+                    val tabState = state.copy(tabsRouteActiveState = tabsRouteActiveState, topChromePadding = topChromePadding)
+                    if (tvEnabled) {
+                        HtpcTabHost(selectedTab, htpcTab, htpcDirection, rootRouteActive, state.profileId, contentModifier) { tab, section ->
+                            when (section) {
+                                HtpcTab.Achievements, HtpcTab.Social, HtpcTab.Profile -> {
+                                    Box(Modifier.fillMaxSize()
+                                        .then(if (section != HtpcTab.Profile) Modifier.background(ProfileBackground) else Modifier)) {
+                                        TraktTabAccess(section, onProfileSettings, onAddProfileRequested) {
+                                            htpcSectionContent(section)
+                                        }
+                                    }
+                                }
+                                else -> AppTabContent(
+                                    tab, selectedTab, requests,
+                                    tabState.copy(
+                                        topChromePadding = if (section == HtpcTab.Library || tab == AppScreenTab.Search) HtpcChromeHeight else null,
+                                        dockSearch = tabState.dockSearch.takeIf { section == HtpcTab.Search },
+                                    ),
+                                    tabActions,
+                                )
+                            }
+                        }
+                    } else {
+                        AppTabHost(selectedTab, requests, tabState, tabActions, contentModifier)
+                    }
                 }
 
                 if (useDesktopSidebar) {
                     DesktopHoverSidebarHost(
                         selectedTab = selectedTab,
                         navBarStyleSetting = navBarStyleSetting,
+                        tvMode = tvMode,
                         onTabSelected = onTabSelected,
                         onProfileSelected = onProfileSelected,
                         onAddProfileRequested = onAddProfileRequested,
                         modifier = Modifier.align(Alignment.CenterStart),
                     )
                 }
+
+
 
                 if (useFloatingTopBar) {
                     TabletFloatingTopBar(
@@ -333,6 +360,7 @@ internal fun MainTabsDestination(
 private fun DesktopHoverSidebarHost(
     selectedTab: AppScreenTab,
     navBarStyleSetting: NavBarStyle,
+    tvMode: DesktopTvMode?,
     onTabSelected: (AppScreenTab) -> Unit,
     onProfileSelected: (NuvioProfile) -> Unit,
     onAddProfileRequested: () -> Unit,
@@ -342,7 +370,10 @@ private fun DesktopHoverSidebarHost(
     val isSidebarHovered by sidebarHoverSource.collectIsHoveredAsState()
     var isProfileStackVisible by remember { mutableStateOf(false) }
 
-    val isSidebarExpanded = when (navBarStyleSetting) {
+    val navigationHasFocus by ControllerFocusEngine.isNavigationZoneExpanded.collectAsStateWithLifecycle()
+    val isSidebarExpanded = if (tvMode?.enabled == true) {
+        navigationHasFocus || isSidebarHovered || isProfileStackVisible
+    } else when (navBarStyleSetting) {
         NavBarStyle.EXPANDED -> true
         NavBarStyle.COMPACT -> isProfileStackVisible
         else -> isSidebarHovered || isProfileStackVisible
@@ -360,6 +391,7 @@ private fun DesktopHoverSidebarHost(
         onProfileSelected = onProfileSelected,
         onAddProfileRequested = onAddProfileRequested,
         sidebarExpanded = isSidebarExpanded,
+        tvMode = tvMode,
         sidebarWidth = animatedSidebarWidth,
         hoverSource = sidebarHoverSource,
         profileStackVisible = isProfileStackVisible,

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -53,6 +54,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -68,6 +72,18 @@ import com.nuvio.app.core.ui.NuvioDropdownOption
 import com.nuvio.app.core.ui.NuvioNetworkOfflineCard
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.NuvioScreenHeader
+import com.nuvio.app.controller.controllerFocusable
+import com.nuvio.app.controller.ControllerFocusEngine
+import com.nuvio.app.ProfileAction
+import com.nuvio.app.ProfileActionBackground
+import com.nuvio.app.ProfileBackground
+import com.nuvio.app.ProfileWhite
+import com.nuvio.app.ProfileMuted
+import com.nuvio.app.ProfilePanelBrush
+import com.nuvio.app.ProfileCardShape
+import com.nuvio.app.LocalDesktopTvMode
+import com.nuvio.app.htpcText
+import com.nuvio.app.core.ui.tvFocusGroup
 import com.nuvio.app.core.ui.NuvioShelfSection
 import com.nuvio.app.core.ui.NuvioViewAllPillSize
 import com.nuvio.app.core.ui.ScopedDisintegrationTracker
@@ -81,6 +97,8 @@ import com.nuvio.app.core.ui.shimmer
 import com.nuvio.app.core.ui.LocalVerticalBarPadding
 import com.nuvio.app.core.ui.nuvioHorizontalScrollBleed
 import com.nuvio.app.features.cloud.CloudLibraryFile
+import com.nuvio.app.features.cinema.libraryCinemaItems
+import com.nuvio.app.features.cinema.rememberLibraryCinema
 import com.nuvio.app.features.cloud.CloudLibraryItem
 import com.nuvio.app.features.cloud.CloudLibraryItemType
 import com.nuvio.app.features.cloud.CloudLibraryRepository
@@ -118,8 +136,8 @@ fun LibraryScreen(
     onCatalogClick: ((HomeCatalogSection) -> Unit)? = null,
     onPreviewClick: ((MetaPreview) -> Unit)? = null,
     onPreviewLongClick: ((MetaPreview) -> Unit)? = null,
-    onDownloadsClick: (() -> Unit)? = null,
     disintegrationRequest: DisintegrationRequest<String>? = null,
+    onCinemaCollection: ((Int, Int) -> Unit)? = null,
 ) {
     val uiState by remember {
         LibraryRepository.ensureLoaded()
@@ -154,11 +172,16 @@ fun LibraryScreen(
         ServerRepository.uiState
     }.collectAsStateWithLifecycle()
     val hasServers = serversUiState.connections.any { it.enabled }
-    var sourceModeName by rememberSaveable { mutableStateOf(LibraryViewMode.Saved.name) }
-    val sourceMode = remember(sourceModeName, hasServers) {
-        runCatching { LibraryViewMode.valueOf(sourceModeName) }.getOrDefault(LibraryViewMode.Saved)
-            .takeUnless { it == LibraryViewMode.Servers && !hasServers }
-            ?: LibraryViewMode.Saved
+    val tvLibrary = LocalDesktopTvMode.current?.enabled == true
+    val showCinema = tvLibrary && onCinemaCollection != null
+    val defaultSource = if (showCinema) LibraryViewMode.Cinema else LibraryViewMode.Saved
+    var sourceModeName by rememberSaveable { mutableStateOf<String?>(null) }
+    val sourceMode = when (LibraryViewMode.entries.firstOrNull { it.name == sourceModeName }) {
+        LibraryViewMode.Cinema -> if (showCinema) LibraryViewMode.Cinema else defaultSource
+        LibraryViewMode.Saved -> LibraryViewMode.Saved
+        LibraryViewMode.Cloud -> if (tvLibrary) defaultSource else LibraryViewMode.Cloud
+        LibraryViewMode.Servers -> if (hasServers) LibraryViewMode.Servers else defaultSource
+        null -> defaultSource
     }
     var serverShelves by remember { mutableStateOf<List<LibraryServerShelf>?>(null) }
     var serverShelvesRequest by remember { mutableStateOf(0) }
@@ -317,32 +340,53 @@ fun LibraryScreen(
         emptyList()
     }
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    val cinema = if (sourceMode == LibraryViewMode.Cinema) rememberLibraryCinema() else null
+    BoxWithConstraints(
+        modifier = modifier.fillMaxSize().then(if (tvLibrary) Modifier.background(ProfileBackground) else Modifier),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        val contentWidth = if (tvLibrary) minOf(maxWidth, maxHeight * (16f / 9f)) else maxWidth
         val posterCardStyle = rememberPosterCardStyleUiState()
-        val gridColumns = remember(maxWidth, maxHeight, posterCardStyle.widthDp, isDesktop) {
+        val gridColumns = remember(contentWidth, maxHeight, posterCardStyle.widthDp, isDesktop) {
             if (isDesktop) {
-                posterGridColumnCountForViewport(maxWidth, maxHeight, posterCardStyle.widthDp)
+                posterGridColumnCountForViewport(contentWidth, maxHeight, posterCardStyle.widthDp)
             } else {
                 posterGridColumnCountForWidth(maxWidth)
             }
         }
 
         NuvioScreen(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.width(contentWidth),
             horizontalPadding = 0.dp,
             topPadding = if (topChromePadding != null) 0.dp else null,
             listState = listState,
+            showDesktopScrollbar = !tvLibrary,
+            transparentBackground = tvLibrary,
         ) {
             stickyHeader {
+                val headerBackground = if (tvLibrary) {
+                    Modifier.drawWithCache {
+                        val fadeStart = (size.height - 20.dp.toPx()).coerceAtLeast(0f)
+                        val background = Brush.verticalGradient(
+                            0f to ProfileBackground,
+                            .4f to ProfileBackground.copy(alpha = .8f),
+                            1f to Color.Transparent,
+                            startY = fadeStart,
+                            endY = size.height,
+                        )
+                        onDrawBehind { drawRect(background) }
+                    }
+                } else Modifier.background(MaterialTheme.colorScheme.background)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .tvFocusGroup()
                         .nuvioHorizontalScrollBleed(LocalVerticalBarPadding.current),
                 ) {
                     Box(
                         modifier = Modifier
                             .matchParentSize()
-                            .background(MaterialTheme.colorScheme.background)
+                            .then(headerBackground)
                             .nuvioConsumePointerEvents(),
                     )
                     androidx.compose.foundation.layout.Column(
@@ -350,8 +394,7 @@ fun LibraryScreen(
                             .fillMaxWidth()
                             .padding(LocalVerticalBarPadding.current),
                     ) {
-                        NuvioScreenHeader(
-                            title = if (sourceMode != LibraryViewMode.Saved) {
+                        val headerTitle = if (tvLibrary || sourceMode != LibraryViewMode.Saved) {
                                 stringResource(Res.string.library_title)
                             } else {
                                 when (uiState.sourceMode) {
@@ -360,12 +403,12 @@ fun LibraryScreen(
                                     LibrarySourceMode.SIMKL -> stringResource(Res.string.library_simkl_title)
                                     LibrarySourceMode.MDBLIST -> stringResource(Res.string.library_mdblist_title)
                                 }
-                            },
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            topPadding = topChromePadding,
-                            actions = {
+                            }
+                        val headerActions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
                                 if (sourceMode == LibraryViewMode.Saved) {
                                     LibraryListManagementButton()
+                                }
+                                if (sourceMode == LibraryViewMode.Saved && uiState.sections.isNotEmpty()) {
                                     val targetLayout = if (displaySettings.layoutMode == LibraryLayoutMode.HORIZONTAL) {
                                         LibraryLayoutMode.VERTICAL
                                     } else {
@@ -397,25 +440,44 @@ fun LibraryScreen(
                                         }
                                     }
                                 }
-                                if (onDownloadsClick != null) {
-                                    LibraryDownloadsButton(onClick = onDownloadsClick)
-                                }
-                            },
-                        )
+                            }
+                        if (tvLibrary) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                                .padding(top = topChromePadding ?: 12.dp, bottom = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(headerTitle, Modifier.weight(1f), color = ProfileWhite,
+                                    style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                                headerActions()
+                            }
+                        } else {
+                            NuvioScreenHeader(title = headerTitle, modifier = Modifier.padding(horizontal = 16.dp),
+                                topPadding = topChromePadding, actions = headerActions)
+                        }
                         LibrarySourceSwitch(
                             selectedMode = sourceMode,
                             showServers = hasServers,
+                            showCinema = showCinema,
+                            tv = tvLibrary,
                             onModeSelected = { mode ->
-                                sourceModeName = mode.name
+                                if (sourceMode != mode) {
+                                    sourceModeName = mode.name
+                                    if (tvLibrary) coroutineScope.launch {
+                                        listState.scrollToItem(0)
+                                        ControllerFocusEngine.requestFocus("library_mode_${mode.name}", triggerScroll = false)
+                                    }
+                                }
                             },
                             modifier = Modifier.padding(horizontal = 16.dp),
                         )
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(if (tvLibrary) 24.dp else 6.dp))
                     }
                 }
             }
 
-            if (sourceMode == LibraryViewMode.Cloud) {
+            if (cinema != null && onCinemaCollection != null) {
+                libraryCinemaItems(cinema, contentWidth, onCinemaCollection, onPreviewClick)
+            } else if (sourceMode == LibraryViewMode.Cloud) {
                 cloudLibraryContent(
                     uiState = cloudUiState,
                     selectedProviderId = selectedProviderId,
@@ -498,17 +560,17 @@ fun LibraryScreen(
 
                     uiState.sections.isEmpty() -> {
                         item {
-                            HomeEmptyStateCard(
+                            LibraryEmptyCard(
                                 modifier = Modifier.padding(horizontal = 16.dp),
                                 title = when (uiState.sourceMode) {
                                     LibrarySourceMode.LOCAL -> stringResource(Res.string.library_empty_title)
-                                    LibrarySourceMode.TRAKT -> stringResource(Res.string.library_trakt_empty_title)
+                                    LibrarySourceMode.TRAKT -> htpcText("Nenhum título salvo", "No saved titles")
                                     LibrarySourceMode.SIMKL -> stringResource(Res.string.library_simkl_empty_title)
                                     LibrarySourceMode.MDBLIST -> stringResource(Res.string.library_mdblist_empty_title)
                                 },
                                 message = when (uiState.sourceMode) {
                                     LibrarySourceMode.LOCAL -> stringResource(Res.string.library_empty_message)
-                                    LibrarySourceMode.TRAKT -> stringResource(Res.string.library_trakt_empty_message)
+                                    LibrarySourceMode.TRAKT -> htpcText("Os títulos das suas listas do Trakt aparecem aqui.", "Titles from your Trakt lists appear here.")
                                     LibrarySourceMode.SIMKL -> stringResource(Res.string.library_simkl_empty_message)
                                     LibrarySourceMode.MDBLIST -> stringResource(Res.string.library_mdblist_empty_message)
                                 },
@@ -769,6 +831,8 @@ private fun LazyListScope.cloudLibrarySkeletonItems() {
 private fun LibrarySourceSwitch(
     selectedMode: LibraryViewMode,
     showServers: Boolean,
+    showCinema: Boolean,
+    tv: Boolean,
     onModeSelected: (LibraryViewMode) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -776,6 +840,19 @@ private fun LibrarySourceSwitch(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        if (tv) {
+            val modes = buildList {
+                if (showCinema) add(LibraryViewMode.Cinema to htpcText("Platinas", "Platinum progress"))
+                add(LibraryViewMode.Saved to htpcText("Salvos", "Saved"))
+                if (showServers) add(LibraryViewMode.Servers to stringResource(Res.string.library_source_servers))
+            }
+            modes.forEach { (mode, label) ->
+                ProfileAction("library_mode_${mode.name}", label, groupKey = "library_modes",
+                    background = if (selectedMode == mode) ProfileActionBackground.Primary else ProfileActionBackground.Subtle
+                ) { onModeSelected(mode) }
+            }
+            return@Row
+        }
         LibraryChip(
             label = stringResource(Res.string.library_source_saved),
             selected = selectedMode == LibraryViewMode.Saved,
@@ -898,18 +975,23 @@ private fun LibraryChip(
     onClick: () -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val tvLibrary = com.nuvio.app.LocalDesktopTvMode.current?.enabled == true
+    val shape = RoundedCornerShape(if (tvLibrary) 12.dp else 18.dp)
     Surface(
         modifier = Modifier
-            .clip(RoundedCornerShape(18.dp))
+            .then(if (tvLibrary) {
+                Modifier.controllerFocusable(shape = shape, selectLabel = label, onSelect = onClick)
+            } else Modifier)
+            .clip(shape)
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
+        shape = shape,
         color = if (selected) colorScheme.primaryContainer else colorScheme.surfaceContainerLow,
         border = if (selected) BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.45f)) else null,
     ) {
         Text(
             text = label,
             modifier = Modifier
-                .padding(horizontal = 14.dp, vertical = 8.dp)
+                .padding(horizontal = if (tvLibrary) 20.dp else 14.dp, vertical = if (tvLibrary) 11.dp else 8.dp)
                 .shimmer(loading),
             style = MaterialTheme.typography.labelMedium,
             color = when {
@@ -1005,6 +1087,14 @@ private fun CloudLibraryFilePicker(
     onFileSelected: (CloudLibraryFile) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val tvMode = com.nuvio.app.LocalDesktopTvMode.current?.enabled == true
+    if (tvMode) {
+        com.nuvio.app.core.ui.PlatformBackHandler(enabled = true, onBack = onBack)
+        com.nuvio.app.controller.RegisterControllerHandler(onBack = {
+            onBack()
+            true
+        })
+    }
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -1023,7 +1113,7 @@ private fun CloudLibraryFilePicker(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                IconButton(onClick = onBack) {
+                if (!tvMode) IconButton(onClick = onBack) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = stringResource(Res.string.action_back),
@@ -1063,9 +1153,15 @@ private fun CloudLibraryFilePicker(
                     )
                 }
             } else {
-                files.forEach { file ->
+                files.forEachIndexed { index, file ->
                     CloudLibraryFileRow(
                         file = file,
+                        modifier = if (tvMode) Modifier.controllerFocusable(
+                            id = "cloud_file:${item.stableKey}:${file.stableKey}:$index",
+                            groupKey = "cloud_files",
+                            selectLabel = file.name,
+                            onSelect = { onFileSelected(file) },
+                        ) else Modifier,
                         onClick = { onFileSelected(file) },
                     )
                 }
@@ -1255,8 +1351,20 @@ private fun CloudLibrarySkeletonRow(
     }
 }
 
+@Composable
+private fun LibraryEmptyCard(title: String, message: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier.fillMaxWidth().background(ProfilePanelBrush, ProfileCardShape).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(title, color = ProfileWhite, style = MaterialTheme.typography.titleMedium)
+        Text(message, color = ProfileMuted, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
 private enum class LibraryViewMode {
     Saved,
+    Cinema,
     Cloud,
     Servers,
 }

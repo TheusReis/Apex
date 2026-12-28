@@ -102,8 +102,14 @@ internal fun EpisodeShuffleSheet(
         if (onSave(EpisodeShuffleSettings(true, includeWatched))) dismiss { action(episode) } else starting = false
     }
 
+    val tvMode = com.nuvio.app.LocalDesktopTvMode.current?.enabled == true
     NuvioModalBottomSheet(
         onDismissRequest = { if (!starting) dismiss() },
+        onBack = {
+            if (!starting) {
+                if (tvMode && preview != null) selected = null else dismiss()
+            }
+        },
         sheetState = sheetState,
         fullHeight = true,
     ) {
@@ -113,7 +119,7 @@ internal fun EpisodeShuffleSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (preview != null) {
+                if (preview != null && !tvMode) {
                     TextButton(enabled = !starting, onClick = { selected = null }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.action_back))
                     }

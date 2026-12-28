@@ -1,6 +1,7 @@
 package com.nuvio.app.features.settings
 
 import com.nuvio.app.features.player.desktop.DesktopHostOs
+import com.nuvio.app.ApexName
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -20,7 +21,8 @@ internal object WindowsAppShortcutIconUpdater {
     private fun update(icon: AppIconOption) {
         if (DesktopHostOs.current != DesktopHostOs.WINDOWS) return
         runCatching {
-            val resource = "icons/app-icon-${icon.key}-transparent.ico"
+            val resource = if (icon == AppIconOption.ORIGINAL) "icons/apex-app-icon.ico"
+                else "icons/app-icon-${icon.key}-transparent.ico"
             val localAppData = knownFolder("LocalApplicationData") ?: return@runCatching
             val iconDirectory = localAppData.resolve("Nuvio/icons")
             Files.createDirectories(iconDirectory)
@@ -49,18 +51,18 @@ internal object WindowsAppShortcutIconUpdater {
         val commonDesktop = knownFolder("CommonDesktopDirectory")
         val commonPrograms = knownFolder("CommonPrograms")
 
-        desktop?.let { yield(it.resolve("Nuvio.lnk")) }
+        desktop?.let { yield(it.resolve("$ApexName.lnk")) }
         programs?.let {
-            yield(it.resolve("Nuvio.lnk"))
-            yield(it.resolve("Nuvio/Nuvio.lnk"))
+            yield(it.resolve("$ApexName.lnk"))
+            yield(it.resolve("$ApexName/$ApexName.lnk"))
         }
         applicationData?.let {
-            yield(it.resolve("Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar/Nuvio.lnk"))
+            yield(it.resolve("Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar/$ApexName.lnk"))
         }
-        commonDesktop?.let { yield(it.resolve("Nuvio.lnk")) }
+        commonDesktop?.let { yield(it.resolve("$ApexName.lnk")) }
         commonPrograms?.let {
-            yield(it.resolve("Nuvio/Nuvio.lnk"))
-            yield(it.resolve("Nuvio.lnk"))
+            yield(it.resolve("$ApexName/$ApexName.lnk"))
+            yield(it.resolve("$ApexName.lnk"))
         }
     }
 

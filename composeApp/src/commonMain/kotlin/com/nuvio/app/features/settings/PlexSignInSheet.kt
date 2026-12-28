@@ -89,12 +89,14 @@ internal fun PlexSignInSheet(
         })
     }
     val state by flow.state.collectAsStateWithLifecycle()
+    val tvMode = com.nuvio.app.LocalDesktopTvMode.current?.enabled == true
 
     LaunchedEffect(flow) { flow.start() }
     DisposableEffect(flow) { onDispose { flow.close() } }
 
     NuvioModalBottomSheet(
         onDismissRequest = { if (!state.busy) onDismiss() },
+        onBack = { if (!state.busy && (!tvMode || !flow.back())) onDismiss() },
         sheetState = sheetState,
     ) {
         Column(
@@ -219,7 +221,9 @@ private fun UsersStep(state: PlexSignInState, flow: PlexSignInFlow) {
         onPick = flow::pickUser,
     )
     ErrorLine(state.error)
-    SignInTextButton(stringResource(Res.string.action_back), enabled = !state.busy) { flow.back() }
+    if (com.nuvio.app.LocalDesktopTvMode.current?.enabled != true) {
+        SignInTextButton(stringResource(Res.string.action_back), enabled = !state.busy) { flow.back() }
+    }
 }
 
 @Composable

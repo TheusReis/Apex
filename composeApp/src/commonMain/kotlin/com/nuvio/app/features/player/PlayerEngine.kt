@@ -4,7 +4,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.nuvio.app.features.streams.StreamBadge
 
+/** Stable command IDs consumed by the Windows player overlay. */
+enum class TvPlaybackInput(val code: Int) {
+    Left(0), Right(1), Up(2), Down(3), Select(4), Back(5),
+    Audio(6), Subtitles(7), Menu(8), Sources(9), SeekBack(10), SeekForward(11),
+    VolumeUp(12), VolumeDown(13),
+    BrightnessDown(14), BrightnessUp(15),
+    HoldLeft(16), HoldRight(17),
+    PreviewBack(18), PreviewForward(19), ReleasePreviewBack(20), ReleasePreviewForward(21),
+}
+
 interface PlayerEngineController {
+    fun dispatchTvPlaybackInput(input: TvPlaybackInput): Boolean = false
     val playbackEngine: AndroidPlaybackEngine? get() = null
     fun play()
     fun pause()
@@ -124,7 +135,28 @@ data class PlayerControlInfoSection(
     val items: List<PlayerControlInfoItem> = emptyList(),
 )
 
+@kotlinx.serialization.Serializable
+data class PlayerTvEndScreen(
+    val series: String,
+    val heading: String,
+    val episodeNumber: String,
+    val episode: String,
+    val overview: String,
+    val artwork: String,
+    val fallbackArtwork: String,
+    val blurArtwork: Boolean,
+    val status: String,
+    val playLabel: String,
+    val backLabel: String,
+    val countdownActive: Boolean,
+    val creditsPreviewLabel: String = "",
+)
+
 data class PlayerControlsState(
+    val tvLayout: Boolean = false,
+    val tvMoreActionsLabel: String = "More controls",
+    val videoBrightnessLabel: String = "Brightness",
+    val videoBrightness: Int? = null,
     val title: String = "",
     val episodeText: String = "",
     val streamTitle: String = "",
@@ -255,6 +287,7 @@ data class PlayerControlsState(
     val themeBorderDefaultColor: String = "rgba(255, 255, 255, .12)",
     val themeDangerColor: String = "#e5484d",
     val isPlaying: Boolean = false,
+    val isEnded: Boolean = false,
     val isLoading: Boolean = false,
     val isLocked: Boolean = false,
     val lockedOverlayVisible: Boolean = false,
@@ -262,6 +295,7 @@ data class PlayerControlsState(
     val parentalWarnings: List<ParentalWarning> = emptyList(),
     val showParentalGuide: Boolean = false,
     val showOpeningOverlay: Boolean = false,
+    val searchingNextEpisode: Boolean = false,
     val openingArtwork: String? = null,
     val openingLogo: String? = null,
     val openingTitle: String = "",
@@ -273,6 +307,7 @@ data class PlayerControlsState(
     val skipPromptEndMs: Long = 0L,
     val skipPromptDismissed: Boolean = false,
     val nextEpisodeVisible: Boolean = false,
+    val tvEndScreen: PlayerTvEndScreen? = null,
     val nextEpisodeHeaderLabel: String = "Next episode",
     val nextEpisodeTitle: String = "",
     val nextEpisodeThumbnail: String = "",

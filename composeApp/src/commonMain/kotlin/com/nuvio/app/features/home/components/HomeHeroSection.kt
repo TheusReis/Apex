@@ -70,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.isDesktop
+import com.nuvio.app.LocalDesktopTvMode
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.core.build.TrailerPlaybackMode
 import com.nuvio.app.core.ui.LocalScreenActive
@@ -215,6 +216,7 @@ fun HomeHeroSection(
             viewportHeightDp = viewportHeight?.value,
             mobileBelowSectionHeightHintDp = mobileBelowSectionHeightHint?.value,
             preferDesktopLayout = isDesktop,
+            tvMode = LocalDesktopTvMode.current?.enabled == true,
         )
         val heroWidthPx = with(LocalDensity.current) { maxWidth.toPx() }
         val heroHeightPx = with(LocalDensity.current) { layout.heroHeight.toPx() }
@@ -992,6 +994,7 @@ fun HomeHeroReservedSpace(
             viewportHeightDp = viewportHeight?.value,
             mobileBelowSectionHeightHintDp = mobileBelowSectionHeightHint?.value,
             preferDesktopLayout = isDesktop,
+            tvMode = LocalDesktopTvMode.current?.enabled == true,
         )
 
         Spacer(
@@ -1214,6 +1217,7 @@ internal fun homeHeroLayout(
     viewportHeightDp: Float? = null,
     mobileBelowSectionHeightHintDp: Float? = null,
     preferDesktopLayout: Boolean = false,
+    tvMode: Boolean = false,
 ): HomeHeroLayout {
     if (preferDesktopLayout) {
         val heroHeight = desktopHeroHeight(
@@ -1229,10 +1233,10 @@ internal fun homeHeroLayout(
 
         return HomeHeroLayout(
             isTablet = true,
-            heroHeight = heroHeight,
-            contentMaxWidth = 760.dp,
+            heroHeight = if (tvMode && viewportHeightDp != null) (viewportHeightDp * 0.61f).dp else heroHeight,
+            contentMaxWidth = if (tvMode) 620.dp else 760.dp,
             contentContainerMaxWidth = maxWidthDp.dp,
-            contentWidthFraction = 0.58f,
+            contentWidthFraction = if (tvMode) 0.53f else 0.58f,
             contentHorizontalPadding = lerp(
                 start = standardHorizontalPadding,
                 stop = DESKTOP_HERO_ULTRAWIDE_HORIZONTAL_PADDING_DP,
@@ -1246,7 +1250,7 @@ internal fun homeHeroLayout(
             topFadeHeight = DESKTOP_HERO_TOP_FADE_HEIGHT_DP.dp,
             bottomFadeHeight = DESKTOP_HERO_BOTTOM_FADE_HEIGHT_DP.dp,
             logoWidthFraction = 0.74f,
-            backgroundMotionStrength = 1f - ultrawideProgress,
+            backgroundMotionStrength = if (tvMode) 0f else 1f - ultrawideProgress,
         )
     }
 

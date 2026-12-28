@@ -15,6 +15,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import com.nuvio.app.ProfileControlFill
+import com.nuvio.app.ProfileWhite
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -52,6 +56,8 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.LocalDesktopTvMode
+import com.nuvio.app.core.ui.nuvioFocusBorder
 
 @Composable
 internal fun CodeField(
@@ -63,6 +69,7 @@ internal fun CodeField(
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val tvMode = LocalDesktopTvMode.current?.enabled == true
     BasicTextField(
         value = TextFieldValue(code, selection = TextRange(code.length)),
         onValueChange = { value ->
@@ -82,15 +89,19 @@ internal fun CodeField(
         keyboardActions = KeyboardActions(onDone = { onDone() }),
         modifier = modifier
             .fillMaxWidth()
+            .then(if (tvMode) Modifier.nuvioFocusBorder(RoundedCornerShape(12.dp)) else Modifier)
             .focusRequester(focusRequester)
             .onFocusChanged { focused = it.isFocused },
-        decorationBox = {
-            CodeSlots(
-                code = code,
-                activeIndex = if (focused && enabled) code.length.coerceAtMost(PARTY_CODE_LENGTH - 1) else null,
-                textStyle = MaterialTheme.typography.headlineLarge,
-                slotHeight = 64.dp,
-            )
+        decorationBox = { innerTextField ->
+            Box(contentAlignment = Alignment.CenterStart) {
+                Box(Modifier.fillMaxWidth().alpha(0f)) { innerTextField() }
+                CodeSlots(
+                    code = code,
+                    activeIndex = if (focused && enabled) code.length.coerceAtMost(PARTY_CODE_LENGTH - 1) else null,
+                    textStyle = if (tvMode) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineLarge,
+                    slotHeight = if (tvMode) 52.dp else 64.dp,
+                )
+            }
         },
     )
 }
@@ -105,7 +116,7 @@ internal fun CodeSlots(
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (LocalDesktopTvMode.current?.enabled == true) 8.dp else 12.dp),
     ) {
         repeat(PARTY_CODE_LENGTH) { index ->
             CodeSlot(
@@ -128,8 +139,10 @@ private fun CodeSlot(
     modifier: Modifier = Modifier,
 ) {
     val tokens = MaterialTheme.nuvio
+    val tv = LocalDesktopTvMode.current?.enabled == true
     val lineColor by animateColorAsState(
         targetValue = when {
+            active && tv -> ProfileWhite.copy(alpha = .68f)
             active -> tokens.colors.accent
             char != null -> tokens.colors.textSecondary
             else -> tokens.colors.borderDefault
@@ -138,7 +151,9 @@ private fun CodeSlot(
     )
     val lineHeight by animateDpAsState(if (active) 3.dp else 2.dp, tween(180))
     Column(
-        modifier = modifier,
+        modifier = if (tv) modifier.clip(RoundedCornerShape(10.dp))
+            .background(if (active) ProfileWhite.copy(alpha = .13f) else ProfileControlFill)
+            .then(if (active) Modifier.border(1.dp, lineColor, RoundedCornerShape(10.dp)) else Modifier) else modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -166,7 +181,7 @@ private fun CodeSlot(
                 }
             }
         }
-        Box(
+        if (!tv) Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(lineHeight)

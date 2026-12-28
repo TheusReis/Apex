@@ -11,6 +11,24 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import com.nuvio.app.ProfileBackground
+import com.nuvio.app.ProfileCardShape
+import com.nuvio.app.ProfileCardSurface
+import com.nuvio.app.ProfileControlFill
+import com.nuvio.app.ProfileWhite
+import com.nuvio.app.ProfileMuted
+import com.nuvio.app.core.ui.TvScreenBackButton
+import com.nuvio.app.core.ui.tvOwnedFocusRing
+import com.nuvio.app.core.ui.tvPadAction
+import com.nuvio.app.controller.rememberIsControllerNavigationActive
+import nuvio.composeapp.generated.resources.party_code_label
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +38,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
@@ -41,6 +60,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -54,6 +74,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.nuvio.app.LocalDesktopTvMode
 import com.nuvio.app.core.ui.DialogButton
 import com.nuvio.app.core.ui.DialogButtonStyle
 import com.nuvio.app.core.ui.NuvioScreen
@@ -70,6 +91,7 @@ import nuvio.composeapp.generated.resources.party_hosted_by
 import nuvio.composeapp.generated.resources.party_join_action
 import nuvio.composeapp.generated.resources.party_join_description
 import nuvio.composeapp.generated.resources.party_join_title
+import nuvio.composeapp.generated.resources.party_tv_keyboard_hint
 import nuvio.composeapp.generated.resources.party_joined_title
 import nuvio.composeapp.generated.resources.party_seats
 import nuvio.composeapp.generated.resources.party_title
@@ -82,11 +104,14 @@ private enum class PartyScreenMode {
     Party,
 }
 
+internal val LocalSocialParty = androidx.compose.runtime.staticCompositionLocalOf { false }
+
 @Composable
 fun PartyScreen(
     initialCode: String,
     onBack: () -> Unit,
     onWatch: (PartyMedia) -> Unit,
+    emptyContent: (@Composable () -> Unit)? = null,
 ) {
     val state by PartyRepository.state.collectAsStateWithLifecycle()
     val companion by PartyCompanion.state.collectAsStateWithLifecycle()
@@ -104,6 +129,8 @@ fun PartyScreen(
     ) { linked ->
         if (linked) {
             PartyCompanionScreen(onBack = onBack)
+        } else if (linkable && emptyContent != null) {
+            emptyContent()
         } else {
             PartyHome(initialCode = initialCode, onBack = onBack, onWatch = onWatch)
         }
@@ -144,41 +171,45 @@ private fun PartyHome(
             PartyRoom(onBack = onBack, onWatch = onWatch)
             return@AnimatedContent
         }
-        NuvioScreen(modifier = Modifier.fillMaxSize()) {
-            stickyHeader {
-                NuvioScreenHeader(
-                    title = stringResource(Res.string.party_title),
-                    onBack = onBack,
-                )
-            }
-            item {
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.TopCenter,
-                ) {
-                    AnimatedContent(
-                        targetState = mode,
-                        transitionSpec = {
-                            (fadeIn(tween(260, delayMillis = 60)) + scaleIn(tween(320), initialScale = 0.96f)) togetherWith fadeOut(tween(140))
+        val desktop = LocalSocialParty.current || LocalDesktopTvMode.current?.enabled == true
+        val form: @Composable () -> Unit = {
+            AnimatedContent(
+                targetState = mode,
+                transitionSpec = {
+                    (fadeIn(tween(260, delayMillis = 60)) + scaleIn(tween(320), initialScale = 0.96f)) togetherWith fadeOut(tween(140))
+                },
+                modifier = Modifier
+                    .widthIn(max = if (desktop) 440.dp else 520.dp)
+                    .fillMaxWidth(),
+            ) { target ->
+                when (target) {
+                    PartyScreenMode.Join -> JoinContent(
+                        initialCode = pendingCode,
+                        onJoined = { newParty ->
+                            pendingCode = ""
+                            joining = false
+                            joined = newParty
                         },
-                        modifier = Modifier
-                            .widthIn(max = 520.dp)
-                            .fillMaxWidth(),
-                    ) { target ->
-                        when (target) {
-                            PartyScreenMode.Join -> JoinContent(
-                                initialCode = pendingCode,
-                                onJoined = { newParty ->
-                                    pendingCode = ""
-                                    joining = false
-                                    joined = newParty
-                                },
-                            )
-                            PartyScreenMode.Joined -> (joined ?: party)?.let { JoinedContent(it) }
-                            PartyScreenMode.Party -> Unit
-                        }
-                    }
+                    )
+                    PartyScreenMode.Joined -> (joined ?: party)?.let { JoinedContent(it) }
+                    PartyScreenMode.Party -> Unit
                 }
+            }
+        }
+        if (desktop) {
+            PartyPage(onBack) {
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) { form() }
+            }
+        } else {
+            NuvioScreen(modifier = Modifier.fillMaxSize()) {
+                stickyHeader {
+                    NuvioScreenHeader(title = stringResource(Res.string.party_title), onBack = onBack)
+                }
+                item { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) { form() } }
             }
         }
     }
@@ -233,6 +264,28 @@ internal fun PartyPage(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
+    if (LocalSocialParty.current) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Column(Modifier.widthIn(max = 520.dp).fillMaxSize(), content = content)
+        }
+        return
+    }
+    if (LocalDesktopTvMode.current?.enabled == true) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(ProfileBackground), contentAlignment = Alignment.TopCenter) {
+            val width = minOf(maxWidth, maxHeight * (16f / 9f))
+            val inset = (width * .05f).coerceIn(14.dp, 54.dp)
+            Column(Modifier.width(width).fillMaxHeight().padding(horizontal = inset, vertical = 16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    TvScreenBackButton(onBack)
+                    Text(stringResource(Res.string.party_title), color = ProfileWhite,
+                        style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                }
+                Column(Modifier.weight(1f).widthIn(max = 520.dp).fillMaxWidth()
+                    .align(Alignment.CenterHorizontally), content = content)
+            }
+        }
+        return
+    }
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     Column(
         modifier = Modifier
@@ -267,6 +320,7 @@ private fun JoinContent(
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val focusRequester = remember { FocusRequester() }
+    val tvMode = LocalDesktopTvMode.current?.enabled == true
     val shake = remember { Animatable(0f) }
     val prefilled = remember { isValidPartyCode(initialCode) }
     var code by remember {
@@ -299,8 +353,10 @@ private fun JoinContent(
         )
     }
 
+    val canJoin = isValidPartyCode(code) && blockedError == null &&
+        error !in setOf(PartyError.NotFound, PartyError.Removed, PartyError.RateLimited)
     fun submit() {
-        if (!isValidPartyCode(code) || state.busy || blockedError != null) return
+        if (!canJoin || state.busy || previewing) return
         scope.launch {
             error = null
             val result = PartyRepository.join(code)
@@ -341,20 +397,27 @@ private fun JoinContent(
                 code = target.take(index + 1)
             }
             lookUp(target)
-        } else {
+        } else if (!tvMode) {
             delay(650)
             runCatching { focusRequester.requestFocus() }
             delay(550)
             runCatching { focusRequester.requestFocus() }
         }
     }
+    LaunchedEffect(tvMode, blockedError) {
+        if (tvMode && blockedError == null && !prefilled) {
+            withFrameNanos { }
+            focusRequester.requestFocus()
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 8.dp, bottom = 24.dp),
+            .then(if (tvMode) Modifier.background(ProfileCardSurface, ProfileCardShape)
+                .padding(horizontal = 24.dp, vertical = 20.dp) else Modifier.padding(top = 8.dp, bottom = 24.dp)),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(if (tvMode) 10.dp else 16.dp),
     ) {
         AnimatedContent(
             targetState = preview,
@@ -369,23 +432,23 @@ private fun JoinContent(
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (tvMode) 6.dp else 16.dp),
                 ) {
-                    SeatsHero(
+                    if (!tvMode) SeatsHero(
                         size = 72.dp,
                         ringColor = tokens.colors.background,
                         modifier = Modifier.padding(vertical = 12.dp),
                     )
                     Text(
-                        text = stringResource(Res.string.party_join_title),
-                        style = MaterialTheme.typography.headlineMedium,
+                        text = stringResource(if (tvMode) Res.string.party_code_label else Res.string.party_join_title),
+                        style = if (tvMode) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = tokens.colors.textPrimary,
                         textAlign = TextAlign.Center,
                     )
                     Text(
                         text = stringResource(Res.string.party_join_description),
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = if (tvMode) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
                         color = tokens.colors.textSecondary,
                         textAlign = TextAlign.Center,
                     )
@@ -411,6 +474,14 @@ private fun JoinContent(
                 .padding(top = 8.dp)
                 .graphicsLayer { translationX = shake.value.dp.toPx() },
         )
+        if (tvMode && blockedError == null && rememberIsControllerNavigationActive()) {
+            Text(
+                text = stringResource(Res.string.party_tv_keyboard_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.colors.textSecondary,
+                textAlign = TextAlign.Center,
+            )
+        }
         AnimatedContent(
             targetState = shownError,
             transitionSpec = {
@@ -426,18 +497,19 @@ private fun JoinContent(
                 )
             }
         }
-        DialogButton(
-            text = stringResource(Res.string.party_join_action),
-            onClick = ::submit,
-            style = DialogButtonStyle.Primary,
-            enabled = isValidPartyCode(code) && blockedError == null &&
-                error !in setOf(PartyError.NotFound, PartyError.Removed, PartyError.RateLimited),
-            loading = state.busy || previewing,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp),
-        )
-        ExperimentalNote(textAlign = TextAlign.Center)
+        val loading = state.busy || previewing
+        if (tvMode) {
+            PartyJoinButton(canJoin, loading, ::submit)
+        } else {
+            DialogButton(
+                text = stringResource(Res.string.party_join_action),
+                onClick = ::submit,
+                style = DialogButtonStyle.Primary,
+                enabled = canJoin, loading = loading,
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+            )
+            ExperimentalNote(textAlign = TextAlign.Center)
+        }
         AnimatedVisibility(
             visible = preview == null,
             enter = fadeIn(tween(180)),
@@ -446,10 +518,25 @@ private fun JoinContent(
             Text(
                 text = stringResource(Res.string.party_host_hint),
                 style = MaterialTheme.typography.bodySmall,
-                color = tokens.colors.textMuted,
+                color = if (tvMode) ProfileMuted else tokens.colors.textMuted,
                 textAlign = TextAlign.Center,
             )
         }
+        if (tvMode) ExperimentalNote(textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+internal fun PartyJoinButton(canJoin: Boolean, loading: Boolean, onJoin: () -> Unit) {
+    val enabled = canJoin && !loading
+    Button(
+        onClick = onJoin, enabled = enabled, shape = CircleShape,
+        modifier = Modifier.fillMaxWidth().height(42.dp).tvOwnedFocusRing(CircleShape).tvPadAction(enabled, onJoin),
+        colors = ButtonDefaults.buttonColors(containerColor = ProfileWhite, contentColor = ProfileBackground,
+            disabledContainerColor = ProfileControlFill, disabledContentColor = ProfileMuted),
+    ) {
+        if (loading) CircularProgressIndicator(Modifier.size(18.dp), color = ProfileWhite, strokeWidth = 2.dp)
+        else Text(stringResource(Res.string.party_join_action), fontWeight = FontWeight.SemiBold)
     }
 }
 

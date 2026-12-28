@@ -56,6 +56,7 @@ data class PlayerLaunch(
     val sourceFromLinkCache: Boolean = false,
     /** The source was picked by auto source selection (or reused from the link cache). */
     val sourceAutoSelected: Boolean = false,
+    val failedSourceKeys: Set<String> = emptySet(),
 )
 
 object PlayerLaunchStore {

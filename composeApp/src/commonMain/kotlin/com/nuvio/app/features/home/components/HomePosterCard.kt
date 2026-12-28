@@ -6,12 +6,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import com.nuvio.app.core.ui.NuvioPosterCard
+import com.nuvio.app.core.ui.LocalInlinePosterHighlight
 import com.nuvio.app.core.ui.NuvioPosterShape
 import com.nuvio.app.core.ui.desktopCatalogShelfPosterBaseWidthDp
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.isDesktop
+import kotlin.math.roundToInt
 
 @Composable
 fun HomePosterCard(
@@ -22,6 +24,8 @@ fun HomePosterCard(
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     showLandscapeOverlay: Boolean = true,
+    onFocused: (() -> Unit)? = null,
+    matchWatchingHeight: Boolean = false,
 ) {
     val posterCardStyle = rememberPosterCardStyleUiState()
     val isLandscapeMode = useLandscapeBackdropMode || posterCardStyle.catalogLandscapeModeEnabled
@@ -43,7 +47,7 @@ fun HomePosterCard(
         }
     }
 
-    val sharedHoverSource = if (isDesktop && posterCardStyle.hoverPreviewEnabled) {
+    val sharedHoverSource = if (isDesktop && posterCardStyle.hoverPreviewEnabled && !LocalInlinePosterHighlight.current) {
         remember { MutableInteractionSource() }
     } else {
         null
@@ -57,11 +61,19 @@ fun HomePosterCard(
         anchorInteractionSource = sharedHoverSource,
     ) { hoverModifier ->
         NuvioPosterCard(
+            media = item,
             title = item.name,
             imageUrl = imageUrl,
             modifier = modifier.then(hoverModifier),
             fallbackImageUrl = fallbackImageUrl,
-            basePosterWidthDp = desktopCatalogShelfPosterBaseWidthDp(posterCardStyle.widthDp),
+            basePosterWidthDp = desktopCatalogShelfPosterBaseWidthDp(posterCardStyle.widthDp).let { width ->
+                when {
+                    !matchWatchingHeight -> width
+                    isLandscapeMode || item.posterShape == PosterShape.Landscape -> (width * 1.2f).roundToInt()
+                    item.posterShape == PosterShape.Poster -> (continueWatchingLandscapeCardHeight(width).value * .675f).roundToInt()
+                    else -> continueWatchingLandscapeCardHeight(width).value.roundToInt()
+                }
+            },
             shape = if (isLandscapeMode) NuvioPosterShape.Landscape else item.posterShape.toNuvioPosterShape(),
             detailLine = detailLine,
             showTitleBelow = !posterCardStyle.hideLabelsEnabled,
@@ -71,6 +83,7 @@ fun HomePosterCard(
             onClick = onClick,
             onLongClick = onLongClick,
             hoverInteractionSource = sharedHoverSource,
+            onFocused = onFocused,
         )
     }
 }

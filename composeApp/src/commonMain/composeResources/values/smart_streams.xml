@@ -1,0 +1,10 @@
+<resources>
+    <string name="smart_stream_balanced">Balanced</string>
+    <string name="smart_stream_balanced_description">Prefer Portuguese audio, good resolution and moderate file sizes.</string>
+    <string name="smart_stream_quality">Highest quality</string>
+    <string name="smart_stream_quality_description">Favor 4K, remux and HDR. May use more bandwidth.</string>
+    <string name="smart_stream_fast">Fast start</string>
+    <string name="smart_stream_fast_description">Prefer ready sources and smaller files, even at lower resolution.</string>
+    <string name="smart_stream_pt_br">Portuguese audio</string>
+    <string name="smart_stream_pt_br_description">Prefer sources tagged with Portuguese audio. Otherwise use the best alternative.</string>
+</resources>

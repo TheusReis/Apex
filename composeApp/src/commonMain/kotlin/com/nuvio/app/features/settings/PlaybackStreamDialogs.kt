@@ -2,6 +2,8 @@ package com.nuvio.app.features.settings
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,6 +53,10 @@ internal fun StreamAutoPlayModeDialog(
             Res.string.settings_playback_stream_selection_mode_manual,
             Res.string.settings_playback_stream_selection_mode_manual_description,
         ),
+        Triple(StreamAutoPlayMode.SMART_BALANCED, Res.string.smart_stream_balanced, Res.string.smart_stream_balanced_description),
+        Triple(StreamAutoPlayMode.SMART_QUALITY, Res.string.smart_stream_quality, Res.string.smart_stream_quality_description),
+        Triple(StreamAutoPlayMode.SMART_FAST, Res.string.smart_stream_fast, Res.string.smart_stream_fast_description),
+        Triple(StreamAutoPlayMode.SMART_PT_BR, Res.string.smart_stream_pt_br, Res.string.smart_stream_pt_br_description),
         Triple(
             StreamAutoPlayMode.FIRST_STREAM,
             Res.string.settings_playback_stream_selection_mode_first_stream,
@@ -68,7 +74,7 @@ internal fun StreamAutoPlayModeDialog(
         title = stringResource(Res.string.settings_playback_stream_selection_mode),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             options.forEach { (mode, titleRes, descriptionRes) ->

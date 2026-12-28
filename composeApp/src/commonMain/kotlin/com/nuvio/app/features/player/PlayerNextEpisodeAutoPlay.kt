@@ -60,12 +60,56 @@ internal fun PlayerScreenRuntime.isAtNextEpisodeThreshold(): Boolean {
 }
 
 internal fun PlayerScreenRuntime.cancelNextEpisodeAutoPlay() {
+    nextEpisodeRequestGeneration++
     nextEpisodeAutoPlayJob?.cancel()
     nextEpisodeAutoPlayJob = null
     nextEpisodeAutoPlayAutomatic = false
     nextEpisodeAutoPlaySearching = false
     nextEpisodeAutoPlaySourceName = null
     nextEpisodeAutoPlayCountdown = null
+    openingNextEpisode = null
+}
+
+internal fun PlayerScreenRuntime.dismissNextEpisodeOpening(): Boolean {
+    if (openingNextEpisode == null) return false
+    cancelNextEpisodeAutoPlay()
+    controlsVisible = true
+    return true
+}
+
+internal val PlayerScreenRuntime.hasFinishedTvEpisode: Boolean
+    get() = useTvControls && isSeries && initialLoadCompleted &&
+        playbackSnapshotKey == activePlaybackKey && playbackSnapshot.isEnded &&
+        !isScrubbingTimeline && errorMessage == null
+
+internal val PlayerScreenRuntime.tvCreditsStartMs: Long?
+    get() = if (useTvControls && isSeries && nextEpisodeInfo?.hasAired == true &&
+        playbackSnapshotKey == activePlaybackKey && initialLoadCompleted && initialSeekApplied &&
+        errorMessage == null
+    ) PlayerNextEpisodeRules.tvFinalCreditsStartMs(skipIntervals, playbackSnapshot.durationMs) else null
+
+internal val PlayerScreenRuntime.tvCreditsPreviewActive: Boolean
+    get() = !playbackSnapshot.isEnded && !isScrubbingTimeline && tvCreditsRestoredFor != activePlaybackKey &&
+        tvCreditsStartMs?.let { playbackSnapshot.positionMs >= it } == true
+
+internal fun PlayerScreenRuntime.restoreTvCreditsPlayer() {
+    cancelTvEndAutoplay()
+    tvCreditsRestoredFor = activePlaybackKey
+    controlsVisible = true
+}
+
+internal fun PlayerScreenRuntime.tvEndGuest(): Boolean =
+    com.nuvio.app.features.party.PartyRepository.state.value.party
+        ?.let { it.media.key == partyKey && !it.isHost } == true
+
+internal val PlayerScreenRuntime.failedTvEndEpisode: NextEpisodeInfo?
+    get() = tvEndTransitionEpisode?.takeIf {
+        useTvControls && errorMessage != null && it.season == activeSeasonNumber && it.episode == activeEpisodeNumber
+    }
+
+internal fun PlayerScreenRuntime.cancelTvEndAutoplay() {
+    tvEndAutoplayHandled = activePlaybackKey
+    tvEndCountdown = null
 }
 
 internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
@@ -77,6 +121,7 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
     contentType: String?,
     settings: PlayerSettingsUiState,
     currentStreamBingeGroup: String?,
+    showCountdown: Boolean,
     onDownloadedEpisodeSelected: (DownloadItem, MetaVideo) -> Unit,
     /** The source auto-play picked, the episode, and the sources tried before the source. */
     onEpisodeStreamSelected: (StreamItem, MetaVideo, PlayerSourceFallbackTried) -> Unit,
@@ -319,9 +364,11 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
         onSearchingChanged(false)
         if (selected != null) {
             onSourceNameChanged((selected.name?.takeIf { it.isNotBlank() } ?: selected.addonName).trim())
-            for (i in 3 downTo 1) {
-                onCountdownChanged(i)
-                delay(1000)
+            if (showCountdown) {
+                for (i in 3 downTo 1) {
+                    onCountdownChanged(i)
+                    delay(1000)
+                }
             }
             onEpisodeStreamSelected(selected, nextVideo, resolveRun.tried)
             onNextEpisodeCardVisibleChanged(false)

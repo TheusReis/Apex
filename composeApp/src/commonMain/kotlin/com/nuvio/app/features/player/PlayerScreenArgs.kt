@@ -23,6 +23,7 @@ internal data class PlayerScreenArgs(
     val initialBingeGroup: String?,
     val pauseDescription: String?,
     val onBack: PlayerBackRequest,
+    val onBackToSeries: PlayerBackRequest = onBack,
     val onSystemBackHandlerChanged: (handler: (() -> Unit)?) -> Unit = {},
     val onOpenInExternalPlayer: ((ExternalPlayerPlaybackRequest) -> Unit)?,
     val onOpenExternalUrl: ((String) -> Unit)?,
@@ -54,4 +55,5 @@ internal data class PlayerScreenArgs(
     val stream: com.nuvio.app.features.streams.StreamItem? = null,
     val sourceFromLinkCache: Boolean = false,
     val sourceAutoSelected: Boolean = false,
+    val failedSourceKeys: Set<String> = emptySet(),
 )

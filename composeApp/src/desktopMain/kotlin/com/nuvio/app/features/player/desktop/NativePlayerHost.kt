@@ -20,7 +20,9 @@ internal class NativePlayerHost : Canvas() {
     var onCursorActivity: (() -> Unit)? = null
     private var firstPaintNotified = false
     private var firstFullSizePaintNotified = false
-    private var controlsVisible = true
+    private val cursorIdleTimer = javax.swing.Timer(1800) { setCursorVisible(false) }.apply {
+        isRepeats = false
+    }
     private var cursorVisible = true
 
     private companion object {
@@ -35,18 +37,14 @@ internal class NativePlayerHost : Canvas() {
         ignoreRepaint = false
         addMouseMotionListener(object : MouseMotionAdapter() {
             override fun mouseMoved(event: MouseEvent) {
-                noteCursorActivity()
+                if (!com.nuvio.app.controller.ControllerManager.isNavigationActive.value) noteCursorActivity()
             }
 
             override fun mouseDragged(event: MouseEvent) {
                 noteCursorActivity()
             }
         })
-        // On Linux/XWayland a heavyweight Canvas embedded in a Compose SwingPanel is not
-        // guaranteed an expose-driven paint() when it is first laid out, so the paint()-based
-        // first-full-size-paint signal (which unlocks the native attach) can never fire and
-        // playback silently never starts. componentResized fires reliably on layout, so use it
-        // to drive the same signal. Linux-only to keep macOS/Windows behaviour byte-identical.
+        // XWayland can omit an expose-driven paint during the initial layout.
         if (DesktopHostOs.current == DesktopHostOs.LINUX) {
             addComponentListener(object : ComponentAdapter() {
                 override fun componentResized(event: ComponentEvent) {
@@ -60,6 +58,22 @@ internal class NativePlayerHost : Canvas() {
                 }
             })
         }
+        if (DesktopHostOs.current == DesktopHostOs.WINDOWS) {
+            // The heavyweight peer can be laid out without a paint during a Compose screen change.
+            // A visible peer with usable bounds is enough for mpv to create its child window.
+            addComponentListener(object : ComponentAdapter() {
+                override fun componentResized(event: ComponentEvent) = notifyWindowsHostReady()
+            })
+            addHierarchyListener { notifyWindowsHostReady() }
+        }
+    }
+
+    fun notifyWindowsHostReady() {
+        if (DesktopHostOs.current == DesktopHostOs.WINDOWS && isDisplayable && isShowing &&
+            width > 1 && height > 1 && onFirstFullSizePaint != null
+        ) {
+            notifyFirstPaints()
+        }
     }
 
     private fun notifyFirstPaints() {
@@ -67,24 +81,25 @@ internal class NativePlayerHost : Canvas() {
             firstPaintNotified = true
             onFirstPaint?.invoke()
         }
-        if (!firstFullSizePaintNotified && width > 1 && height > 1) {
+        if (!firstFullSizePaintNotified && width > 1 && height > 1 && onFirstFullSizePaint != null) {
             firstFullSizePaintNotified = true
             onFirstFullSizePaint?.invoke()
         }
     }
 
     fun setControlsVisible(visible: Boolean) {
-        controlsVisible = visible
-        setCursorVisible(visible)
+        if (!visible) setCursorVisible(false)
     }
 
     fun noteCursorActivity() {
+        setCursorVisible(true)
+        cursorIdleTimer.restart()
         onCursorActivity?.invoke()
     }
 
     fun resetCursorVisibility() {
-        controlsVisible = true
-        setCursorVisible(true)
+        cursorIdleTimer.stop()
+        setCursorVisible(!com.nuvio.app.controller.ControllerManager.isNavigationActive.value)
     }
 
     private fun setCursorVisible(visible: Boolean) {
@@ -104,6 +119,7 @@ internal class NativePlayerHost : Canvas() {
     }
 
     override fun addNotify() {
+        setCursorVisible(false)
         super.addNotify()
         onDisplayableChanged?.invoke(true)
         repaint()
@@ -115,8 +131,6 @@ internal class NativePlayerHost : Canvas() {
         firstPaintNotified = false
         firstFullSizePaintNotified = false
         onPeerReady = null
-        onFirstPaint = null
-        onFirstFullSizePaint = null
         resetCursorVisibility()
         super.removeNotify()
     }

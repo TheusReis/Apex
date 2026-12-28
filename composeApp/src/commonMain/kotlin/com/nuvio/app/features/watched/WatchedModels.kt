@@ -31,6 +31,7 @@ data class WatchedUiState(
     val watchedKeys: Set<String> = emptySet(),
     val isLoaded: Boolean = false,
     val hasLoadedRemoteItems: Boolean = false,
+    val profileId: Int? = null,
 )
 
 fun MetaPreview.toWatchedItem(markedAtEpochMs: Long): WatchedItem =

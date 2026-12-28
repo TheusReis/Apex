@@ -18,6 +18,8 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import com.nuvio.app.core.ui.themePalette
+import com.nuvio.app.core.ui.focusRingBrush
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -30,6 +32,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
@@ -58,6 +61,7 @@ import com.nuvio.app.controller.audio.ControllerSoundPlayer
 import com.nuvio.app.core.ui.LocalScreenActive
 import com.nuvio.app.core.ui.nuvio
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -113,6 +117,7 @@ internal class ControllerFocusNode(
     var onSelect: () -> Unit = {},
     var onSecondaryAction: (() -> Unit)? = null,
     var onTertiaryAction: (() -> Unit)? = null,
+    var onAnalogMotion: ((Float, Float) -> Unit)? = null,
     var onFocused: (() -> Unit)? = null,
     var onFocusedWithOption: ((allowVerticalScroll: Boolean) -> Unit)? = null,
     var onMoveUp: (() -> Boolean)? = null,
@@ -181,6 +186,8 @@ data class ControllerGlobalHandlers(
     val onMenuButton: (() -> Boolean)? = null,
     val onEnterNavigationZone: (() -> Unit)? = null,
     val onExitNavigationZone: (() -> Unit)? = null,
+    val onSelect: (() -> Boolean)? = null,
+    val onRightStick: (() -> Boolean)? = null,
 )
 
 val LocalControllerVerticalListState = compositionLocalOf<LazyListState?> { null }
@@ -244,6 +251,7 @@ object ControllerFocusEngine {
         val scrollState: ScrollState? = null,
         val lazyGridState: LazyGridState? = null,
         val scope: CoroutineScope,
+        val alignFocusedItemToStart: Boolean = false,
         /** Viewport bounds in root coordinates, tracked by [RegisterControllerVerticalScroll]. */
         var viewportTopInRoot: Float = Float.NaN,
         var viewportHeight: Float = 0f,
@@ -254,6 +262,8 @@ object ControllerFocusEngine {
     private val registeredScrollables = mutableListOf<ControllerScrollableEntry>()
     private var activeCoroutineScope: CoroutineScope? = null
     private var activeVerticalScrollJob: Job? = null
+    private var alignedShelfLayoutJob: Job? = null
+    private val pendingShelfDirections = ArrayDeque<ControllerDirection>()
     private var activeHorizontalScrollJob: Job? = null
     private val SnappyEaseOut = CubicBezierEasing(0.16f, 1.0f, 0.3f, 1.0f)
     private var manualSidebarOpen = false
@@ -263,6 +273,7 @@ object ControllerFocusEngine {
         val focusedNodeId: String?,
         val lastFocusedByZone: Map<ControllerFocusZone, String>,
         val lastFocusedByGroup: Map<String, String>,
+        val alignedShelfIndex: Int?,
     )
 
     private const val PENDING_RESTORE_POLL_MS = 40L
@@ -277,8 +288,15 @@ object ControllerFocusEngine {
     private val handlerStack = mutableListOf<Pair<String, ControllerGlobalHandlers>>()
     private var customPlayerEventHandler: ((ControllerEvent) -> Boolean)? = null
 
-    fun setPlayerEventHandler(handler: ((ControllerEvent) -> Boolean)?) {
-        customPlayerEventHandler = handler
+    internal fun registerPlayerEventHandler(
+        isActive: () -> Boolean,
+        handler: (ControllerEvent) -> Boolean,
+    ): () -> Unit {
+        val registration: (ControllerEvent) -> Boolean = { event -> isActive() && handler(event) }
+        customPlayerEventHandler = registration
+        return {
+            if (customPlayerEventHandler === registration) customPlayerEventHandler = null
+        }
     }
 
     fun registerGlobalHandlers(key: String, handlers: ControllerGlobalHandlers) {
@@ -295,6 +313,7 @@ object ControllerFocusEngine {
         scrollState: ScrollState? = null,
         lazyGridState: LazyGridState? = null,
         scope: CoroutineScope? = null,
+        alignFocusedItemToStart: Boolean = false,
     ) {
         if (scope != null) activeCoroutineScope = scope
         if (scope == null) return
@@ -303,7 +322,9 @@ object ControllerFocusEngine {
             (scrollState != null && it.scrollState === scrollState) ||
             (lazyGridState != null && it.lazyGridState === lazyGridState)
         }
-        registeredScrollables.add(ControllerScrollableEntry(lazyListState, scrollState, lazyGridState, scope))
+        registeredScrollables.add(
+            ControllerScrollableEntry(lazyListState, scrollState, lazyGridState, scope, alignFocusedItemToStart),
+        )
     }
 
     fun unregisterVerticalScrollable(
@@ -364,6 +385,7 @@ object ControllerFocusEngine {
      * selection to the nearest visible content item without scrolling again.
      */
     internal fun ensureFocusWithinActiveViewport() {
+        if (alignedShelfLayoutJob?.isActive == true) return
         val entry = getActiveScrollable() ?: return
         val viewportTop = entry.viewportTopInRoot.takeIf { it.isFinite() } ?: return
         val viewportHeight = entry.viewportHeight
@@ -398,6 +420,19 @@ object ControllerFocusEngine {
         focusNodeInternal(target, triggerScroll = false)
     }
 
+    internal var tvSettingsActive = false
+    internal var adjustSettingsSlider: ((Int) -> Unit)? = null
+    internal val useSettingsFocus: Boolean
+        get() = tvSettingsActive && !_isNavigationZoneExpanded.value &&
+            _focusedNodeSnapshot.value?.zone != ControllerFocusZone.Overlay
+
+    internal fun dismissTvNavigation() {
+        manualSidebarOpen = false
+        _isNavigationZoneExpanded.value = false
+        clearFocusInZone(ControllerFocusZone.Navigation)
+        if (!tvSettingsActive) ensureValidFocus()
+    }
+
     fun setNavigationZoneExpanded(expanded: Boolean) {
         _isNavigationZoneExpanded.value = expanded
     }
@@ -409,19 +444,42 @@ object ControllerFocusEngine {
         val routeKey = activeRouteKey ?: return
         val targetId = overrideNodeId ?: _focusedNodeId.value ?: lastFocusedByZone[ControllerFocusZone.Content]
         if (targetId != null) {
+            val alignedShelfIndex = nodes[targetId]?.takeIf { it.zone == ControllerFocusZone.Content }?.let {
+                getActiveScrollable()?.focusedListItemIndex(it)
+            } ?: routeFocusHistory[routeKey]?.takeIf { it.focusedNodeId == targetId }?.alignedShelfIndex
             routeFocusHistory[routeKey] = RouteFocusMemory(
                 focusedNodeId = targetId,
                 lastFocusedByZone = HashMap(lastFocusedByZone),
                 lastFocusedByGroup = HashMap(lastFocusedByGroup),
+                alignedShelfIndex = alignedShelfIndex,
             )
         }
     }
 
-    fun onRouteOrTabChanged(routeKey: Any? = null) {
+    private fun restoreRouteNode(node: ControllerFocusNode) {
+        // Recycling a shelf while scrolling is not a request to navigate to it.
+        if (isInternalCleanupFocus && alignsFocusedItemToStart(node)) {
+            focusNodeInternal(node, triggerScroll = false)
+            return
+        }
+        // A saved lazy-list offset already places the card. Avoid a second animated alignment.
+        val visible = node.boundsInRoot
+        val full = node.unclippedBoundsInRoot
+        val inPlace = node.rowLazyListState != null && visible.width > 2f && visible.height > 2f &&
+            visible.width >= full.width - 1f && visible.height >= full.height - 1f
+        focusNodeInternal(node, triggerScroll = !inPlace, suppressVerticalScroll = inPlace || !alignsFocusedItemToStart(node))
+    }
+
+    fun onRouteOrTabChanged(routeKey: Any? = null, navigationScope: CoroutineScope? = null) {
         val newRouteStr = routeKey?.toString()
         val routeChanged = activeRouteKey != null && activeRouteKey != newRouteStr
         if (routeChanged) {
-            saveCurrentRouteFocusMemory()
+            alignedShelfLayoutJob?.cancel()
+            activeVerticalScrollJob?.cancel()
+            pendingShelfDirections.clear()
+            // Disposal can briefly focus a neighbour while the outgoing shelf is removed.
+            // A content selection is already saved when it happens.
+            if (activeRouteKey?.let { routeFocusHistory[it] } == null) saveCurrentRouteFocusMemory()
             _routeGeneration.value = _routeGeneration.value + 1
         }
         activeRouteKey = newRouteStr
@@ -432,6 +490,7 @@ object ControllerFocusEngine {
 
         if (routeChanged) {
             pendingRestoreFallbackJob?.cancel()
+            pendingRestoredNodeId = null
             val savedMemory = newRouteStr?.let { routeFocusHistory[it] }
             if (savedMemory != null && savedMemory.focusedNodeId != null) {
                 lastFocusedByZone.clear()
@@ -446,36 +505,48 @@ object ControllerFocusEngine {
                 val existingNode = nodes[targetId]?.takeIf { it.isVisibleAndValid }
                 if (existingNode != null) {
                     pendingRestoredNodeId = null
-                    focusNodeInternal(
-                        existingNode,
-                        triggerScroll = true,
-                        suppressVerticalScroll = true,
-                        suppressHorizontalScroll = false,
-                    )
+                    restoreRouteNode(existingNode)
                     return
                 } else {
                     _focusedNodeId.value = null
                     _focusedNodeSnapshot.value = null
                     pendingRestoredNodeId = targetId
                     pendingRestoredAt = System.currentTimeMillis()
-                    val scope = activeCoroutineScope ?: nodes.values.firstNotNullOfOrNull { it.coroutineScope }
+                    val scope = navigationScope ?: activeCoroutineScope ?: nodes.values.firstNotNullOfOrNull { it.coroutineScope }
                     pendingRestoreFallbackJob = scope?.launch {
                         var waited = 0L
+                        var requestedShelf = false
+                        val homeGroup = savedMemory.lastFocusedByGroup.entries
+                            .firstOrNull { it.value == targetId }?.key?.takeIf { isHomeTabActive }
+                        var replacement: ControllerFocusNode? = null
                         while (pendingRestoredNodeId == targetId && waited < PENDING_RESTORE_TIMEOUT_MS) {
+                            val scrollable = getActiveScrollable()?.takeIf { it.alignFocusedItemToStart }
+                            val listState = scrollable?.lazyListState
+                            val savedIndex = savedMemory.alignedShelfIndex
+                            if (!requestedShelf && isHomeTabActive && listState != null && savedIndex != null &&
+                                savedIndex in 0 until listState.layoutInfo.totalItemsCount
+                            ) {
+                                requestedShelf = true
+                                listState.requestScrollToItem(savedIndex)
+                            }
+                            // The item can disappear from Continue Watching while playing.
+                            // Once its own row is ready, avoid blocking input for the full timeout.
+                            if (homeGroup != null && waited >= 120 && nodes[targetId]?.isVisibleAndValid != true) {
+                                replacement = nodes.values.filter {
+                                    it.groupKey == homeGroup && it.zone == ControllerFocusZone.Content &&
+                                        it.isVisibleAndValid && it.boundsInRoot.width > 2f
+                                }.minByOrNull { it.boundsInRoot.left }
+                                if (replacement != null) break
+                            }
                             delay(PENDING_RESTORE_POLL_MS)
                             waited += PENDING_RESTORE_POLL_MS
                             if (nodes[targetId]?.isVisibleAndValid == true) break
                         }
                         if (pendingRestoredNodeId == targetId) {
-                            val lateNode = nodes[targetId]?.takeIf { it.isVisibleAndValid }
+                            val lateNode = nodes[targetId]?.takeIf { it.isVisibleAndValid } ?: replacement
                             pendingRestoredNodeId = null
                             if (lateNode != null) {
-                                focusNodeInternal(
-                                    lateNode,
-                                    triggerScroll = true,
-                                    suppressVerticalScroll = true,
-                                    suppressHorizontalScroll = false,
-                                )
+                                restoreRouteNode(lateNode)
                             } else {
                                 ensureValidFocus()
                             }
@@ -503,6 +574,8 @@ object ControllerFocusEngine {
         ensureValidFocus()
     }
 
+    internal fun awaitsLayout(id: String) = pendingRestoredNodeId == id
+
     internal fun upsertNode(node: ControllerFocusNode) {
         nodes[node.id] = node
         if (!ControllerManager.isNavigationActive.value) return
@@ -528,12 +601,7 @@ object ControllerFocusEngine {
                 pendingRestoreFallbackJob?.cancel()
                 pendingRestoredNodeId = null
                 _isNavigationZoneExpanded.value = false
-                focusNodeInternal(
-                    node,
-                    triggerScroll = true,
-                    suppressVerticalScroll = true,
-                    suppressHorizontalScroll = false,
-                )
+                restoreRouteNode(node)
                 return
             }
             if (System.currentTimeMillis() - pendingRestoredAt < PENDING_RESTORE_TIMEOUT_MS) return
@@ -544,6 +612,7 @@ object ControllerFocusEngine {
             return
         }
 
+        if (alignedShelfLayoutJob?.isActive == true) return
         val currentNode = currentId?.let { nodes[it] }
         if (node.zone == ControllerFocusZone.Content && node.isVisibleAndValid) {
             val shouldPromoteDefaultNode = node.isDefaultFocus &&
@@ -577,7 +646,8 @@ object ControllerFocusEngine {
                     }
                     if (target != null) {
                         _isNavigationZoneExpanded.value = false
-                        focusNodeInternal(target, triggerScroll = false)
+                        if (alignsFocusedItemToStart(target)) restoreRouteNode(target)
+                        else focusNodeInternal(target, triggerScroll = false)
                         return
                     }
                 }
@@ -585,16 +655,20 @@ object ControllerFocusEngine {
         }
     }
 
-    internal fun removeNode(id: String) {
-        val removed = nodes.remove(id)
+    internal fun removeNode(node: ControllerFocusNode) {
+        val id = node.id
+        // A lazy grid can register the replacement before disposing the previous node.
+        if (nodes[id] !== node) return
+        nodes.remove(id)
         if (!ControllerManager.isNavigationActive.value && _focusedNodeId.value != id) return
         if (_focusedNodeId.value == id) {
             _focusedNodeId.value = null
             _focusedNodeSnapshot.value = null
+            if (alignedShelfLayoutJob?.isActive == true && node.zone == ControllerFocusZone.Content) return
             isInternalCleanupFocus = true
             try {
                 // If an overlay just closed, restore Content focus unless Navigation focus is actively selected
-                if (removed?.zone == ControllerFocusZone.Overlay) {
+                if (node.zone == ControllerFocusZone.Overlay) {
                     val remainingOverlay = nodes.values.filter { it.zone == ControllerFocusZone.Overlay && it.isVisibleAndValid }
                     if (remainingOverlay.isNotEmpty()) {
                         focusNodeInternal(remainingOverlay.first(), triggerScroll = false)
@@ -612,7 +686,7 @@ object ControllerFocusEngine {
                     }
                 }
                 if (pendingRestoredNodeId == null) {
-                    ensureValidFocus(preferBounds = removed?.boundsInRoot, preferZone = removed?.zone)
+                    ensureValidFocus(preferBounds = node.boundsInRoot, preferZone = node.zone)
                 }
             } finally {
                 isInternalCleanupFocus = false
@@ -653,8 +727,13 @@ object ControllerFocusEngine {
         return true
     }
 
+    internal fun canSetInitialContentFocus(): Boolean =
+        !hasUserNavigatedOnCurrentRoute && !manualSidebarOpen && pendingRestoredNodeId == null &&
+            nodes.values.none { it.zone == ControllerFocusZone.Overlay && it.isVisibleAndValid }
+
     fun requestFocus(id: String, triggerScroll: Boolean = true): Boolean {
         val node = nodes[id]?.takeIf { it.isVisibleAndValid } ?: return false
+        if (node.zone == ControllerFocusZone.Navigation && node.groupKey == "top_nav") manualSidebarOpen = true
         hasUserNavigatedOnCurrentRoute = true
         focusNodeInternal(node, triggerScroll = triggerScroll)
         return true
@@ -697,15 +776,14 @@ object ControllerFocusEngine {
             if (pendingNode != null) {
                 pendingRestoreFallbackJob?.cancel()
                 pendingRestoredNodeId = null
-                focusNodeInternal(
-                    pendingNode,
-                    triggerScroll = true,
-                    suppressVerticalScroll = true,
-                    suppressHorizontalScroll = false,
-                )
+                restoreRouteNode(pendingNode)
                 return true
             }
-            return false
+            if (System.currentTimeMillis() - pendingRestoredAt >= PENDING_RESTORE_TIMEOUT_MS) {
+                pendingRestoredNodeId = null
+            } else {
+                return false
+            }
         }
 
         val current = _focusedNodeId.value?.let { nodes[it] }
@@ -726,7 +804,20 @@ object ControllerFocusEngine {
             val rememberedId = routeSavedId ?: lastFocusedByZone[ControllerFocusZone.Content]
             val remembered = rememberedId?.let { id -> contentNodes.firstOrNull { it.id == id } }
             if (remembered != null) {
-                focusNodeInternal(remembered, triggerScroll = false)
+                if (alignsFocusedItemToStart(remembered)) restoreRouteNode(remembered)
+                else focusNodeInternal(remembered, triggerScroll = false)
+                return true
+            }
+            val alignedShelf = getActiveScrollable()?.takeIf { it.alignFocusedItemToStart }
+            val alignedCard = alignedShelf?.let { scrollable ->
+                candidates.asSequence()
+                    .filterNot { it.id.startsWith("view_all_pill_") }
+                    .mapNotNull { node -> scrollable.focusedListItemIndex(node)?.let { it to node } }
+                    .minWithOrNull(compareBy({ it.first }, { it.second.boundsInRoot.left }))
+                    ?.second
+            }
+            if (alignedCard != null) {
+                restoreRouteNode(alignedCard)
                 return true
             }
             if (preferBounds != null && preferZone == ControllerFocusZone.Content) {
@@ -1012,8 +1103,8 @@ object ControllerFocusEngine {
         val cardRight = unclipped.right
         if (cardRight <= 0f && cardLeft <= 0f) return
 
-        val safeLeft = max(layoutInfo.beforeContentPadding.toFloat(), 64f)
-        val safeRight = (viewportWidth - max(layoutInfo.afterContentPadding.toFloat(), 64f)).coerceAtLeast(safeLeft + 120f)
+        val safeLeft = max(layoutInfo.beforeContentPadding.toFloat(), viewportWidth * 0.035f)
+        val safeRight = (viewportWidth - max(layoutInfo.afterContentPadding.toFloat(), viewportWidth * 0.035f)).coerceAtLeast(safeLeft + 120f)
 
         // 1. Vertical navigation (Up / Down) or focus restoration:
         // Keep horizontal offset stationary if card is already fully inside safe bounds; otherwise reveal it completely.
@@ -1026,7 +1117,7 @@ object ControllerFocusEngine {
                 if (delta > 2f) {
                     activeHorizontalScrollJob?.cancel()
                     activeHorizontalScrollJob = scope.launch {
-                        runCatching { rowState.animateScrollBy(delta, tween(170, easing = SnappyEaseOut)) }
+                        runCatching { rowState.animateScrollBy(delta, tween(105, easing = SnappyEaseOut)) }
                     }
                 }
             } else if (cardLeft < safeLeft && rowState.canScrollBackward) {
@@ -1040,7 +1131,7 @@ object ControllerFocusEngine {
                     if (delta < -2f) {
                         activeHorizontalScrollJob?.cancel()
                         activeHorizontalScrollJob = scope.launch {
-                            runCatching { rowState.animateScrollBy(delta, tween(170, easing = SnappyEaseOut)) }
+                            runCatching { rowState.animateScrollBy(delta, tween(105, easing = SnappyEaseOut)) }
                         }
                     }
                 }
@@ -1076,7 +1167,7 @@ object ControllerFocusEngine {
                 if (delta < -2f) {
                     activeHorizontalScrollJob?.cancel()
                     activeHorizontalScrollJob = scope.launch {
-                        runCatching { rowState.animateScrollBy(delta, tween(170, easing = SnappyEaseOut)) }
+                        runCatching { rowState.animateScrollBy(delta, tween(105, easing = SnappyEaseOut)) }
                     }
                 }
             }
@@ -1090,7 +1181,7 @@ object ControllerFocusEngine {
             if (delta > 2f) {
                 activeHorizontalScrollJob?.cancel()
                 activeHorizontalScrollJob = scope.launch {
-                    runCatching { rowState.animateScrollBy(delta, tween(170, easing = SnappyEaseOut)) }
+                    runCatching { rowState.animateScrollBy(delta, tween(105, easing = SnappyEaseOut)) }
                 }
             }
         }
@@ -1112,6 +1203,7 @@ object ControllerFocusEngine {
                     it.isVisibleAndValid &&
                     !it.id.startsWith("view_all_pill_") &&
                     it.groupKey != "settings_sidebar" &&
+                    it.groupKey != "search_history" &&
                     it.groupKey != "settings_content"
             }
             .sortedBy { it.boundsInRoot.center.y }
@@ -1187,6 +1279,63 @@ object ControllerFocusEngine {
         return candidates.minByOrNull { abs(it.boundsInRoot.center.x - currentCenterX) }
     }
 
+    private fun ControllerScrollableEntry.focusedListItemIndex(node: ControllerFocusNode): Int? {
+        if (!alignFocusedItemToStart || !viewportTopInRoot.isFinite()) return null
+        val layout = lazyListState?.layoutInfo ?: return null
+        val bounds = node.unclippedBoundsInRoot.takeIf { it.height > 0f } ?: node.boundsInRoot
+        val centerInList = bounds.center.y - viewportTopInRoot + layout.viewportStartOffset
+        return layout.visibleItemsInfo.firstOrNull {
+            centerInList >= it.offset && centerInList < it.offset + it.size
+        }?.index
+    }
+
+    internal fun alignsFocusedItemToStart(node: ControllerFocusNode): Boolean =
+        node.zone == ControllerFocusZone.Content && getActiveScrollable()?.focusedListItemIndex(node) != null
+
+    private fun ControllerScrollableEntry.moveToAdjacentItem(
+        current: ControllerFocusNode,
+        direction: ControllerDirection,
+    ): Boolean {
+        val listState = lazyListState ?: return false
+        val itemIndex = focusedListItemIndex(current) ?: return false
+        val targetIndex = itemIndex + if (direction == ControllerDirection.Down) 1 else -1
+        if (targetIndex !in 0 until listState.layoutInfo.totalItemsCount) return false
+        activeVerticalScrollJob?.cancel()
+        scope.launch(start = CoroutineStart.LAZY) {
+            // Wait for the next shelf to be laid out, without waiting for a scroll animation.
+            listState.requestScrollToItem(targetIndex)
+            var target: ControllerFocusNode? = null
+            for (frame in 1..4) {
+                withFrameNanos { }
+                if (getActiveScrollable() !== this@moveToAdjacentItem) {
+                    pendingShelfDirections.clear()
+                    return@launch
+                }
+                if (listState.firstVisibleItemIndex != targetIndex || listState.firstVisibleItemScrollOffset != 0) continue
+                val targetRow = getComposedContentRows().firstOrNull { row ->
+                    row.nodes.any { focusedListItemIndex(it) == targetIndex }
+                }
+                target = targetRow?.let { selectBestTargetNodeInRow(current, it) }
+                if (target != null) break
+            }
+            if (target != null) {
+                focusNodeInternal(target, triggerScroll = true, suppressVerticalScroll = true, direction = direction)
+            } else {
+                listState.requestScrollToItem(itemIndex)
+                withFrameNanos { }
+                requestFocus(current.id, triggerScroll = false)
+            }
+            alignedShelfLayoutJob = null
+            while (alignedShelfLayoutJob?.isActive != true && pendingShelfDirections.isNotEmpty()) {
+                handleNavigate(pendingShelfDirections.removeFirst())
+            }
+        }.also { job ->
+            alignedShelfLayoutJob = job
+            job.start()
+        }
+        return true
+    }
+
     private fun scrollVerticalContainerToNode(
         node: ControllerFocusNode,
         direction: ControllerDirection? = null,
@@ -1227,6 +1376,14 @@ object ControllerFocusEngine {
         }
 
         activeVerticalScrollJob?.cancel()
+        val itemIndex = activeScroll?.focusedListItemIndex(node)
+        if (listState != null && itemIndex != null) {
+            if (isHomeTabActive && !ControllerManager.isNavigationActive.value && listState.isScrollInProgress) return
+            if (listState.firstVisibleItemIndex != itemIndex || listState.firstVisibleItemScrollOffset != 0) {
+                listState.requestScrollToItem(itemIndex)
+            }
+            return
+        }
         activeVerticalScrollJob = scope.launch {
             val vh = listState?.layoutInfo?.viewportSize?.height?.toFloat()
                 ?: gridState?.layoutInfo?.viewportSize?.height?.toFloat()
@@ -1352,6 +1509,7 @@ object ControllerFocusEngine {
         }
     }
     fun handleEvent(event: ControllerEvent): Boolean {
+        if (com.nuvio.app.core.ui.ComposePopupFocus.capturesController) return false
         // If native player is active and handles the event directly, delegate first
         val overlayNodes = nodes.values.filter { it.zone == ControllerFocusZone.Overlay && it.isVisibleAndValid }
         if (overlayNodes.isEmpty()) {
@@ -1363,10 +1521,28 @@ object ControllerFocusEngine {
 
         // Routes without engine nodes belong to Compose: let the focus bridge move/activate the
         // Compose-focused element instead of dragging the spatial ring over hidden posters.
-        if (deferNavigationToCompose) {
+        val spatialChromeFocused = _focusedNodeId.value?.let { nodes[it] }?.groupKey == "top_nav"
+        val quickMenuOpen = overlayNodes.any { it.groupKey == "htpc_menu" }
+        if ((deferNavigationToCompose && !spatialChromeFocused && !quickMenuOpen) ||
+            (useSettingsFocus && overlayNodes.isEmpty() && !spatialChromeFocused)) {
             when (event) {
-                is ControllerEvent.Navigate -> return false
-                is ControllerEvent.ButtonPressed -> if (event.button == XboxButton.A) return false
+                is ControllerEvent.Navigate -> {
+                    val adjust = adjustSettingsSlider
+                    if (useSettingsFocus && adjust != null && overlayNodes.isEmpty()) {
+                        when (event.direction) {
+                            ControllerDirection.Left -> adjust(-1)
+                            ControllerDirection.Right -> adjust(1)
+                            else -> return false
+                        }
+                        return true
+                    }
+                    return false
+                }
+                is ControllerEvent.ButtonPressed -> if (event.button == XboxButton.A) {
+                    val handled = invokeGlobalHandler { it.onSelect?.invoke() == true }
+                    if (handled) ControllerSoundPlayer.playSelect()
+                    return handled
+                }
                 else -> Unit
             }
         }
@@ -1380,6 +1556,10 @@ object ControllerFocusEngine {
     }
 
     private fun handleAnalogScroll(dx: Float, dy: Float): Boolean {
+        _focusedNodeId.value?.let { nodes[it] }?.onAnalogMotion?.let {
+            it(dx, dy)
+            return true
+        }
         val activeScroll = getActiveScrollable()
         val listState = activeScroll?.lazyListState
         val gridState = activeScroll?.lazyGridState
@@ -1443,6 +1623,10 @@ object ControllerFocusEngine {
                     return true
                 }
                 PlatformVirtualKeyboard.hide()
+                if (tvSettingsActive && _isNavigationZoneExpanded.value) {
+                    dismissTvNavigation()
+                    return true
+                }
                 // If currently in Sidebar/Navigation zone, B returns focus to Content
                 if (current?.zone == ControllerFocusZone.Navigation) {
                     manualSidebarOpen = false
@@ -1476,6 +1660,7 @@ object ControllerFocusEngine {
                         focusNodeInternal(textInputNode, triggerScroll = true)
                     }
                     textInputNode.onSelect()
+                    PlatformVirtualKeyboard.show()
                     true
                 } else {
                     val tertiary = current?.onTertiaryAction
@@ -1504,7 +1689,9 @@ object ControllerFocusEngine {
                 }
             }
             XboxButton.View -> {
-                if (invokeGlobalHandler { it.onViewButton?.invoke() == true }) {
+                if (nodes.values.any { it.zone == ControllerFocusZone.Overlay && it.isVisibleAndValid }) {
+                    false
+                } else if (invokeGlobalHandler { it.onViewButton?.invoke() == true }) {
                     true
                 } else {
                     toggleNavigationZoneFocus()
@@ -1517,7 +1704,10 @@ object ControllerFocusEngine {
                     toggleNavigationZoneFocus()
                 }
             }
-            XboxButton.LS, XboxButton.RS -> false
+            XboxButton.LS -> false
+            XboxButton.RS -> current?.zone == ControllerFocusZone.Content &&
+                nodes.values.none { it.zone == ControllerFocusZone.Overlay && it.isVisibleAndValid } &&
+                invokeGlobalHandler { it.onRightStick?.invoke() == true }
         }
     }
 
@@ -1592,6 +1782,8 @@ object ControllerFocusEngine {
         }
         return false
     }
+
+    internal fun requestSearchFromKeyboard(): Boolean = invokeGlobalHandler { it.onActionY?.invoke() == true }
 
     private fun invokeGlobalHandler(block: (ControllerGlobalHandlers) -> Boolean): Boolean {
         for (i in handlerStack.indices.reversed()) {
@@ -1712,6 +1904,8 @@ object ControllerFocusEngine {
         val gridState = activeScroll?.lazyGridState
         val scrollState = activeScroll?.scrollState
         val scope = activeScroll?.scope ?: activeCoroutineScope ?: current.coroutineScope
+        val alignsItems = activeScroll?.alignFocusedItemToStart == true
+        if (alignsItems && activeScroll?.moveToAdjacentItem(current, direction) == true) return true
 
         if (direction == ControllerDirection.Down) {
             if (isHomeTabActive) {
@@ -1725,6 +1919,8 @@ object ControllerFocusEngine {
                     return true
                 }
             }
+
+            if (alignsItems) return true
 
             val canScrollDown = (listState != null && listState.canScrollForward) ||
                 (gridState != null && gridState.canScrollForward) ||
@@ -1796,9 +1992,11 @@ object ControllerFocusEngine {
                 }
             }
 
-            val canScrollUp = (listState != null && listState.canScrollBackward) ||
-                (gridState != null && gridState.canScrollBackward) ||
-                (scrollState != null && scrollState.canScrollBackward)
+            val canScrollUp = !alignsItems && (
+                (listState != null && listState.canScrollBackward) ||
+                    (gridState != null && gridState.canScrollBackward) ||
+                    (scrollState != null && scrollState.canScrollBackward)
+                )
 
             if (canScrollUp && scope != null) {
                 if (activeVerticalScrollJob?.isActive == true) return true
@@ -1852,6 +2050,7 @@ object ControllerFocusEngine {
                     ?: lastFocusedByZone[ControllerFocusZone.Navigation]?.let { id -> navNodes.firstOrNull { it.id == id } }
                     ?: navNodes.minByOrNull { abs(it.boundsInRoot.center.x - current.boundsInRoot.center.x) }
                 if (target != null) {
+                    if (target.groupKey == "top_nav") manualSidebarOpen = true
                     focusNodeInternal(target, triggerScroll = false, direction = direction)
                     return true
                 }
@@ -1863,12 +2062,19 @@ object ControllerFocusEngine {
     }
 
     private fun handleNavigate(direction: ControllerDirection): Boolean {
+        val overlayNodes = nodes.values.filter { it.zone == ControllerFocusZone.Overlay && it.isVisibleAndValid }
+        if (alignedShelfLayoutJob?.isActive == true &&
+            overlayNodes.isEmpty() &&
+            (direction == ControllerDirection.Up || direction == ControllerDirection.Down)
+        ) {
+            pendingShelfDirections.addLast(direction)
+            return true
+        }
         hasUserNavigatedOnCurrentRoute = true
         lastNavigationDirection = direction
         if (PlatformVirtualKeyboard.isKeyboardActive) {
             PlatformVirtualKeyboard.hide()
         }
-        val overlayNodes = nodes.values.filter { it.zone == ControllerFocusZone.Overlay && it.isVisibleAndValid }
         val activeZone = if (overlayNodes.isNotEmpty()) {
             ControllerFocusZone.Overlay
         } else {
@@ -2023,8 +2229,8 @@ object ControllerFocusEngine {
                     val viewportWidth = layoutInfo.viewportSize.width.toFloat().takeIf { it > 100f }
                         ?: (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset).toFloat().takeIf { it > 100f }
                         ?: 1920f
-                    val safeLeft = max(layoutInfo.beforeContentPadding.toFloat(), 64f)
-                    val safeRight = (viewportWidth - max(layoutInfo.afterContentPadding.toFloat(), 64f)).coerceAtLeast(safeLeft + 120f)
+                    val safeLeft = max(layoutInfo.beforeContentPadding.toFloat(), viewportWidth * 0.035f)
+                    val safeRight = (viewportWidth - max(layoutInfo.afterContentPadding.toFloat(), viewportWidth * 0.035f)).coerceAtLeast(safeLeft + 120f)
                     val unclippedCurrent = if (current.unclippedBoundsInRoot.width > 2f) current.unclippedBoundsInRoot else current.boundsInRoot
 
                     val scrollDelta = if (direction == ControllerDirection.Right) {
@@ -2049,7 +2255,7 @@ object ControllerFocusEngine {
 
                     activeHorizontalScrollJob?.cancel()
                     activeHorizontalScrollJob = scope.launch {
-                        runCatching { rowState.animateScrollBy(scrollDelta, tween(170, easing = SnappyEaseOut)) }
+                        runCatching { rowState.animateScrollBy(scrollDelta, tween(105, easing = SnappyEaseOut)) }
                         for (attempt in 0..6) {
                             delay(30)
                             val refreshed = nodes.values.filter {
@@ -2077,7 +2283,7 @@ object ControllerFocusEngine {
                 // the desktop counterpart of a sidebar: Left leaves a poster row and selects the
                 // rail item closest to the current card.
                 val navigationNodes = nodes.values.filter {
-                    it.zone == ControllerFocusZone.Navigation && it.isVisibleAndValid
+                    it.zone == ControllerFocusZone.Navigation && it.isVisibleAndValid && it.groupKey != "top_nav"
                 }
                 if (navigationNodes.isNotEmpty()) {
                     val target = navigationNodes.firstOrNull { it.isDefaultFocus }
@@ -2119,7 +2325,17 @@ object ControllerFocusEngine {
                         return true
                     }
                 }
-                // At the very top of Content: clamp and remain in Content zone
+                // At the top of the content, Up enters the horizontal HTPC navigation.
+                val topNav = nodes.values.filter {
+                    it.zone == ControllerFocusZone.Navigation && it.groupKey == "top_nav" && it.isVisibleAndValid
+                }
+                val navTarget = topNav.firstOrNull { it.isDefaultFocus } ?: topNav.minByOrNull {
+                    abs(it.boundsInRoot.center.x - current.boundsInRoot.center.x)
+                }
+                if (navTarget != null) {
+                    manualSidebarOpen = true
+                    focusNodeInternal(navTarget, triggerScroll = false, direction = direction)
+                }
                 return true
             } else if (direction == ControllerDirection.Down) {
                 // Scroll vertical container down to compose the next shelf/row
@@ -2168,6 +2384,10 @@ object ControllerFocusEngine {
                         return true
                     }
                 }
+            }
+            if (isTopBar && direction == ControllerDirection.Down && deferNavigationToCompose) {
+                dismissTvNavigation()
+                return false
             }
             // Left/Up at the rail edge stay in the rail instead of leaking to Compose's focus
             // search, which would select an unrelated focusable.
@@ -2341,6 +2561,8 @@ fun RegisterControllerHandler(
     onMenuAction: (() -> Boolean)? = null,
     onEnterNavigationZone: (() -> Unit)? = null,
     onExitNavigationZone: (() -> Unit)? = null,
+    onSelect: (() -> Boolean)? = null,
+    onRightStick: (() -> Boolean)? = null,
 ) {
     val effectiveKey = remember(key) {
         key.ifEmpty { "controller_handler_${++autoControllerNodeCounter}" }
@@ -2356,6 +2578,8 @@ fun RegisterControllerHandler(
     val latestMenu by rememberUpdatedState(onMenuButton ?: onMenuAction)
     val latestEnterNav by rememberUpdatedState(onEnterNavigationZone)
     val latestExitNav by rememberUpdatedState(onExitNavigationZone)
+    val latestSelect by rememberUpdatedState(onSelect)
+    val latestRightStick by rememberUpdatedState(onRightStick)
 
     LaunchedEffect(screenContext) {
         if (screenContext != null) {
@@ -2370,6 +2594,7 @@ fun RegisterControllerHandler(
                 onBack = { latestBack?.invoke() == true },
                 onBumperLeft = { latestLB?.invoke() == true },
                 onBumperRight = { latestRB?.invoke() == true },
+                onRightStick = { latestRightStick?.invoke() == true },
                 onTriggerLeft = { latestLT?.invoke() == true },
                 onTriggerRight = { latestRT?.invoke() == true },
                 onActionX = { latestX?.invoke() == true },
@@ -2378,6 +2603,7 @@ fun RegisterControllerHandler(
                 onMenuButton = { latestMenu?.invoke() == true },
                 onEnterNavigationZone = { latestEnterNav?.invoke() },
                 onExitNavigationZone = { latestExitNav?.invoke() },
+                onSelect = { latestSelect?.invoke() == true },
             ),
         )
         onDispose {
@@ -2399,18 +2625,20 @@ fun RegisterControllerVerticalScroll(
     lazyListState: LazyListState? = null,
     scrollState: ScrollState? = null,
     lazyGridState: LazyGridState? = null,
+    alignFocusedItemToStart: Boolean = false,
 ): Modifier {
     val isScreenActive = LocalScreenActive.current
     val isControllerActive = rememberIsControllerNavigationActive()
     val scope = rememberCoroutineScope()
     var focusVisibilityJob by remember { mutableStateOf<Job?>(null) }
-    DisposableEffect(lazyListState, scrollState, lazyGridState, isScreenActive) {
+    DisposableEffect(lazyListState, scrollState, lazyGridState, isScreenActive, alignFocusedItemToStart) {
         if (isScreenActive) {
             ControllerFocusEngine.registerVerticalScrollable(
                 lazyListState = lazyListState,
                 scrollState = scrollState,
                 lazyGridState = lazyGridState,
                 scope = scope,
+                alignFocusedItemToStart = alignFocusedItemToStart,
             )
         }
         onDispose {
@@ -2490,8 +2718,9 @@ fun Modifier.controllerFocusable(
     cornerRadius: Dp = 12.dp,
     focusScale: Float = 1.0f,
     scaleOnFocus: Float? = null,
-    useHaloFocusRing: Boolean = false,
+    posterFocus: Boolean = false,
     hideFocusRing: Boolean = false,
+    focusBottomInset: Dp = 0.dp,
     selectLabel: String = "Select",
     actionLabel: String? = null,
     secondaryActionLabel: String? = null,
@@ -2499,6 +2728,7 @@ fun Modifier.controllerFocusable(
     onFocused: (() -> Unit)? = null,
     onSecondaryAction: (() -> Unit)? = null,
     onTertiaryAction: (() -> Unit)? = null,
+    onAnalogMotion: ((Float, Float) -> Unit)? = null,
     onMoveUp: (() -> Boolean)? = null,
     onMoveDown: (() -> Boolean)? = null,
     onMoveLeft: (() -> Boolean)? = null,
@@ -2515,7 +2745,9 @@ fun Modifier.controllerFocusable(
         if (dedupeByGroup && !ambientGroupKey.isNullOrEmpty()) "$base@$ambientGroupKey" else base
     }
     val effectiveSelectLabel = actionLabel ?: selectLabel
-    val effectiveFocusScale = scaleOnFocus ?: focusScale
+    val ringBrush = MaterialTheme.themePalette.focusRingBrush()
+    val htpc = com.nuvio.app.LocalDesktopTvMode.current?.enabled == true
+    val effectiveFocusScale = if (htpc) 1f else scaleOnFocus ?: focusScale
     val isControllerActive = rememberIsControllerNavigationActive()
     val isScreenActive = LocalScreenActive.current
     val effectiveEnabled = enabled && isScreenActive
@@ -2545,11 +2777,11 @@ fun Modifier.controllerFocusable(
         if (effectiveEnabled) {
             ControllerFocusEngine.upsertNode(node)
         } else {
-            ControllerFocusEngine.removeNode(effectiveId)
+            ControllerFocusEngine.removeNode(node)
         }
         onDispose {
             node.layoutCoordinates = null
-            ControllerFocusEngine.removeNode(effectiveId)
+            ControllerFocusEngine.removeNode(node)
         }
     }
 
@@ -2583,17 +2815,16 @@ fun Modifier.controllerFocusable(
     node.onSelect = { latestOnSelect() }
     node.onSecondaryAction = latestOnSecondary
     node.onTertiaryAction = latestOnTertiary
+    node.onAnalogMotion = onAnalogMotion
     node.onMoveUp = latestMoveUp
     node.onMoveDown = latestMoveDown
     node.onMoveLeft = latestMoveLeft
     node.onMoveRight = latestMoveRight
     node.coroutineScope = coroutineScope
-    node.onFocusedWithOption = { _ ->
-        latestOnFocused?.invoke()
-    }
-    node.onFocused = {
-        latestOnFocused?.invoke()
-    }
+    // Posters follow the same state as the visible ring, including no-scroll focus
+    // restoration and a newly composed shelf. Other nodes retain their scroll callbacks.
+    node.onFocusedWithOption = if (posterFocus) null else { _ -> latestOnFocused?.invoke() }
+    node.onFocused = if (posterFocus) null else ({ latestOnFocused?.invoke() })
 
     val isFocused by remember(effectiveId, effectiveEnabled) {
         if (!effectiveEnabled) {
@@ -2605,10 +2836,21 @@ fun Modifier.controllerFocusable(
         }
     }.collectAsState(initial = effectiveEnabled && ControllerFocusEngine.focusedNodeId.value == effectiveId)
 
+    if (posterFocus && isFocused && effectiveEnabled) {
+        LaunchedEffect(effectiveId) {
+            if (ControllerFocusEngine.focusedNodeId.value == effectiveId) latestOnFocused?.invoke()
+        }
+    }
+
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
-    LaunchedEffect(isFocused) {
-        if (isFocused) {
-            runCatching { bringIntoViewRequester.bringIntoView() }
+    val focusBottomInsetPx = with(androidx.compose.ui.platform.LocalDensity.current) { focusBottomInset.toPx() }
+    LaunchedEffect(isFocused, focusBottomInsetPx) {
+        if (isFocused && !ControllerFocusEngine.alignsFocusedItemToStart(node)) {
+            val size = node.layoutCoordinates?.size
+            val bounds = if (size != null && focusBottomInsetPx > 0f) {
+                Rect(0f, 0f, size.width.toFloat(), size.height + focusBottomInsetPx)
+            } else null
+            runCatching { bringIntoViewRequester.bringIntoView(bounds) }
         }
     }
 
@@ -2641,7 +2883,7 @@ fun Modifier.controllerFocusable(
             effectiveGroupKey != null &&
             ControllerFocusEngine.focusedNodeSnapshot.value?.groupKey == effectiveGroupKey,
     )
-    val targetAlpha = if (isSiblingActiveInGroup) 0.82f else 1f
+    val targetAlpha = if (!htpc && isSiblingActiveInGroup) 0.82f else 1f
     val animatedAlpha by animateFloatAsState(
         targetValue = targetAlpha,
         animationSpec = tween(durationMillis = 150),
@@ -2650,7 +2892,9 @@ fun Modifier.controllerFocusable(
 
     val scale by animateFloatAsState(
         targetValue = if (isFocused) effectiveFocusScale else 1f,
-        animationSpec = tween(durationMillis = 150),
+        animationSpec = tween(durationMillis = if (posterFocus) {
+            if (isFocused) 160 else 115
+        } else if (isFocused) 125 else 100),
         label = "controller_focus_scale",
     )
 
@@ -2665,7 +2909,7 @@ fun Modifier.controllerFocusable(
         .onGloballyPositioned { coordinates ->
             val wasUnplaced = node.layoutCoordinates == null
             node.layoutCoordinates = coordinates
-            if (wasUnplaced && effectiveEnabled) {
+            if (effectiveEnabled && (wasUnplaced || ControllerFocusEngine.awaitsLayout(effectiveId))) {
                 ControllerFocusEngine.upsertNode(node)
             }
         }
@@ -2681,7 +2925,20 @@ fun Modifier.controllerFocusable(
         }
         .drawWithContent {
             drawContent()
-            if (sheenProgress > 0.01f) {
+            if (htpc) {
+                if (isFocused && !hideFocusRing) {
+                    val stroke = 2.dp.toPx()
+                    if (size.minDimension > stroke) {
+                        val innerSize = Size(size.width - stroke, size.height - stroke)
+                        val outline = (shape ?: RoundedCornerShape(cornerRadius)).createOutline(innerSize, layoutDirection, this)
+                        translate(stroke / 2, stroke / 2) {
+                            drawOutline(outline, color = Color.White, style = Stroke(stroke))
+                        }
+                    }
+                }
+                return@drawWithContent
+            }
+            if (!posterFocus && sheenProgress > 0.01f) {
                 val sheenShape = shape ?: RoundedCornerShape(cornerRadius)
                 val sheenPath = Path().apply {
                     addOutline(sheenShape.createOutline(size, layoutDirection, this@drawWithContent))
@@ -2705,143 +2962,73 @@ fun Modifier.controllerFocusable(
                     )
                 }
             }
-            if (isFocused && !hideFocusRing) {
-                if (useHaloFocusRing) {
-                    // Play Button Halo / High-Contrast Focus Ring:
-                    // Rendered strictly OUTSIDE the button perimeter so it never encroaches into the white button fill or icon:
-                    // 1. Dark separation ring (1.5px solid #090A10) right at the button boundary
-                    // 2. Crisp white outline (1.5px solid #FFFFFF) offset outward by 1.5px
-                    // 3. Diffused outer white glow (rgba(255, 255, 255, 0.55)) fading outward
-                    // 4. Outer subtle drop shadow
-                    val sepStrokePx = 1.5f.dp.toPx()
-                    val whiteStrokePx = 1.5f.dp.toPx()
-                    val glowStrokePx = 3.5f.dp.toPx()
-                    val shadowStrokePx = 5.dp.toPx()
+            if (posterFocus && !hideFocusRing && (isFocused || sheenProgress > 0.01f)) {
+                // Keep both strokes inside the layer. Sibling opacity and poster recording
+                // can clip any part drawn outside it, especially on the first scaled frame.
+                val progress = if (isFocused) 0.55f + 0.45f * sheenProgress else 0.55f * sheenProgress
+                val stroke = 2.dp.toPx()
+                val shade = 1.dp.toPx()
+                val radius = cornerRadius.toPx()
+                fun edge(inset: Float, width: Float, color: Color) {
+                    if (size.minDimension <= inset * 2) return
+                    val r = (radius - inset).coerceAtLeast(0f)
+                    drawRoundRect(
+                        color = color,
+                        topLeft = Offset(inset, inset),
+                        size = Size(size.width - inset * 2, size.height - inset * 2),
+                        cornerRadius = CornerRadius(r, r),
+                        style = Stroke(width = width),
+                    )
+                }
+                edge(stroke + shade / 2, shade, Color.Black.copy(alpha = 0.44f * progress))
+                edge(stroke / 2, stroke, Color.White.copy(alpha = 0.96f * progress))
+            } else if (!posterFocus && isFocused && !hideFocusRing) {
+                // Follow the actual outline, including asymmetric shapes.
+                val shadowStrokePx = 5.dp.toPx()
+                val glowStrokePx = 3.5f.dp.toPx()
+                val ringStrokePx = 1.6f.dp.toPx()
 
-                    val outlineOffsetPx = 1.5f.dp.toPx()
-                    val glowOffsetPx = 3.dp.toPx()
-                    val shadowOffsetPx = 5.5f.dp.toPx()
-
-                    if (shape != null) {
-                        // 1. Boundary separation ring
-                        drawOutline(
-                            outline = shape.createOutline(size, layoutDirection, this),
-                            color = Color(0xFF090A10),
-                            style = Stroke(width = sepStrokePx),
-                        )
-                        // 2. White outline offset outward
-                        translate(left = -outlineOffsetPx, top = -outlineOffsetPx) {
-                            val expandedSize = Size(size.width + outlineOffsetPx * 2, size.height + outlineOffsetPx * 2)
-                            drawOutline(
-                                outline = shape.createOutline(expandedSize, layoutDirection, this),
-                                color = Color.White,
-                                style = Stroke(width = whiteStrokePx),
-                            )
-                        }
-                        // 3. Diffused white glow
-                        translate(left = -glowOffsetPx, top = -glowOffsetPx) {
-                            val expandedSize = Size(size.width + glowOffsetPx * 2, size.height + glowOffsetPx * 2)
-                            drawOutline(
-                                outline = shape.createOutline(expandedSize, layoutDirection, this),
-                                color = Color.White.copy(alpha = 0.55f),
-                                style = Stroke(width = glowStrokePx),
-                            )
-                        }
-                        // 4. Subtle outer shadow
-                        translate(left = -shadowOffsetPx, top = -shadowOffsetPx) {
-                            val expandedSize = Size(size.width + shadowOffsetPx * 2, size.height + shadowOffsetPx * 2)
-                            drawOutline(
-                                outline = shape.createOutline(expandedSize, layoutDirection, this),
-                                color = Color.Black.copy(alpha = 0.50f),
-                                style = Stroke(width = shadowStrokePx),
-                            )
-                        }
-                    } else {
-                        val radiusPx = cornerRadius.toPx()
-                        // 1. Boundary separation ring
-                        drawRoundRect(
-                            color = Color(0xFF090A10),
-                            topLeft = Offset.Zero,
-                            size = size,
-                            cornerRadius = CornerRadius(radiusPx, radiusPx),
-                            style = Stroke(width = sepStrokePx),
-                        )
-                        // 2. White outline offset outward
-                        drawRoundRect(
-                            color = Color.White,
-                            topLeft = Offset(-outlineOffsetPx, -outlineOffsetPx),
-                            size = Size(size.width + outlineOffsetPx * 2, size.height + outlineOffsetPx * 2),
-                            cornerRadius = CornerRadius(radiusPx + outlineOffsetPx, radiusPx + outlineOffsetPx),
-                            style = Stroke(width = whiteStrokePx),
-                        )
-                        // 3. Diffused white glow
-                        drawRoundRect(
-                            color = Color.White.copy(alpha = 0.55f),
-                            topLeft = Offset(-glowOffsetPx, -glowOffsetPx),
-                            size = Size(size.width + glowOffsetPx * 2, size.height + glowOffsetPx * 2),
-                            cornerRadius = CornerRadius(radiusPx + glowOffsetPx, radiusPx + glowOffsetPx),
-                            style = Stroke(width = glowStrokePx),
-                        )
-                        // 4. Subtle outer shadow
-                        drawRoundRect(
-                            color = Color.Black.copy(alpha = 0.50f),
-                            topLeft = Offset(-shadowOffsetPx, -shadowOffsetPx),
-                            size = Size(size.width + shadowOffsetPx * 2, size.height + shadowOffsetPx * 2),
-                            cornerRadius = CornerRadius(radiusPx + shadowOffsetPx, radiusPx + shadowOffsetPx),
-                            style = Stroke(width = shadowStrokePx),
-                        )
-                    }
+                if (shape != null) {
+                    val outline = shape.createOutline(size, layoutDirection, this)
+                    drawOutline(
+                        outline = outline,
+                        color = Color.Black.copy(alpha = 0.50f),
+                        style = Stroke(width = shadowStrokePx),
+                    )
+                    drawOutline(
+                        outline = outline,
+                        brush = ringBrush, alpha = 0.45f,
+                        style = Stroke(width = glowStrokePx),
+                    )
+                    drawOutline(
+                        outline = outline,
+                        brush = ringBrush,
+                        style = Stroke(width = ringStrokePx),
+                    )
                 } else {
-                    // Subtle Modern Focus Ring across all cards/elements:
-                    // 1. Subtle drop shadow
-                    // 2. Soft diffused white glow (rgba(255, 255, 255, 0.45))
-                    // 3. Sleek thinner 1.6dp white primary border
-                    val shadowStrokePx = 5.dp.toPx()
-                    val glowStrokePx = 3.5f.dp.toPx()
-                    val whiteBorderStrokePx = 1.6f.dp.toPx()
-
-                    if (shape != null) {
-                        val outline = shape.createOutline(size, layoutDirection, this)
-                        drawOutline(
-                            outline = outline,
-                            color = Color.Black.copy(alpha = 0.50f),
-                            style = Stroke(width = shadowStrokePx),
-                        )
-                        drawOutline(
-                            outline = outline,
-                            color = Color.White.copy(alpha = 0.45f),
-                            style = Stroke(width = glowStrokePx),
-                        )
-                        drawOutline(
-                            outline = outline,
-                            color = Color.White,
-                            style = Stroke(width = whiteBorderStrokePx),
-                        )
-                    } else {
-                        val radiusPx = cornerRadius.toPx()
-                        val cr = CornerRadius(radiusPx, radiusPx)
-                        drawRoundRect(
-                            color = Color.Black.copy(alpha = 0.50f),
-                            topLeft = Offset.Zero,
-                            size = size,
-                            cornerRadius = cr,
-                            style = Stroke(width = shadowStrokePx),
-                        )
-                        drawRoundRect(
-                            color = Color.White.copy(alpha = 0.45f),
-                            topLeft = Offset.Zero,
-                            size = size,
-                            cornerRadius = cr,
-                            style = Stroke(width = glowStrokePx),
-                        )
-                        drawRoundRect(
-                            color = Color.White,
-                            topLeft = Offset.Zero,
-                            size = size,
-                            cornerRadius = cr,
-                            style = Stroke(width = whiteBorderStrokePx),
-                        )
-                    }
+                    val radiusPx = cornerRadius.toPx()
+                    val cr = CornerRadius(radiusPx, radiusPx)
+                    drawRoundRect(
+                        color = Color.Black.copy(alpha = 0.50f),
+                        topLeft = Offset.Zero,
+                        size = size,
+                        cornerRadius = cr,
+                        style = Stroke(width = shadowStrokePx),
+                    )
+                    drawRoundRect(
+                        brush = ringBrush, alpha = 0.45f,
+                        topLeft = Offset.Zero,
+                        size = size,
+                        cornerRadius = cr,
+                        style = Stroke(width = glowStrokePx),
+                    )
+                    drawRoundRect(
+                        brush = ringBrush,
+                        topLeft = Offset.Zero,
+                        size = size,
+                        cornerRadius = cr,
+                        style = Stroke(width = ringStrokePx),
+                    )
                 }
             }
         }

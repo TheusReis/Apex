@@ -648,6 +648,8 @@ MpvApi &mpvApi() {
     return api;
 }
 
+#include "seek_preview.h"
+
 class WindowsMpvWebPlayer;
 LRESULT CALLBACK messageWindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK containerWindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
@@ -921,6 +923,7 @@ public:
         eventMethod = method;
         logMethod = logMethodId;
         hostHwnd = host;
+        if (lavfOptions.empty()) previewUrl = sourceUrl;
 
         auto initState = std::make_shared<InitializationState>();
         auto self = shared_from_this();
@@ -965,6 +968,10 @@ public:
         if (shuttingDown.exchange(true)) {
             return;
         }
+
+        preview->stop.store(true);
+        preview->cancelPrefetch.store(true);
+        preview->wake.notify_one();
 
         // Hide the player's window immediately, asynchronously, before anything below can block.
         // If the UI thread has stopped pumping, the steps after this can stall and the window is
@@ -1045,6 +1052,17 @@ public:
         postUiTask([self = shared_from_this()]() {
             self->flushPendingControlsJsonIfReady();
         });
+    }
+
+    bool dispatchTvPlaybackInput(int command) {
+        if (command < 0 || command > 21 || shuttingDown.load() || !controlsWebReady.load()) return false;
+        postUiTask([self = shared_from_this(), command]() {
+            if (!self->webView) return;
+            const std::wstring script =
+                L"window.nuvioTvPlaybackInput?.(" + std::to_wstring(command) + L");";
+            self->webView->ExecuteScript(script.c_str(), nullptr);
+        });
+        return true;
     }
 
     void requestFocus() {
@@ -1194,25 +1212,17 @@ public:
         return std::max(0.0, std::min(kMaxVolumePercent, doubleProperty("volume", 100.0))) / 100.0;
     }
 
+    bool setVideoBrightness(int level) {
+        std::lock_guard<std::mutex> lock(mpvMutex);
+        if (!mpv) return false;
+        int64_t adjustment = std::max(-50, std::min(50, level));
+        return mpvApi().setProperty(mpv, "brightness", MPV_FORMAT_INT64, &adjustment) >= 0;
+    }
+
     void setResizeMode(int mode) {
-        switch (mode) {
-            case 1:
-            case 2:
-                setStringProperty("keepaspect", "yes");
-                setStringProperty("panscan", "1.0");
-                setStringProperty("video-unscaled", "no");
-                break;
-            case 3:
-                setStringProperty("keepaspect", "no");
-                setStringProperty("panscan", "0.0");
-                setStringProperty("video-unscaled", "no");
-                break;
-            default:
-                setStringProperty("keepaspect", "yes");
-                setStringProperty("panscan", "0.0");
-                setStringProperty("video-unscaled", "no");
-                break;
-        }
+        std::lock_guard<std::mutex> lock(mpvMutex);
+        resizeMode = mode;
+        applyVideoResizeModeLocked();
     }
 
     long long durationMs() {
@@ -1465,6 +1475,8 @@ private:
     }
     HWND hostHwnd = nullptr;
     HWND containerHwnd = nullptr;
+    int resizeMode = 0;
+    bool creditsVideoReduced = false;
     HWND messageHwnd = nullptr;
     DWORD uiThreadId = 0;
     bool didOleInitialize = false;
@@ -1487,6 +1499,19 @@ private:
     bool rtxHdr = false;
     std::string appliedVideoFilter;
     std::atomic_bool shuttingDown = false;
+    struct PreviewQueue {
+        std::mutex mutex;
+        std::condition_variable wake;
+        std::atomic_bool stop{false};
+        std::atomic_bool cancelPrefetch{false};
+        bool prefetch = false;
+        bool decoding = false;
+        int64_t requested = -1;
+        bool quick = false;
+        bool started = false;
+    };
+    std::shared_ptr<PreviewQueue> preview = std::make_shared<PreviewQueue>();
+    std::string previewUrl, previewHeaders;
     std::atomic_bool hwdecLogged = false;  // one-shot log for hwdec-current
 
     std::mutex subtitleStyleMutex;
@@ -1905,6 +1930,7 @@ private:
                     }
                 }
                 setMpvOptionStringLocked("http-header-fields", headers.c_str());
+                previewHeaders = headers;
             }
             if (!lavfOptions.empty()) {
                 setMpvOptionStringLocked("demuxer-lavf-o", lavfOptions.c_str());
@@ -1961,6 +1987,30 @@ private:
             RECT webBounds = {0, 0, width, height};
             controller->put_Bounds(webBounds);
             controller->put_IsVisible(TRUE);
+        }
+    }
+
+    void applyVideoResizeModeLocked() {
+        if (!mpv) return;
+        auto &api = mpvApi();
+        int keepAspect = creditsVideoReduced || resizeMode != 3;
+        double panscan = !creditsVideoReduced && (resizeMode == 1 || resizeMode == 2) ? 1.0 : 0.0;
+        api.setProperty(mpv, "keepaspect", MPV_FORMAT_FLAG, &keepAspect);
+        api.setProperty(mpv, "panscan", MPV_FORMAT_DOUBLE, &panscan);
+        api.setPropertyString(mpv, "video-unscaled", "no");
+    }
+
+    void applyCreditsVideoRegion(int left, int top, int right, int bottom) {
+        std::lock_guard<std::mutex> lock(mpvMutex);
+        if (!mpv) return;
+        creditsVideoReduced = left != 0 || top != 0 || right != 10000 || bottom != 10000;
+        applyVideoResizeModeLocked();
+        const char *properties[] = {"video-margin-ratio-left", "video-margin-ratio-top",
+                                    "video-margin-ratio-right", "video-margin-ratio-bottom"};
+        double margins[] = {left / 10000.0, top / 10000.0,
+                            (10000 - right) / 10000.0, (10000 - bottom) / 10000.0};
+        for (int edge = 0; edge < 4; ++edge) {
+            mpvApi().setProperty(mpv, properties[edge], MPV_FORMAT_DOUBLE, &margins[edge]);
         }
     }
 
@@ -2024,10 +2074,105 @@ private:
         webView->ExecuteScript(wideScript.c_str(), nullptr);
     }
 
+    void requestScene(int64_t ms, bool quick, bool prefetch = false) {
+        if (previewUrl.empty() || preview->stop.load()) return;
+        std::lock_guard<std::mutex> guard(preview->mutex);
+        // Background work only borrows an idle decoder. A trigger always wins.
+        if (preview->stop.load()) return;
+        if (prefetch && (preview->decoding || preview->requested >= 0)) return;
+        preview->cancelPrefetch.store(!prefetch);
+        preview->prefetch = prefetch;
+        preview->requested = ms;
+        preview->quick = quick;
+        preview->wake.notify_one();
+        if (preview->started) return;
+        preview->started = true;
+        // The worker owns the decoder and never holds the player alive during network I/O.
+        std::thread([queue = preview, owner = weak_from_this(), url = previewUrl, headers = previewHeaders]() {
+            try {
+                std::unique_ptr<seek_preview::Decoder> decoder;
+                for (;;) {
+                    int64_t target;
+                    bool quick, background;
+                    {
+                        std::unique_lock<std::mutex> lock(queue->mutex);
+                        auto ready = [&] { return queue->stop.load() || queue->requested >= 0; };
+                        if (!queue->wake.wait_for(lock, std::chrono::seconds(12), ready)) {
+                            lock.unlock();
+                            decoder.reset();
+                            continue;
+                        }
+                        if (queue->stop.load()) return;
+                        target = queue->requested;
+                        quick = queue->quick;
+                        background = queue->prefetch;
+                        queue->decoding = true;
+                        queue->requested = -1;
+                    }
+                    auto &cancel = background ? queue->cancelPrefetch : queue->stop;
+                    seek_preview::Frame frame;
+                    if (!cancel.load()) {
+                        if (!decoder) decoder = std::make_unique<seek_preview::Decoder>();
+                        frame = decoder->read(url, headers, target, cancel, quick);
+                    }
+                    {
+                        std::lock_guard<std::mutex> lock(queue->mutex);
+                        queue->decoding = false;
+                    }
+                    if (queue->stop.load()) return;
+                    if (frame.pixels.empty()) {
+                        decoder.reset();
+                        if (background) continue;
+                        std::unique_lock<std::mutex> lock(queue->mutex);
+                        queue->wake.wait_for(lock, std::chrono::seconds(3), [&] { return queue->stop.load(); });
+                        continue;
+                    }
+                    auto player = owner.lock();
+                    if (!player) return;
+                    if (background && cancel.load()) continue;
+                    auto script = std::wstring(background ? L"window.nuvioPrefetchedScene?.(" : L"window.nuvioScene?.(") +
+                        std::to_wstring(target) + L"," +
+                        std::to_wstring(frame.width) + L"," + std::to_wstring(frame.height) +
+                        L",'" + toWide(frame.pixels) + (quick ? L"',true);" : L"',false);");
+                    player->postUiTask([owner, script = std::move(script)] {
+                        auto current = owner.lock();
+                        if (current && current->webView && !current->shuttingDown.load())
+                            current->webView->ExecuteScript(script.c_str(), nullptr);
+                    });
+                }
+            } catch (...) {
+                queue->stop.store(true);
+            }
+        }).detach();
+    }
+
     void handleWebMessage(const std::wstring &messageJson) {
         std::string type = extractJsonString(messageJson, L"type");
         if (type.empty()) return;
         double value = extractJsonNumber(messageJson, L"value", 0.0);
+
+        if (type == "cancelScenePrefetch") {
+            preview->cancelPrefetch.store(true);
+            return;
+        }
+        if (type == "prefetchScene") {
+            if (std::isfinite(value) && value >= 0 && value < 1e10)
+                requestScene(int64_t(value), true, true);
+            return;
+        }
+        if (type == "seekPreview" || type == "seekPreviewFast") {
+            if (std::isfinite(value) && value >= 0 && value < 1e10) requestScene(int64_t(value), type == "seekPreviewFast");
+            return;
+        }
+        if (type.rfind("tvCreditsBounds:", 0) == 0) {
+            int left, top, right, bottom;
+            if (std::sscanf(type.c_str(), "tvCreditsBounds:%d,%d,%d,%d", &left, &top, &right, &bottom) == 4 &&
+                left >= 0 && top >= 0 && right <= 10000 && bottom <= 10000 &&
+                right > left && bottom > top) {
+                applyCreditsVideoRegion(left, top, right, bottom);
+            }
+            return;
+        }
 
         if (type == "controlsReady") {
             controlsWebReady.store(true);
@@ -2654,6 +2799,12 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_dispose(JNIEnv *, 
     if (player) player->shutdown();
 }
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_dispatchTvPlaybackInput(JNIEnv *, jobject, jlong handle, jint command) {
+    auto player = playerFromHandle(handle);
+    return player && player->dispatchTvPlaybackInput(command) ? JNI_TRUE : JNI_FALSE;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_updateControls(JNIEnv *env, jobject, jlong handle, jstring controlsJson) {
     auto player = playerFromHandle(handle);
@@ -3003,6 +3154,12 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_setVolume(JNIEnv *
     if (player) player->setVolume(level);
 }
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_setVideoBrightness(JNIEnv *, jobject, jlong handle, jint level) {
+    auto player = playerFromHandle(handle);
+    return player && player->setVideoBrightness(level) ? JNI_TRUE : JNI_FALSE;
+}
+
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_durationMs(JNIEnv *, jobject, jlong handle) {
     auto player = playerFromHandle(handle);
@@ -3157,6 +3314,31 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_setWindowBorderles
         width,
         height
     );
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_requestWindowActivation(
+    JNIEnv *, jobject, jlong windowHwnd
+) {
+    const auto hwnd = reinterpret_cast<HWND>(static_cast<intptr_t>(windowHwnd));
+    if (!IsWindowVisible(hwnd) || IsIconic(hwnd) || GetForegroundWindow() == hwnd) return;
+    const HWND previous = GetForegroundWindow();
+    if (SetForegroundWindow(hwnd) || !previous || GetForegroundWindow() != previous ||
+        IsHungAppWindow(previous)) return;
+
+    // Our launcher can hand off to a separate JVM process while the frontend that launched
+    // it keeps the foreground. Share its input queue only for this startup activation.
+    const DWORD foregroundThread = GetWindowThreadProcessId(previous, nullptr);
+    const DWORD currentThread = GetCurrentThreadId();
+    if (!foregroundThread || foregroundThread == currentThread) return;
+    MSG message{};
+    PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE);
+    if (!AttachThreadInput(currentThread, foregroundThread, TRUE)) return;
+    if (GetForegroundWindow() == previous) {
+        BringWindowToTop(hwnd);
+        SetForegroundWindow(hwnd);
+    }
+    AttachThreadInput(currentThread, foregroundThread, FALSE);
 }
 
 extern "C" JNIEXPORT void JNICALL

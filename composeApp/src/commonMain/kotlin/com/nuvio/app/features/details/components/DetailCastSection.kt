@@ -5,7 +5,17 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.semantics.semantics
+import com.nuvio.app.LocalDesktopTvMode
+import com.nuvio.app.core.ui.tvFocusGroup
+import com.nuvio.app.core.ui.tvFocusAboveHints
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,9 +29,14 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,10 +82,20 @@ fun DetailCastSection(
         BoxWithConstraints {
             val sizing = castSectionSizing(maxWidth.value)
             val rowState = rememberLazyListState()
+            val tvMode = LocalDesktopTvMode.current?.enabled == true
+            val firstActor = remember { FocusRequester() }
+            val entry = if (tvMode) Modifier.focusProperties {
+                onEnter = {
+                    if (requestedFocusDirection == FocusDirection.Down && rowState.firstVisibleItemIndex == 0) {
+                        runCatching { firstActor.requestFocus() }
+                    }
+                }
+            } else Modifier
 
             LazyRow(
                 state = rowState,
-                modifier = Modifier
+                modifier = entry
+                    .tvFocusGroup(horizontal = true)
                     .nuvioHorizontalScrollBleed(horizontalScrollPadding)
                     .fillMaxWidth()
                     .nuvioDesktopDragScroll(rowState),
@@ -86,6 +111,7 @@ fun DetailCastSection(
                         ?.let { castAvatarSharedTransitionKey(it, occurrenceIndex = index) }
                     CastItem(
                         person = person,
+                        modifier = if (tvMode && index == 0) Modifier.focusRequester(firstActor) else Modifier,
                         sharedTransitionKey = sharedTransitionKey,
                         sizing = sizing,
                         sharedTransitionScope = sharedTransitionScope,
@@ -145,25 +171,31 @@ private fun CastItem(
         Modifier
     }
     val clickInteractionSource = remember { MutableInteractionSource() }
+    val focused by clickInteractionSource.collectIsFocusedAsState()
+    val tvMode = LocalDesktopTvMode.current?.enabled == true
+    val labelShadow = if (tvMode) Shadow(Color.Black, Offset(0f, 1f), blurRadius = 5f) else null
 
     Column(
         modifier = modifier
             .width(sizing.itemWidth)
+            .tvFocusAboveHints()
             .then(
                 if (onClick != null) {
-                    Modifier
-                        .nuvioFocusBorder(CircleShape)
-                        .clickable(
+                    Modifier.clickable(
                         interactionSource = clickInteractionSource,
                         indication = null,
                         onClick = onClick,
                     )
+                } else if (LocalDesktopTvMode.current?.enabled == true) {
+                    // An addon may supply an actor without a TMDB page. Keep them browsable.
+                    Modifier.semantics(mergeDescendants = true) {}
+                        .focusable(interactionSource = clickInteractionSource)
                 } else {
                     Modifier
                 },
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (tvMode) 3.dp else 8.dp),
     ) {
         Box(
             modifier = Modifier
@@ -178,7 +210,7 @@ private fun CastItem(
                     shape = CircleShape,
                     surface = NuvioCardDepthSurface.Cast,
                 )
-                .nuvioFocusBorder(CircleShape),
+                .nuvioFocusBorder(CircleShape, focused),
             contentAlignment = Alignment.Center,
         ) {
             if (person.photo != null) {
@@ -199,13 +231,15 @@ private fun CastItem(
         }
         Text(
             text = person.name,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(top = if (tvMode) 5.dp else 0.dp),
             style = MaterialTheme.typography.bodyMedium.copy(
                 fontSize = sizing.nameLabelSize,
+                shadow = labelShadow,
             ),
-            color = MaterialTheme.colorScheme.onSurface,
+            color = if (tvMode) Color.White else MaterialTheme.colorScheme.onSurface,
+            fontWeight = if (tvMode) FontWeight.SemiBold else null,
             textAlign = TextAlign.Center,
-            maxLines = 1,
+            maxLines = if (tvMode || focused) 2 else 1,
             overflow = TextOverflow.Ellipsis,
         )
         if (!person.role.isNullOrBlank()) {
@@ -214,10 +248,11 @@ private fun CastItem(
                 modifier = Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.bodySmall.copy(
                     fontSize = sizing.subLabelSize,
+                    shadow = labelShadow,
                 ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (tvMode) Color(0xFFE1E1E4) else MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                maxLines = 1,
+                maxLines = if (tvMode) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -236,15 +271,15 @@ private fun castSectionSizing(maxWidthDp: Float): CastSectionSizing =
     when {
         maxWidthDp >= 1200f -> CastSectionSizing(
             avatarSize = 100.dp,
-            itemWidth = 112.dp,
-            avatarGap = 20.dp,
+            itemWidth = 152.dp,
+            avatarGap = 12.dp,
             nameLabelSize = 16.sp,
             subLabelSize = 14.sp,
         )
         maxWidthDp >= 840f -> CastSectionSizing(
             avatarSize = 90.dp,
-            itemWidth = 102.dp,
-            avatarGap = 18.dp,
+            itemWidth = 140.dp,
+            avatarGap = 12.dp,
             nameLabelSize = 15.sp,
             subLabelSize = 13.sp,
         )

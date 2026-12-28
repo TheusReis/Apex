@@ -1,0 +1,484 @@
+package com.nuvio.app
+
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.party_title
+import org.jetbrains.compose.resources.stringResource
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Close
+import com.nuvio.app.features.cinema.MedalRank
+import com.nuvio.app.core.ui.listTopFade
+import com.nuvio.app.features.cinema.PlatinumEmblem
+import com.nuvio.app.features.cinema.seriesId
+import com.nuvio.app.features.cinema.seriesKey
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.nuvio.app.controller.controllerFocusable
+import com.nuvio.app.core.format.formatCompactReleaseDate
+import com.nuvio.app.core.ui.NuvioAsyncImage
+import com.nuvio.app.core.ui.NuvioDropdownChip
+import com.nuvio.app.core.ui.NuvioDropdownOption
+import com.nuvio.app.core.ui.NuvioScreen
+import com.nuvio.app.features.tmdb.TmdbMetadataService
+import com.nuvio.app.features.tmdb.TmdbSettingsRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.JsonObject
+
+internal data class SocialPerson(val slug: String, val name: String, val photo: String) {
+    val displayName get() = name.ifBlank { slug }
+}
+
+internal fun JsonObject.toSocialPerson(): SocialPerson? =
+    obj("ids").str("slug").ifBlank { str("username") }.takeIf { it.isNotBlank() }?.let { slug ->
+        SocialPerson(slug, str("name"), traktProfileAvatarUrl())
+    }
+
+@Composable
+private fun SocialFrame(topChromePadding: Dp, content: @Composable ColumnScope.(Boolean) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(ProfileBackground).padding(top = topChromePadding),
+        contentAlignment = Alignment.TopCenter) {
+        val width = minOf(maxWidth, maxHeight * (16f / 9f))
+        val inset = (width * .048f).coerceIn(16.dp, 88.dp)
+        Column(
+            Modifier.width(width).fillMaxHeight().testTag("social_content")
+                .padding(start = inset, top = 12.dp, end = inset),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) { content(width >= 740.dp) }
+    }
+}
+
+@Composable
+internal fun SocialStatusPage(topChromePadding: Dp = 0.dp, content: @Composable ColumnScope.() -> Unit) {
+    SocialFrame(topChromePadding) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            .background(ProfilePanelBrush, ProfileCardShape).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+    }
+}
+
+@Composable
+internal fun SocialTabsFrame(
+    topChromePadding: Dp,
+    feedSelected: Boolean,
+    onTab: (Boolean) -> Unit,
+    partyContent: (@Composable (() -> Unit) -> Unit)?,
+    content: @Composable ColumnScope.(Boolean) -> Unit,
+) {
+    var inParty by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val rooms = LocalSocialRooms.current
+    LaunchedEffect(rooms?.showOnNextVisit, partyContent != null) {
+        if (rooms?.showOnNextVisit == true && partyContent != null) {
+            inParty = true
+            rooms.showOnNextVisit = false
+        }
+    }
+    val selected = inParty && partyContent != null
+    LaunchedEffect(partyContent != null) { if (partyContent == null) inParty = false }
+    SocialFrame(topChromePadding) { wide ->
+        Text("Social", color = ProfileWhite, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            SocialTab("Feed", !selected && feedSelected) { inParty = false; onTab(true) }
+            SocialTab("Amigos", !selected && !feedSelected) { inParty = false; onTab(false) }
+            if (partyContent != null) SocialTab(stringResource(Res.string.party_title), selected) { inParty = true }
+        }
+        if (selected && partyContent != null) {
+            CompositionLocalProvider(com.nuvio.app.features.party.LocalSocialParty provides true) {
+                partyContent { inParty = false }
+            }
+        } else content(wide)
+    }
+}
+
+@Composable
+internal fun SocialBoard(
+    feedSelected: Boolean,
+    group: String,
+    query: String,
+    searched: Boolean,
+    people: List<SocialPerson>,
+    events: List<SocialEvent>,
+    watching: List<SocialEvent>,
+    directory: Map<String, SocialPerson>,
+    busy: Boolean,
+    message: String,
+    listState: LazyListState,
+    onTab: (Boolean) -> Unit,
+    onGroup: (String) -> Unit,
+    onQuery: (String) -> Unit,
+    onSearch: () -> Unit,
+    onPrevious: (() -> Unit)?,
+    onMore: (() -> Unit)?,
+    onPerson: (String) -> Unit,
+    onTitle: (String, String, String) -> Unit,
+    topChromePadding: Dp = 0.dp,
+    friendshipLevels: Map<String, FriendshipLevel> = emptyMap(),
+    partyContent: (@Composable (() -> Unit) -> Unit)? = null,
+) {
+    val liveByPerson = watching.associateBy { it.person }
+    fun person(slug: String) = directory[slug] ?: SocialPerson(slug, "", "")
+    SocialTabsFrame(topChromePadding, feedSelected, onTab, partyContent) { wide ->
+        if (!feedSelected) {
+            val searching = group == "Buscar"
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                NuvioDropdownChip(
+                    title = "Filtrar amigos",
+                    label = if (searching) "Amigos mútuos" else group,
+                    selectedKey = group,
+                    options = listOf("Amigos mútuos", "Seguindo", "Seguidores").map { NuvioDropdownOption(it, it) },
+                    onSelected = { onGroup(it.key) },
+                    profileStyle = true,
+                )
+                Spacer(Modifier.weight(1f))
+                ProfileAction("social_people_search", if (searching) "Fechar busca" else "Buscar pessoas",
+                    icon = if (searching) Icons.Outlined.Close else Icons.Outlined.Search,
+                    iconOnly = true, background = ProfileActionBackground.Subtle) {
+                    onGroup(if (searching) "Amigos mútuos" else "Buscar")
+                }
+            }
+            if (searching) {
+                Row(Modifier.widthIn(max = 440.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.weight(1f)) {
+                        ProfileTextField("social_people_query", "Buscar pelo @ do Trakt", query, submit = onSearch, change = onQuery)
+                    }
+                    ProfileAction("social_people_submit", "Buscar", enabled = query.isNotBlank(), action = onSearch)
+                }
+            }
+        }
+        if (message.isNotBlank()) Text(message, color = ProfileMuted, style = MaterialTheme.typography.bodySmall)
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = ProfileMuted, trackColor = ProfileCardSurface)
+        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            NuvioScreen(Modifier.weight(1f).listTopFade(listState, ProfileBackground),
+                horizontalPadding = 0.dp, topPadding = 0.dp, bottomPadding = 0.dp,
+                listState = listState, transparentBackground = true, showDesktopScrollbar = false) {
+                if (feedSelected) {
+                    if (!wide) item("live") { SocialWatching(watching, ::person, onPerson) }
+                    if (!busy && events.isEmpty()) item("empty_feed") {
+                        SocialEmpty("Nenhuma atividade recente das contas que você segue.")
+                    }
+                    itemsIndexed(events.take(50)) { index, event ->
+                        SocialActivityCard(event, index, person(event.person), wide, onPerson, onTitle)
+                    }
+                } else {
+                    if (!busy && people.isEmpty()) item("empty_friends") {
+                        SocialEmpty(when (group) {
+                            "Buscar" -> if (searched) "Perfil não encontrado. Confira o @ do Trakt." else "Digite o @ de uma pessoa no Trakt."
+                            "Seguindo" -> "Você ainda não segue ninguém."
+                            "Seguidores" -> "Você ainda não tem seguidores."
+                            else -> "Você ainda não tem amigos mútuos."
+                        })
+                    }
+                    val columns = if (wide) 2 else 1
+                    items(people.chunked(columns), key = { it.first().slug }) { row ->
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            row.forEach { person ->
+                                SocialFriendCard(
+                                    person,
+                                    liveByPerson[person.slug],
+                                    friendshipLevels[person.slug],
+                                    Modifier.weight(1f).height(98.dp),
+                                ) { onPerson(person.slug) }
+                            }
+                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
+                if (!busy && (onPrevious != null || onMore != null)) item("paging") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        onPrevious?.let { ProfileAction("social_previous", "Anterior", action = it) }
+                        onMore?.let { ProfileAction("social_more", "Mais pessoas", trailingIcon = Icons.Outlined.ChevronRight, action = it) }
+                    }
+                }
+            }
+            if (wide && feedSelected) {
+                Box(Modifier.weight(.57f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 42.dp)) {
+                    SocialWatching(watching, ::person, onPerson)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SocialTab(label: String, active: Boolean, action: () -> Unit) {
+    Box(Modifier.heightIn(min = 34.dp).controllerFocusable(
+        id = "social_tab_$label", groupKey = "social_tabs", isDefaultFocus = active,
+        shape = ProfileActionShape, selectLabel = label, onSelect = action,
+    ).clip(ProfileActionShape).clickable(role = Role.Tab, onClick = action).semantics { selected = active }
+        .padding(horizontal = 7.dp), contentAlignment = Alignment.Center) {
+        Text(label, Modifier.padding(bottom = 3.dp), color = if (active) ProfileWhite else ProfileMuted,
+            style = MaterialTheme.typography.bodyMedium, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+        if (active) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp)
+            .width(26.dp).height(2.dp).background(ProfileWhite, CircleShape))
+    }
+}
+
+@Composable
+private fun SocialEmpty(message: String) {
+    Text(message, Modifier.fillMaxWidth().background(ProfilePanelBrush, ProfileCardShape)
+        .padding(horizontal = 16.dp, vertical = 18.dp), color = ProfileMuted, style = MaterialTheme.typography.bodyMedium)
+}
+
+@Composable
+private fun SocialFriendCard(
+    person: SocialPerson,
+    watching: SocialEvent?,
+    friendship: FriendshipLevel?,
+    modifier: Modifier,
+    open: () -> Unit,
+) {
+    val interactions = remember { MutableInteractionSource() }
+    val hovered by interactions.collectIsHoveredAsState()
+    Box(
+        modifier
+            .testTag("social_friend_${person.slug}")
+            .controllerFocusable(id = "social_friend_${person.slug}", shape = ProfileCardShape,
+                selectLabel = person.displayName, onSelect = open)
+            .socialCard()
+            .background(if (hovered) ProfileControlFill else Color.Transparent)
+            .clickable(
+                interactionSource = interactions,
+                indication = null,
+                onClickLabel = "Abrir perfil",
+                role = Role.Button,
+                onClick = open,
+            )
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+    ) {
+        Row(
+            Modifier.fillMaxSize().padding(end = 34.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (friendship == null) SocialAvatar(person, 42.dp)
+            else FriendshipAvatar(person, friendship, 76.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(Modifier.fillMaxWidth().height(24.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.weight(1f, fill = false)) { SocialTitle(person.displayName) }
+                    if (friendship != null) {
+                        val gold = Color(0xFFF1CD91)
+                        Text("Nível ${friendship.level}",
+                            Modifier.testTag("social_friendship_${person.slug}")
+                                .background(gold.copy(alpha = .11f), CircleShape)
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                            color = gold, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    }
+                }
+                SocialCaption("@${person.slug}")
+                if (watching != null) SocialCaption("Assistindo a ${watching.name}")
+            }
+        }
+        Box(
+            Modifier.align(Alignment.CenterEnd).size(26.dp).background(ProfileControlFill, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Outlined.ChevronRight, null, Modifier.size(16.dp), tint = ProfileWhite)
+        }
+    }
+}
+
+@Composable
+private fun SocialWatching(rows: List<SocialEvent>, person: (String) -> SocialPerson, onPerson: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().testTag("social_watching_card").socialCard().padding(horizontal = 13.dp, vertical = 12.dp)) {
+        Text("Assistindo agora", color = ProfileWhite, style = MaterialTheme.typography.titleMedium)
+        if (rows.isEmpty()) {
+            Text("Ninguém assistindo agora.", Modifier.padding(top = 10.dp), color = ProfileMuted,
+                style = MaterialTheme.typography.bodySmall)
+        }
+        rows.forEachIndexed { index, event ->
+            if (index > 0) HorizontalDivider(color = ProfileWhite.copy(alpha = .08f))
+            val author = person(event.person)
+            val open = { onPerson(author.slug) }
+            val interactions = remember(author.slug) { MutableInteractionSource() }
+            val hovered by interactions.collectIsHoveredAsState()
+            val highlight by animateFloatAsState(if (hovered) .065f else 0f, tween(130))
+            Row(Modifier.fillMaxWidth().height(56.dp).padding(vertical = 3.dp)
+                .controllerFocusable(id = "social_live_${author.slug}",
+                    shape = ProfileCardShape, selectLabel = author.displayName, onSelect = open)
+                .clip(ProfileCardShape).background(Color.White.copy(alpha = highlight))
+                .clickable(interactionSource = interactions, indication = null, onClick = open)
+                .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SocialAvatar(author, 32.dp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    SocialTitle(author.displayName)
+                    SocialCaption(event.name)
+                }
+                SocialArtwork(event, 58.dp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SocialActivityCard(
+    event: SocialEvent,
+    index: Int,
+    person: SocialPerson,
+    wide: Boolean,
+    onPerson: (String) -> Unit,
+    onTitle: (String, String, String) -> Unit,
+) {
+    val id = "${event.person}_${event.kind}_${event.id}_${event.date}_${event.episode}_$index"
+    var expanded by remember(id, event.items) { mutableStateOf(false) }
+    val openPerson = { onPerson(person.slug) }
+    fun openTitle(item: SocialEvent) {
+        if (item.type == "medal") onPerson(item.person) else onTitle(item.type, item.id, item.name)
+    }
+    val interactions = remember(id) { MutableInteractionSource() }
+    val hovered by interactions.collectIsHoveredAsState()
+    val highlight by animateFloatAsState(if (hovered) .065f else 0f, tween(130))
+    val open = { openTitle(event) }
+    Column(Modifier.fillMaxWidth().socialCard()
+        .background(Color.White.copy(alpha = highlight), ProfileCardShape)
+        .clickable(interactionSource = interactions, indication = null, onClickLabel = event.name, onClick = open)
+        .padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SocialAvatar(person, 46.dp, Modifier.controllerFocusable(id = "social_actor_$id", shape = CircleShape,
+                selectLabel = person.displayName, onSelect = openPerson)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
+                    onClickLabel = "Abrir perfil", onClick = openPerson))
+            Row(Modifier.weight(1f).controllerFocusable(id = "social_event_$id", shape = ProfileCardShape,
+                selectLabel = event.name, onSelect = open),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f).heightIn(min = 57.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
+                    val activity = when (event.kind) {
+                        "Conquista" -> "ganhou ${event.note}"
+                        "Assistiu" -> "assistiu a"
+                        "Nota" -> "avaliou"
+                        "Lista" -> "adicionou à lista"
+                        else -> event.kind
+                    }
+                    SocialCaption("${person.displayName} $activity")
+                    SocialTitle(event.name)
+                    val date = event.date.take(10).takeIf { it.length == 10 }?.let(::formatCompactReleaseDate)
+                    val details = listOfNotNull(date, event.note.takeIf { it.isNotBlank() && event.kind != "Conquista" })
+                    if (details.isNotEmpty()) SocialCaption(details.joinToString(" · "))
+                }
+                if (event.items.size > 1) {
+                    ProfileAction("social_group_$id", if (expanded) "Recolher" else "Ver ${event.items.size} atividades") {
+                        expanded = !expanded
+                    }
+                }
+                if (event.type == "medal") FeedMedal(event, 64.dp)
+                else if (wide && event.items.size <= 1) SocialArtwork(event, 114.dp)
+            }
+        }
+        if (event.items.size > 1) {
+            if (expanded) event.items.forEachIndexed { index, item ->
+                val label = listOf(item.name, item.episode, item.note).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (item.type == "medal") FeedMedal(item, 44.dp)
+                    ProfileAction("social_group_${id}_$index", label, trailingIcon = Icons.Outlined.ChevronRight) { openTitle(item) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SocialAvatar(person: SocialPerson, size: Dp, modifier: Modifier = Modifier) {
+    Box(modifier.size(size).clip(CircleShape).background(ProfileDrawerSurface), contentAlignment = Alignment.Center) {
+        LocalDemoPortraits.current[person.name]?.let { portrait ->
+            androidx.compose.foundation.Image(portrait, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            return@Box
+        }
+        var loaded by remember(person.photo) { mutableStateOf(false) }
+        if (!loaded) {
+            val initials = person.displayName.split(" ").filter { it.isNotBlank() }.take(2)
+                .joinToString("") { it.take(1).uppercase() }
+            Text(initials, color = ProfileMuted, style = MaterialTheme.typography.labelMedium)
+        }
+        if (person.photo.isNotBlank()) {
+            NuvioAsyncImage(person.photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, desktopAnimation = com.nuvio.app.core.ui.NuvioDesktopAnimation.Always,
+                onSuccess = { loaded = true }, onError = { loaded = false })
+        }
+    }
+}
+
+@Composable
+private fun FeedMedal(event: SocialEvent, size: Dp) {
+    val rank = event.medalLevel?.let { MedalRank.entries.getOrNull(it - 1) }
+        ?: MedalRank.entries.firstOrNull { socialRank((it.ordinal + 1).toString()) == event.note }
+        ?: return
+    val collectionId = if (event.id.startsWith("series:")) {
+        seriesKey("series", event.id.removePrefix("series:"))?.let(::seriesId)
+    } else event.id.toIntOrNull()
+    key(collectionId, rank) {
+        PlatinumEmblem(true, 1f, Modifier.size(size), collectionId ?: 0, rank = rank)
+    }
+}
+
+@Composable
+private fun SocialArtwork(event: SocialEvent, width: Dp) {
+    val artwork by produceState(event.artwork, event.id, event.type, event.artwork) {
+        if (value == null) {
+            try {
+                val settings = TmdbSettingsRepository.snapshot()
+                if (settings.enabled) value = TmdbMetadataService.fetchLocalizedBackdrop(event.id, event.type, settings.language)
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Artwork is optional. */ }
+        }
+    }
+    if (artwork != null) {
+        Box(Modifier.width(width).aspectRatio(16f / 9f).clip(ProfileCardShape).background(ProfileDrawerSurface),
+            contentAlignment = Alignment.Center) {
+            val image = artwork
+            if (image != null) NuvioAsyncImage(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+    } else Spacer(Modifier.width(width).aspectRatio(16f / 9f))
+}
+
+@Composable
+private fun SocialTitle(text: String) {
+    Text(text, color = ProfileWhite, style = MaterialTheme.typography.bodyMedium,
+        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
+private fun SocialCaption(text: String) {
+    Text(text, color = ProfileMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+private fun Modifier.socialCard() = clip(ProfileCardShape).background(ProfilePanelBrush)
+    .border(1.dp, Color.White.copy(alpha = .035f), ProfileCardShape)

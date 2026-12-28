@@ -2711,4 +2711,21 @@
     <string name="window_menu_window">Window</string>
     <string name="window_menu_close">Close Window</string>
     <string name="window_menu_minimize">Minimize</string>
+    <string name="settings_appearance_tv_mode">TV mode</string>
+    <string name="settings_appearance_exit_tv_mode">Exit TV mode</string>
+    <string name="settings_appearance_tv_mode_description">Use a full-screen layout designed for a TV and gamepad.</string>
+    <string name="tv_calendar">Calendar</string>
+    <string name="tv_calendar_month">Month</string>
+    <string name="tv_calendar_agenda">Agenda</string>
+    <string name="tv_calendar_empty">No upcoming episodes</string>
+    <string name="tv_calendar_previous">Previous month</string>
+    <string name="tv_calendar_next">Next month</string>
+    <string name="tv_calendar_updating">Updating…</string>
+    <string name="player_tv_episode_completed">Episode complete</string>
+    <string name="player_tv_wait_for_host">Waiting for the host to continue</string>
+    <string name="player_tv_next_countdown">Next episode starts in %1$ds</string>
+    <string name="player_tv_play_next">Play next episode</string>
+    <string name="player_tv_back_to_series">Back to series</string>
+    <string name="player_tv_restore_credits">Back to player</string>
+    <string name="tv_home_backdrop_description">Choose the backdrop behind the featured title on TV Home.</string>
 </resources>

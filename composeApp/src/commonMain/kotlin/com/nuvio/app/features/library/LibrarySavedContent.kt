@@ -64,6 +64,7 @@ internal fun LibrarySavedControls(
     modifier: Modifier = Modifier,
 ) {
     val sortOptions = availableLibrarySortOptions(sourceMode)
+    val profileStyle = com.nuvio.app.LocalDesktopTvMode.current?.enabled == true
     val allTypesLabel = stringResource(Res.string.library_filter_all_types)
     val allLabel = stringResource(Res.string.library_type_all)
 
@@ -89,6 +90,7 @@ internal fun LibrarySavedControls(
                         NuvioDropdownOption(key = section.type, label = localizedLibrarySectionTitle(section.type, section.displayTitle))
                     },
                     enabled = verticalProjection.availableSections.size > 1,
+                    profileStyle = profileStyle,
                     onSelected = { option -> onSectionSelected(option.key) },
                 )
             }
@@ -113,6 +115,7 @@ internal fun LibrarySavedControls(
                     selectedKey = verticalProjection.selectedType.orEmpty(),
                     options = typeOptions,
                     enabled = typeOptions.size > 1,
+                    profileStyle = profileStyle,
                     onSelected = { option -> onTypeSelected(option.key.ifBlank { null }) },
                 )
             }
@@ -125,6 +128,7 @@ internal fun LibrarySavedControls(
                     NuvioDropdownOption(key = option.name, label = librarySortOptionLabel(option))
                 },
                 enabled = sortOptions.size > 1,
+                profileStyle = profileStyle,
                 onSelected = { option ->
                     LibrarySortOption.entries
                         .firstOrNull { it.name == option.key }
@@ -145,6 +149,7 @@ internal fun LibrarySavedControls(
                             options = libraryFacetOptions(allLabel, verticalProjection.availableGenres),
                             onSelected = { option -> onGenreSelected(option.key.ifBlank { null }) },
                             fillWidth = true,
+                            profileStyle = profileStyle,
                         )
                     }
                 }
@@ -158,6 +163,7 @@ internal fun LibrarySavedControls(
                             options = libraryFacetOptions(allLabel, verticalProjection.availableYears),
                             onSelected = { option -> onYearSelected(option.key.ifBlank { null }) },
                             fillWidth = true,
+                            profileStyle = profileStyle,
                         )
                     }
                 }
@@ -176,6 +182,7 @@ internal fun LibrarySavedControls(
                                 ?.let(onWatchedFilterSelected)
                         },
                         fillWidth = true,
+                        profileStyle = profileStyle,
                     )
                 }
             }

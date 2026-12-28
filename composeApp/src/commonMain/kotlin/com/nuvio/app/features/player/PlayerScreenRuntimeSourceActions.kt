@@ -24,6 +24,7 @@ import com.nuvio.app.features.watchprogress.buildPlaybackVideoId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.player_error_unable_to_play_stream
 import nuvio.composeapp.generated.resources.youtube_resolution_failed
 import org.jetbrains.compose.resources.getString
 
@@ -562,20 +563,36 @@ internal fun PlayerScreenRuntime.switchToDownloadedEpisode(
 }
 
 internal fun PlayerScreenRuntime.playNextEpisode(automatic: Boolean = false) {
-    if (nextEpisodeAutoPlaySearching || nextEpisodeAutoPlayCountdown != null) return
+    if (useTvControls && tvEndGuest()) return
+    if (hasFinishedTvEpisode || tvCreditsPreviewActive) {
+        cancelTvEndAutoplay()
+        tvEndTransitionEpisode = nextEpisodeInfo
+    }
+    if (!automatic && nextEpisodeAutoPlayAutomatic) cancelNextEpisodeAutoPlay()
+    if (openingNextEpisode != null || nextEpisodeAutoPlaySearching || nextEpisodeAutoPlayCountdown != null) return
     nextEpisodePreloadTriggered = false
     val playbackKey = activePlaybackKey
     val nextVideoId = nextEpisodeInfo?.takeIf { it.hasAired }?.videoId ?: return
-    fun isCurrentRequest(): Boolean = playbackKey == activePlaybackKey &&
+    val generation = ++nextEpisodeRequestGeneration
+    fun isCurrentRequest(): Boolean = generation == nextEpisodeRequestGeneration &&
+        playbackKey == activePlaybackKey &&
         nextEpisodeInfo?.videoId == nextVideoId &&
+        (!useTvControls || !tvEndGuest()) &&
         (!automatic || (
             playerSettingsUiState.streamAutoPlayNextEpisodeEnabled &&
-                !nextEpisodeCardDismissed && isAtNextEpisodeThreshold()
+                (hasFinishedTvEpisode || tvCreditsPreviewActive || (!nextEpisodeCardDismissed && isAtNextEpisodeThreshold()))
             ))
     if (!isCurrentRequest()) return
     nextEpisodeAutoPlayAutomatic = automatic
+    val showTvOpening = com.nuvio.app.isDesktop && useTvControls &&
+        (!automatic || hasFinishedTvEpisode || tvCreditsPreviewActive)
+    if (showTvOpening) {
+        openingNextEpisode = nextEpisodeInfo
+        showNextEpisodeCard = false
+        controlsVisible = false
+    }
 
-    scope.launchPlayerNextEpisodeAutoPlay(
+    val job = scope.launchPlayerNextEpisodeAutoPlay(
         previousJob = nextEpisodeAutoPlayJob,
         nextEpisodeInfo = nextEpisodeInfo,
         allEpisodes = playerMetaVideos,
@@ -584,6 +601,7 @@ internal fun PlayerScreenRuntime.playNextEpisode(automatic: Boolean = false) {
         contentType = contentType,
         settings = playerSettingsUiState,
         currentStreamBingeGroup = currentStreamBingeGroup,
+        showCountdown = !showTvOpening,
         onDownloadedEpisodeSelected = { item, episode ->
             if (isCurrentRequest()) switchToDownloadedEpisode(item, episode, isAutoPlay = automatic)
         },
@@ -593,28 +611,41 @@ internal fun PlayerScreenRuntime.playNextEpisode(automatic: Boolean = false) {
         },
         onManualSelectionRequired = { nextVideo ->
             if (isCurrentRequest()) {
+                openingNextEpisode = null
                 nextEpisodeCardDismissed = true
                 episodeStreamsPanelState = EpisodeStreamsPanelState(
                     showStreams = true,
                     selectedEpisode = nextVideo,
                 )
-                showEpisodesPanel = true
+                showEpisodesPanel = !showTvOpening
             }
         },
         onSearchingChanged = {
-            if (playbackKey == activePlaybackKey) nextEpisodeAutoPlaySearching = it
+            if (isCurrentRequest()) nextEpisodeAutoPlaySearching = it
         },
         onSourceNameChanged = {
-            if (playbackKey == activePlaybackKey) nextEpisodeAutoPlaySourceName = it
+            if (isCurrentRequest()) nextEpisodeAutoPlaySourceName = it
         },
         onCountdownChanged = {
-            if (playbackKey == activePlaybackKey) nextEpisodeAutoPlayCountdown = it
+            if (isCurrentRequest()) nextEpisodeAutoPlayCountdown = it
         },
         onNextEpisodeCardVisibleChanged = {
-            if (playbackKey == activePlaybackKey) showNextEpisodeCard = it
+            if (isCurrentRequest()) showNextEpisodeCard = it
         },
-    )?.let { job ->
+    )
+    if (job != null) {
         nextEpisodeAutoPlayJob = job
+        if (showTvOpening) scope.launch {
+            job.join()
+            if (nextEpisodeAutoPlayJob === job && openingNextEpisode != null && playbackKey == activePlaybackKey) {
+                dismissNextEpisodeOpening()
+                if (!tvEndGuest()) NuvioToastController.show(getString(Res.string.player_error_unable_to_play_stream))
+            }
+        }
+    } else if (showTvOpening && isCurrentRequest()) {
+        dismissNextEpisodeOpening()
+        showNextEpisodeCard = !nextEpisodeCardDismissed
+        scope.launch { NuvioToastController.show(getString(Res.string.player_error_unable_to_play_stream)) }
     }
 }
 
@@ -648,6 +679,7 @@ internal fun PlayerScreenRuntime.openEpisodesPanel() {
 private data class EpisodeResume(val positionMs: Long, val fraction: Float?)
 
 private fun PlayerScreenRuntime.resetEpisodePanelAndNextEpisodeState() {
+    nextEpisodeOpeningHandoff = openingNextEpisode
     showNextEpisodeCard = false
     showSourcesPanel = false
     showEpisodesPanel = false

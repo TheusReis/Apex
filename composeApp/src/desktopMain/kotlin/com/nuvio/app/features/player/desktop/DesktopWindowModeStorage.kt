@@ -35,6 +35,12 @@ internal object DesktopWindowModeStorage {
     private const val WindowHeightKey = "window_height"
     private val store = DesktopStorage.store("nuvio_window_state")
 
+    fun loadTvEnabled(): Boolean = store.getBoolean("tv_enabled") ?: true
+
+    fun saveTvEnabled(enabled: Boolean) {
+        store.putBoolean("tv_enabled", enabled)
+    }
+
     fun loadWasFullscreen(): Boolean =
         store.getBoolean(WasFullscreenKey) ?: false
 

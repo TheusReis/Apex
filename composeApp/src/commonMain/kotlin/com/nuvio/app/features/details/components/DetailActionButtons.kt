@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,12 +30,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import com.nuvio.app.core.ui.tvFocusGroup
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -44,6 +50,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.AppIconResource
+import com.nuvio.app.LocalDesktopTvMode
+import com.nuvio.app.core.ui.DialogSurface
 import com.nuvio.app.core.ui.appIconPainter
 import com.nuvio.app.core.ui.nuvioFocusBorder
 import com.nuvio.app.core.ui.secondaryClick
@@ -80,19 +88,37 @@ fun DetailActionButtons(
     isTablet: Boolean = false,
     onPlayClick: () -> Unit = {},
     onPlayLongClick: (() -> Unit)? = null,
+    focusPrimaryOnEntry: Boolean = false,
+    onActionFocused: () -> Unit = {},
 ) {
     val playPainter = appIconPainter(AppIconResource.PlayerPlay)
-    val buttonHeight = if (isTablet) 56.dp else 52.dp
+    val tvMode = LocalDesktopTvMode.current?.enabled == true
+    val buttonHeight = if (tvMode) 40.dp else if (isTablet) 56.dp else 52.dp
     val iconButtonSize = buttonHeight
     val playShape = RoundedCornerShape(40.dp)
     val hapticFeedback = LocalHapticFeedback.current
     var actionsExpanded by remember { mutableStateOf(false) }
+    var restoreMoreFocus by remember { mutableStateOf(false) }
+    val playFocus = remember { FocusRequester() }
+    val moreFocus = remember { FocusRequester() }
+    val hasSecondaryActions = secondaryActions.isNotEmpty()
+    LaunchedEffect(focusPrimaryOnEntry) {
+        if (focusPrimaryOnEntry) {
+            if (playEnabled) playFocus.requestFocus()
+            else if (hasSecondaryActions) moreFocus.requestFocus()
+        }
+    }
+    LaunchedEffect(restoreMoreFocus) {
+        if (restoreMoreFocus) {
+            moreFocus.requestFocus()
+            restoreMoreFocus = false
+        }
+    }
     val menuProgress by animateFloatAsState(
-        targetValue = if (actionsExpanded) 1f else 0f,
+        targetValue = if (actionsExpanded && !tvMode) 1f else 0f,
         animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
         label = "detail_action_menu_progress",
     )
-    val hasSecondaryActions = secondaryActions.isNotEmpty()
 
     Box(
         modifier = modifier
@@ -103,6 +129,8 @@ fun DetailActionButtons(
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .onFocusChanged { if (tvMode && it.hasFocus) onActionFocused() }
+                .tvFocusGroup(horizontal = true)
                 .fillMaxWidth(),
             horizontalArrangement = Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically,
@@ -111,6 +139,7 @@ fun DetailActionButtons(
                 modifier = Modifier
                     .weight(1f)
                     .height(buttonHeight)
+                    .focusRequester(playFocus)
                     .nuvioFocusBorder(playShape),
                 shape = playShape,
                 color = if (playEnabled) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.surfaceVariant,
@@ -135,12 +164,12 @@ fun DetailActionButtons(
                     Icon(
                         painter = playPainter,
                         contentDescription = null,
-                        modifier = Modifier.size(if (isTablet) 20.dp else 18.dp),
+                        modifier = Modifier.size(if (isTablet && !tvMode) 20.dp else 18.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = playLabel,
-                        style = if (isTablet) {
+                        style = if (isTablet && !tvMode) {
                             MaterialTheme.typography.titleMedium
                         } else {
                             MaterialTheme.typography.titleSmall
@@ -166,7 +195,7 @@ fun DetailActionButtons(
                 )
             }
 
-            if (hasSecondaryActions) {
+            if (hasSecondaryActions && !tvMode) {
                 Spacer(modifier = Modifier.width(12.dp))
                 secondaryActions.forEachIndexed { index, action ->
                     Box(
@@ -207,6 +236,7 @@ fun DetailActionButtons(
             }
 
             if (hasSecondaryActions) {
+                if (tvMode) Spacer(modifier = Modifier.width(14.dp))
                 Surface(
                     modifier = Modifier
                         .size(iconButtonSize),
@@ -225,6 +255,7 @@ fun DetailActionButtons(
                     Box(
                         modifier = Modifier
                             .size(iconButtonSize)
+                            .focusRequester(moreFocus)
                             .nuvioFocusBorder(CircleShape)
                             .clickable(role = Role.Button) {
                                 hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -241,6 +272,38 @@ fun DetailActionButtons(
                                     rotationZ = 90f * menuProgress
                                 },
                         )
+                    }
+                }
+            }
+        }
+    }
+
+    if (tvMode && actionsExpanded) {
+        DialogSurface(
+            onDismissRequest = {
+                actionsExpanded = false
+                restoreMoreFocus = true
+            },
+            title = actionsMenuLabel,
+        ) {
+            secondaryActions.forEach { action ->
+                val shape = RoundedCornerShape(12.dp)
+                Surface(
+                    onClick = {
+                        actionsExpanded = false
+                        action.onClick()
+                    },
+                    modifier = Modifier.fillMaxWidth().nuvioFocusBorder(shape),
+                    shape = shape,
+                    color = if (action.isActive) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(action.icon, contentDescription = null)
+                        Text(action.label, style = MaterialTheme.typography.titleMedium)
                     }
                 }
             }

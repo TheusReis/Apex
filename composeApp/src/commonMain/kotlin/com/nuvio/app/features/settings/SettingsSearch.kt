@@ -59,6 +59,17 @@ internal val SettingsSearchTarget.icon: ImageVector
         SettingsSearchTarget.CheckForUpdates -> Icons.Default.CloudDownload
     }
 
+internal fun SettingsPage.isFixedApexLayout(): Boolean =
+    this == SettingsPage.Playback ||
+        (parentPage == SettingsPage.Playback && apexPlaybackSections.none { it.page == this }) ||
+        generateSequence(this) { it.parentPage }.any { it == SettingsPage.Layout || it == SettingsPage.Appearance }
+
+internal fun SettingsSearchEntry.isApexSearchResult(): Boolean = when (val destination = target) {
+    SettingsSearchTarget.Collections -> false
+    is SettingsSearchTarget.Page -> key == "app-language" || !destination.page.isFixedApexLayout()
+    else -> true
+}
+
 internal data class SettingsSearchEntry(
     val key: String,
     val title: String,
@@ -779,14 +790,16 @@ internal fun settingsSearchEntries(
             PlaybackSearchRow("click-action", stringResource(Res.string.settings_continue_watching_click_action_title), stringResource(Res.string.settings_continue_watching_click_action_description)),
         ),
     )
-    addContinueWatchingRows(
-        addRow = ::addRow,
-        pageLabel = continueWatchingPage,
-        section = stringResource(Res.string.settings_continue_watching_section_on_launch),
-        rows = listOf(
-            PlaybackSearchRow("resume-prompt", stringResource(Res.string.settings_continue_watching_resume_prompt_title), stringResource(Res.string.settings_continue_watching_resume_prompt_description)),
-        ),
-    )
+    if (com.nuvio.app.LocalDesktopTvMode.current == null) {
+        addContinueWatchingRows(
+            addRow = ::addRow,
+            pageLabel = continueWatchingPage,
+            section = stringResource(Res.string.settings_continue_watching_section_on_launch),
+            rows = listOf(
+                PlaybackSearchRow("resume-prompt", stringResource(Res.string.settings_continue_watching_resume_prompt_title), stringResource(Res.string.settings_continue_watching_resume_prompt_description)),
+            ),
+        )
+    }
 
     val posterSection = stringResource(Res.string.settings_poster_card_style)
     listOf(

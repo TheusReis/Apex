@@ -1,0 +1,31 @@
+<resources>
+    <string name="apex_welcome">Welcome to Apex</string>
+    <string name="apex_account">Use your Nuvio account to sync your library and progress.</string>
+    <string name="apex_guest">Guest profiles stay on this device.</string>
+    <string name="apex_device_help">Open Trakt and enter the code. Apex will confirm the connection automatically.</string>
+    <string name="apex_history">History and friends</string>
+    <string name="apex_art">Artwork and details</string>
+    <string name="apex_optional">02 / 03     •     TRAKT</string>
+    <string name="apex_recommended">03 / 03     •     OPTIONAL</string>
+    <string name="apex_later">Set up later</string>
+    <string name="apex_next">Continue</string>
+    <string name="apex_unavailable">Trakt is unavailable in this build. You can proceed without connecting.</string>
+    <string name="apex_tmdb">Apex uses artwork from your sources. Add a personal TMDB key for additional artwork and descriptions.</string>
+    <string name="apex_key">TMDB API key (v3)</string>
+    <string name="apex_obtain">Get a TMDB key ↗</string>
+    <string name="apex_test">Test and enable</string>
+    <string name="apex_testing">Checking…</string>
+    <string name="apex_active">TMDB enabled</string>
+    <string name="apex_invalid">Validation failed. Check your connection and use the v3 API key instead of the read token.</string>
+    <string name="apex_sources">Choose sources in Addons. You can change these preferences later in Settings.</string>
+    <string name="apex_finish">Open Apex</string>
+    <string name="apex_skip">Use defaults</string>
+    <string name="apex_back">Back</string>
+    <string name="apex_browser">Visit www.themoviedb.org/settings/api in your browser.</string>
+    <string name="apex_trakt_help">Connect Trakt to watch with friends. Enter the code in your browser to authorize Apex.</string>
+    <string name="apex_key_help">Enter your personal v3 API key. Apex does not include a default key.</string>
+    <string name="apex_identity">Account and profile</string>
+    <string name="apex_identity_hint">Sign in or continue as a guest.</string>
+    <string name="apex_history_hint">Connect Trakt to watch with friends.</string>
+    <string name="apex_art_hint">Choose your TMDB preferences.</string>
+</resources>

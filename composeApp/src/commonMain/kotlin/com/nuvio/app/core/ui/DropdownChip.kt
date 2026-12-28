@@ -1,6 +1,7 @@
 package com.nuvio.app.core.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,7 +23,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -44,6 +47,11 @@ import com.nuvio.app.controller.ControllerManager
 import com.nuvio.app.controller.RegisterControllerHandler
 import com.nuvio.app.controller.controllerFocusable
 import com.nuvio.app.isDesktop
+import com.nuvio.app.ProfileAction
+import com.nuvio.app.ProfileActionBackground
+import com.nuvio.app.ProfileDrawerShape
+import com.nuvio.app.ProfileDrawerSurface
+import com.nuvio.app.ProfileWhite
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -64,20 +72,33 @@ fun NuvioDropdownChip(
     modifier: Modifier = Modifier,
     focusId: String? = null,
     fillWidth: Boolean = false,
+    profileStyle: Boolean = false,
 ) {
     val tokens = MaterialTheme.nuvio
+    val desktopMenu = isDesktop && !com.nuvio.app.controller.ControllerFocusEngine.tvSettingsActive
     var isSheetVisible by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val coroutineScope = rememberCoroutineScope()
 
     Box(modifier = modifier) {
-        Row(
+        if (profileStyle) {
+            ProfileAction(
+                id = focusId ?: "dropdown_chip_$title",
+                label = label,
+                modifier = if (fillWidth) Modifier.fillMaxWidth() else Modifier,
+                trailingIcon = Icons.Rounded.KeyboardArrowDown,
+                enabled = enabled,
+                background = ProfileActionBackground.Subtle,
+                groupKey = "discover_filters",
+            ) { isSheetVisible = true }
+        } else Row(
             modifier = (if (fillWidth) Modifier.fillMaxWidth() else Modifier)
                 .clip(tokens.shapes.compactCard)
                 .background(tokens.colors.surface)
                 .then(
                     if (enabled) {
                         Modifier
+                            .tvPadAction { isSheetVisible = true }
                             .clickable { isSheetVisible = true }
                             .controllerFocusable(
                                 id = focusId ?: "dropdown_chip_$title",
@@ -111,13 +132,15 @@ fun NuvioDropdownChip(
             )
         }
 
-        if (isDesktop) {
+        if (desktopMenu) {
             DropdownMenu(
                 expanded = isSheetVisible,
                 onDismissRequest = { isSheetVisible = false },
                 modifier = Modifier.platformTouchScroll().widthIn(min = 180.dp, max = 360.dp),
-                containerColor = tokens.colors.surfacePopover,
-                shape = tokens.shapes.compactCard,
+                containerColor = if (profileStyle) ProfileDrawerSurface else tokens.colors.surfacePopover,
+                shape = if (profileStyle) ProfileDrawerShape else tokens.shapes.compactCard,
+                tonalElevation = if (profileStyle) 0.dp else MenuDefaults.TonalElevation,
+                border = if (profileStyle) BorderStroke(1.dp, ProfileWhite.copy(alpha = .11f)) else null,
             ) {
                 options.forEachIndexed { index, option ->
                     DropdownMenuItem(
@@ -134,6 +157,7 @@ fun NuvioDropdownChip(
                         text = {
                             Text(
                                 text = option.label,
+                                style = if (profileStyle) MaterialTheme.typography.bodyMedium else LocalTextStyle.current,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -175,7 +199,7 @@ fun NuvioDropdownChip(
         }
     }
 
-    if (isSheetVisible && !isDesktop) {
+    if (isSheetVisible && !desktopMenu) {
         NuvioDropdownOptionsSheet(
             title = title,
             options = options,

@@ -102,6 +102,7 @@ private enum class AppGateScreen {
     Auth,
     ProfileSelection,
     ProfileEdit,
+    ApexSetup,
     Main,
 }
 
@@ -332,6 +333,18 @@ internal fun AppGate(
             ?.takeUnless { it.pinEnabled }
     }
 
+    val finishSetup = LocalFinishApexSetup.current
+    var setupPending by rememberSaveable { mutableStateOf(finishSetup != null) }
+
+    fun openSelectedProfile() {
+        if (setupPending && authState is AuthState.Authenticated) {
+            profileSelectionLoading = false
+            gateScreen = AppGateScreen.ApexSetup.name
+        } else {
+            gateScreen = AppGateScreen.Main.name
+        }
+    }
+
     fun completeProfileSelection() {
         val profileIndex = pendingProfileIndex ?: return
         scope.launch {
@@ -347,7 +360,7 @@ internal fun AppGate(
                 return@launch
             }
             selectProfile(profile, sync = authState is AuthState.Authenticated)
-            gateScreen = AppGateScreen.Main.name
+            openSelectedProfile()
             if (!renderMainContent) {
                 onActivate?.invoke(AppScreenTab.Home)
             }
@@ -364,7 +377,7 @@ internal fun AppGate(
 
         rememberedStartupProfile(profiles)?.let { profile ->
             selectProfile(profile, sync = syncOnEnter)
-            gateScreen = AppGateScreen.Main.name
+            openSelectedProfile()
             autoSkipProfileSelection = false
             return
         }
@@ -377,7 +390,7 @@ internal fun AppGate(
                 return
             }
             selectProfile(onlyProfile, sync = syncOnEnter)
-            gateScreen = AppGateScreen.Main.name
+            openSelectedProfile()
             autoSkipProfileSelection = false
         } else {
             gateScreen = AppGateScreen.ProfileSelection.name
@@ -462,7 +475,7 @@ internal fun AppGate(
         ) {
             rememberedStartupProfile(profileState.profiles)?.let { profile ->
                 selectProfile(profile, sync = true)
-                gateScreen = AppGateScreen.Main.name
+                openSelectedProfile()
                 autoSkipProfileSelection = false
                 return@LaunchedEffect
             }
@@ -473,7 +486,7 @@ internal fun AppGate(
             if (onlyProfile.pinEnabled) return@LaunchedEffect
 
             selectProfile(onlyProfile, sync = true)
-            gateScreen = AppGateScreen.Main.name
+            openSelectedProfile()
             autoSkipProfileSelection = false
         }
     }
@@ -542,6 +555,16 @@ internal fun AppGate(
                             .fillMaxSize()
                             .background(MaterialTheme.nuvio.colors.background)
                             .padding(LocalVerticalBarPadding.current),
+                    )
+                }
+                AppGateScreen.ApexSetup.name -> {
+                    ApexSetupScreen(
+                        guest = (authState as? AuthState.Authenticated)?.isAnonymous == true,
+                        onFinish = {
+                            finishSetup?.invoke()
+                            setupPending = false
+                            gateScreen = AppGateScreen.Main.name
+                        },
                     )
                 }
                 AppGateScreen.ProfileEdit.name -> {

@@ -203,6 +203,7 @@ private fun NativePlayerSurface(
         host.onFirstFullSizePaint = {
             hostFirstFullSizePaintComplete.value = true
         }
+        host.notifyWindowsHostReady()
         onDispose {
             DesktopPlayerPictureInPicture.release()
             host.onDisplayableChanged = null
@@ -361,7 +362,7 @@ private fun NativePlayerSurface(
                     Modifier
                         .align(Alignment.BottomEnd)
                         .requiredSize(1.dp)
-                } else if (hostFirstPaintComplete.value) {
+                } else if (DesktopHostOs.current == DesktopHostOs.WINDOWS || hostFirstPaintComplete.value) {
                     Modifier.fillMaxSize()
                 } else {
                     Modifier

@@ -15,6 +15,23 @@ object TmdbService {
     private val tmdbToImdbCache = linkedMapOf<String, String>()
     private val cacheMutex = Mutex()
 
+    internal suspend fun validateApiKey(
+        key: String,
+        request: suspend (String) -> String = ::httpGetText,
+    ): Boolean {
+        if (!key.matches(Regex("[a-fA-F0-9]{32}"))) return false
+        return try {
+            val response = request(buildTmdbUrl("configuration", key))
+            json.parseToJsonElement(response).let {
+                it is kotlinx.serialization.json.JsonObject && "images" in it
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     suspend fun ensureTmdbId(videoId: String, mediaType: String, fallbackImdbId: String? = null): String? {
         val apiKey = TmdbSettingsRepository.effectiveApiKey()
 

@@ -70,6 +70,7 @@ object PartyRepository {
 
     private val _sharedStream = MutableStateFlow<PartyStream?>(null)
     val sharedStream: StateFlow<PartyStream?> = _sharedStream.asStateFlow()
+    private val friendshipProofs = MutableStateFlow<Map<String, FriendshipProof>>(emptyMap())
 
     private val _enabled = MutableStateFlow(true)
     val available: StateFlow<Boolean> = combine(ServerConfigurationRepository.active, _enabled) { server, enabled ->
@@ -112,6 +113,27 @@ object PartyRepository {
         get() = isSupported && (AuthRepository.state.value as? AuthState.Authenticated)?.isAnonymous == false
 
     fun nowMs(): Long = clock.nowMs()
+
+    internal suspend fun publishFriendshipProof(room: String, member: String, media: String, proof: String) {
+        withContext(dispatcher) {
+            val party = _state.value.party ?: return@withContext
+            if (!party.connected || party.id != room || party.memberId != member || party.media.key != media) return@withContext
+            val presence = encodePresence(ownPresence(party))
+            channel?.send("status", JsonObject(presence + mapOf(
+                "media_key" to JsonPrimitive(media),
+                "friendship_proof" to JsonPrimitive(proof),
+            )))
+        }
+    }
+
+    internal fun friendshipPeerProofs(room: String, media: String): List<String> {
+        val party = _state.value.party ?: return emptyList()
+        if (!party.connected || party.id != room || party.media.key != media) return emptyList()
+        val now = nowMs()
+        return friendshipProofs.value.mapNotNull { (member, signal) ->
+            signal.proof.takeIf { signal.media == media && now - signal.receivedAt in 0..35_000L && party.member(member) != null }
+        }.distinct().take(10)
+    }
 
     suspend fun create(media: PartyMedia): PartyError? =
         start { identity -> PartyApi.create(identity, media, null) }
@@ -297,6 +319,7 @@ object PartyRepository {
         channel?.close()
         channel = null
         localPresence = null
+        friendshipProofs.value = emptyMap()
         _playback.value = null
         _sharedStream.value = null
         _state.value = PartyUiState()
@@ -316,6 +339,7 @@ object PartyRepository {
 
     private suspend fun onConnection(connected: Boolean) {
         if (!connected) {
+            friendshipProofs.value = emptyMap()
             updateParty { current -> current.copy(connected = false, presence = current.presence.filterKeys { it == current.memberId }) }
             return
         }
@@ -341,7 +365,17 @@ object PartyRepository {
                 val current = _playback.value ?: return
                 runCatching { channel?.send("state", encodePlayback(current)) }
             }
-            "status" -> decode(payload, PartyPresence.serializer())?.let(::applyStatus)
+            "status" -> {
+                val presence = decode(payload, PartyPresence.serializer()) ?: return
+                applyStatus(presence)
+                val media = presence.mediaKey ?: return
+                val proof = payload.string("friendship_proof")?.takeIf(FRIENDSHIP_PROOF_PATTERN::matches) ?: return
+                val member = presence.memberId
+                if (member == party.memberId || party.member(member) == null || media != party.media.key) return
+                friendshipProofs.update { current ->
+                    current.filterKeys { party.member(it) != null } + (member to FriendshipProof(media, proof, nowMs()))
+                }
+            }
             "control" -> {
                 val hostOnly = (payload["host_only"] as? JsonPrimitive)?.booleanOrNull ?: return
                 if (party.hostOnly == hostOnly) return
@@ -465,6 +499,7 @@ object PartyRepository {
         val changed = media.key != party.media.key
         updateParty { it.copy(media = media) }
         if (changed) {
+            friendshipProofs.value = emptyMap()
             _playback.value = playback?.takeIf { it.mediaKey == null || it.mediaKey == media.key }
             if (_sharedStream.value?.mediaKey != media.key) _sharedStream.value = null
             ignoredWaiting.clear()
@@ -702,6 +737,9 @@ object PartyRepository {
     private val CLOCK_SAMPLE_GAP = 0.4.seconds
     private const val CLOCK_SAMPLES = 4
 }
+
+private data class FriendshipProof(val media: String, val proof: String, val receivedAt: Long)
+private val FRIENDSHIP_PROOF_PATTERN = Regex("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
 fun normalizePartyCode(input: String): String =
     input.uppercase().filter { it in PARTY_CODE_ALPHABET }

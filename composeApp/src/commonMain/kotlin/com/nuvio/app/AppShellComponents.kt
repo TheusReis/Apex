@@ -42,6 +42,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -80,6 +81,7 @@ import com.nuvio.app.features.cloud.CloudLibraryItem
 import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.HomeScreen
 import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.home.ProvideHomePrefetch
 import com.nuvio.app.features.library.LibraryItem
 import com.nuvio.app.features.library.LibraryScreen
 import com.nuvio.app.features.library.LibrarySection
@@ -95,6 +97,7 @@ import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.profiles.ProfileSwitcherTab
 import com.nuvio.app.features.profiles.SidebarProfileSwitcherStack
 import com.nuvio.app.features.search.SearchScreen
+import com.nuvio.app.features.search.DockSearchState
 import com.nuvio.app.features.settings.NavBarStyle
 import com.nuvio.app.features.settings.SettingsScreen
 import com.nuvio.app.features.settings.ThemeSettingsRepository
@@ -153,6 +156,7 @@ internal data class AppTabState(
     val profileId: Int? = null,
     val searchFocusRequestCount: Int = 0,
     val tabsRouteActiveState: State<Boolean>,
+    val dockSearch: DockSearchState? = null,
     val topChromePadding: Dp? = null,
     val libraryDisintegrationRequest: DisintegrationRequest<String>? = null,
     val continueWatchingDisintegrationRequest: DisintegrationRequest<String>? = null,
@@ -167,15 +171,16 @@ internal data class AppTabRequests(
 )
 
 internal data class AppTabActions(
+    val onBackFromTab: (() -> Unit)? = null,
     val onCatalogClick: ((HomeCatalogSection) -> Unit)? = null,
     val onPosterClick: ((MetaPreview) -> Unit)? = null,
     val onPosterLongClick: ((MetaPreview) -> Unit)? = null,
     val onLibraryPosterClick: ((LibraryItem) -> Unit)? = null,
     val onLibraryPosterLongClick: ((LibraryItem, LibrarySection) -> Unit)? = null,
     val onLibrarySectionViewAllClick: ((LibrarySection, LibrarySortOption) -> Unit)? = null,
+    val onLibraryCinemaCollection: ((Int, Int) -> Unit)? = null,
     val onCloudFilePlay: ((CloudLibraryItem, CloudLibraryFile) -> Unit)? = null,
     val onConnectCloudClick: (() -> Unit)? = null,
-    val onDownloadsClick: () -> Unit = {},
     val onContinueWatchingClick: ((ContinueWatchingItem) -> Unit)? = null,
     val onContinueWatchingLongPress: ((ContinueWatchingItem) -> Unit)? = null,
     val onSwitchProfile: (() -> Unit)? = null,
@@ -202,10 +207,11 @@ internal fun rememberGuardedPlayerPopBackStack(
     navController: NuvioNavigator,
     route: AppRoute,
     beforePop: () -> Unit = {},
+    afterReleasePop: (() -> Boolean)? = null,
 ): PlayerBackRequest {
     val guard = remember(route) { PlayerBackReleaseGuard() }
 
-    return remember(navController, route, beforePop, guard) {
+    return remember(navController, route, beforePop, afterReleasePop, guard) {
         { releaseBeforeBack ->
             guard.request(
                 canStart = {
@@ -216,7 +222,7 @@ internal fun rememberGuardedPlayerPopBackStack(
                 beforePop = beforePop,
                 pop = {
                     navController.currentRoute == route &&
-                        navController.popBackStack(expectedRoute = route)
+                        (afterReleasePop?.invoke() ?: navController.popBackStack(expectedRoute = route))
                 },
             )
         }
@@ -237,31 +243,46 @@ internal fun AppTabHost(
         active = state.tabsRouteActiveState.value,
         profileId = state.profileId,
     ) { tab ->
-        // The content entry must live on the selected screen, not on the tab host: RootTabHost keeps
-        // previously visited tabs composed but unplaced, and focusing a container whose first child
-        // is an unplaced pane leaves focus on the container itself (no ring, no way out with arrows).
-        val contentModifier = Modifier.fillMaxSize()
-        when (tab) {
-            AppScreenTab.Home -> {
-                key(state.homeContentGeneration) {
-                    HomeScreen(
-                        modifier = contentModifier,
-                        topChromePadding = state.topChromePadding,
-                        animateCollectionGifs = state.tabsRouteActiveState.value && selectedTab == AppScreenTab.Home,
-                        scrollToTopRequests = requests.homeScrollToTopRequests,
-                        onCatalogClick = actions.onCatalogClick,
-                        onPosterClick = actions.onPosterClick,
-                        onPosterLongClick = actions.onPosterLongClick,
-                        onContinueWatchingClick = actions.onContinueWatchingClick,
-                        onContinueWatchingLongPress = actions.onContinueWatchingLongPress,
-                        continueWatchingDisintegrationRequest = state.continueWatchingDisintegrationRequest,
-                        onFolderClick = actions.onFolderClick,
-                        onFirstCatalogRendered = actions.onInitialHomeContentRendered,
-                    )
+        AppTabContent(tab, selectedTab, requests, state, actions)
+    }
+}
+
+@Composable
+internal fun AppTabContent(
+    tab: AppScreenTab,
+    selectedTab: AppScreenTab,
+    requests: AppTabRequests,
+    state: AppTabState,
+    actions: AppTabActions,
+) {
+    val contentModifier = Modifier.fillMaxSize()
+    when (tab) {
+        AppScreenTab.Home -> {
+            key(state.homeContentGeneration) {
+                CompositionLocalProvider(com.nuvio.app.core.ui.LocalInlinePosterHighlight provides isDesktop) {
+                    ProvideHomePrefetch {
+                        HomeScreen(
+                            modifier = contentModifier,
+                            topChromePadding = state.topChromePadding,
+                            homeTabSelected = selectedTab == AppScreenTab.Home,
+                            animateCollectionGifs = state.tabsRouteActiveState.value && selectedTab == AppScreenTab.Home,
+                            scrollToTopRequests = requests.homeScrollToTopRequests,
+                            onCatalogClick = actions.onCatalogClick,
+                            onPosterClick = actions.onPosterClick,
+                            onPosterLongClick = actions.onPosterLongClick,
+                            onContinueWatchingClick = actions.onContinueWatchingClick,
+                            onContinueWatchingLongPress = actions.onContinueWatchingLongPress,
+                            continueWatchingDisintegrationRequest = state.continueWatchingDisintegrationRequest,
+                            onFolderClick = actions.onFolderClick,
+                            onFirstCatalogRendered = actions.onInitialHomeContentRendered,
+                        )
+                    }
                 }
             }
+        }
 
-            AppScreenTab.Search -> {
+        AppScreenTab.Search -> {
+            CompositionLocalProvider(com.nuvio.app.core.ui.LocalInlinePosterHighlight provides isDesktop) {
                 SearchScreen(
                     modifier = contentModifier,
                     topChromePadding = state.topChromePadding,
@@ -270,56 +291,57 @@ internal fun AppTabHost(
                     onPosterLongClick = actions.onPosterLongClick,
                     searchFocusRequestCount = state.searchFocusRequestCount,
                     scrollToTopRequests = requests.searchScrollToTopRequests,
-                )
-            }
-
-            AppScreenTab.Library -> {
-                LibraryScreen(
-                    modifier = contentModifier,
-                    topChromePadding = state.topChromePadding,
-                    scrollToTopRequests = requests.libraryScrollToTopRequests,
-                    onPosterClick = actions.onLibraryPosterClick,
-                    onPosterLongClick = actions.onLibraryPosterLongClick,
-                    onSectionViewAllClick = actions.onLibrarySectionViewAllClick,
-                    onCloudFilePlay = actions.onCloudFilePlay,
-                    onConnectCloudClick = actions.onConnectCloudClick,
-                    onCatalogClick = actions.onCatalogClick,
-                    onPreviewClick = actions.onPosterClick,
-                    onPreviewLongClick = actions.onPosterLongClick,
-                    onDownloadsClick = actions.onDownloadsClick,
-                    disintegrationRequest = state.libraryDisintegrationRequest,
-                )
-            }
-
-            AppScreenTab.Settings -> {
-                SettingsScreen(
-                    modifier = contentModifier,
-                    topChromePadding = state.topChromePadding,
-                    rootActionRequests = requests.settingsRootActionRequests,
-                    requestedPageName = state.requestedSettingsPageName,
-                    onRequestedPageConsumed = actions.onRequestedSettingsPageConsumed,
-                    rootActionsEnabled = state.tabsRouteActiveState.value,
-                    isSelectedTab = selectedTab == AppScreenTab.Settings,
-                    onNavigatePage = actions.onSettingsPageClick,
-                    onSwitchProfile = actions.onSwitchProfile,
-                    onHomescreenClick = actions.onHomescreenSettingsClick,
-                    onMetaScreenClick = actions.onMetaScreenSettingsClick,
-                    onContinueWatchingClick = actions.onContinueWatchingSettingsClick,
-                    onAddonsClick = actions.onAddonsSettingsClick,
-                    onPluginsClick = actions.onPluginsSettingsClick,
-                    onAccountClick = actions.onAccountSettingsClick,
-                    onSupportersContributorsClick = actions.onSupportersContributorsSettingsClick,
-                    onLicensesAttributionsClick = actions.onLicensesAttributionsSettingsClick,
-                    onCheckForUpdatesClick = actions.onCheckForUpdatesClick,
-                    onTestUpdateBannerClick = actions.onTestUpdateBannerClick,
-                    onCollectionsClick = actions.onCollectionsSettingsClick,
-                    onWatchPartyClick = actions.onWatchPartySettingsClick,
+                    dockSearch = state.dockSearch,
                 )
             }
         }
+
+        AppScreenTab.Library -> {
+            LibraryScreen(
+                modifier = contentModifier,
+                topChromePadding = state.topChromePadding,
+                scrollToTopRequests = requests.libraryScrollToTopRequests,
+                onPosterClick = actions.onLibraryPosterClick,
+                onPosterLongClick = actions.onLibraryPosterLongClick,
+                onSectionViewAllClick = actions.onLibrarySectionViewAllClick,
+                onCloudFilePlay = actions.onCloudFilePlay,
+                onConnectCloudClick = actions.onConnectCloudClick,
+                onCatalogClick = actions.onCatalogClick,
+                onPreviewClick = actions.onPosterClick,
+                onPreviewLongClick = actions.onPosterLongClick,
+                onCinemaCollection = actions.onLibraryCinemaCollection,
+                disintegrationRequest = state.libraryDisintegrationRequest,
+            )
+        }
+
+        AppScreenTab.Settings -> {
+            SettingsScreen(
+                modifier = contentModifier,
+                topChromePadding = state.topChromePadding,
+                rootActionRequests = requests.settingsRootActionRequests,
+                requestedPageName = state.requestedSettingsPageName,
+                onRequestedPageConsumed = actions.onRequestedSettingsPageConsumed,
+                rootActionsEnabled = state.tabsRouteActiveState.value,
+                isSelectedTab = selectedTab == AppScreenTab.Settings,
+                onNavigatePage = actions.onSettingsPageClick,
+                onBackFromRoot = actions.onBackFromTab,
+                onSwitchProfile = actions.onSwitchProfile,
+                onHomescreenClick = actions.onHomescreenSettingsClick,
+                onMetaScreenClick = actions.onMetaScreenSettingsClick,
+                onContinueWatchingClick = actions.onContinueWatchingSettingsClick,
+                onAddonsClick = actions.onAddonsSettingsClick,
+                onPluginsClick = actions.onPluginsSettingsClick,
+                onAccountClick = actions.onAccountSettingsClick,
+                onSupportersContributorsClick = actions.onSupportersContributorsSettingsClick,
+                onLicensesAttributionsClick = actions.onLicensesAttributionsSettingsClick,
+                onCheckForUpdatesClick = actions.onCheckForUpdatesClick,
+                onTestUpdateBannerClick = actions.onTestUpdateBannerClick,
+                onCollectionsClick = actions.onCollectionsSettingsClick,
+                onWatchPartyClick = actions.onWatchPartySettingsClick,
+            )
+        }
     }
 }
-
 
 @Composable
 internal fun TabletFloatingTopBar(
@@ -710,6 +732,7 @@ internal fun DesktopHoverSidebar(
     onProfileSelected: (NuvioProfile) -> Unit,
     onAddProfileRequested: () -> Unit,
     sidebarExpanded: Boolean = false,
+    tvMode: DesktopTvMode? = null,
     sidebarWidth: Dp = DesktopSidebarCollapsedWidth,
     hoverSource: MutableInteractionSource = remember { MutableInteractionSource() },
     profileStackVisible: Boolean = false,
@@ -871,6 +894,7 @@ internal fun DesktopHoverSidebar(
                         tint = color,
                     )
                 }
+
             }
         }
     }

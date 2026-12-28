@@ -1,6 +1,15 @@
 package com.nuvio.app.features.discordrpc
 
 import com.nuvio.app.core.ui.PresenceSnapshot
+import com.nuvio.app.AppScreenTab
+import com.nuvio.app.features.settings.AppLanguage
+import java.util.Locale
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -9,6 +18,40 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DiscordActivityMappingTest {
+    @Test
+    fun changesLanguageWithoutNavigating() = runBlocking {
+        val language = MutableStateFlow(AppLanguage.PORTUGUESE_BRAZIL)
+        val screen = MutableStateFlow(PresenceSnapshot.Tab(AppScreenTab.Settings))
+        val activities = withTimeout(3000) {
+            localizedActivities(screen, language).onEach { language.value = AppLanguage.ENGLISH }.take(2).toList()
+        }
+        assertEquals(listOf("Nas configurações", "Browsing Settings"), activities.map { it.details })
+    }
+
+    @Test
+    fun allLanguagesSupportMenusDetailsAndPausedEpisodes() {
+        val player = PresenceSnapshot.Player("Black Mirror", "S3E1 - Queda Livre", null, false, 0, 0)
+        for (language in AppLanguage.entries) {
+            val strings = presenceStrings(language)
+            for (tab in AppScreenTab.entries) assertTrue(strings.tab(tab).isNotBlank())
+            val long = player.copy(episodeLabel = "S3E1 - " + "x".repeat(200)).toDiscordActivity(strings)
+            assertTrue(long.state!!.length <= 128 && long.state!!.endsWith(strings.paused))
+        }
+        val br = presenceStrings(AppLanguage.PORTUGUESE_BRAZIL)
+        assertEquals("T3 • E1: Queda Livre • Pausado", player.toDiscordActivity(br).state)
+        assertEquals("Pausado", player.copy(episodeLabel = null).toDiscordActivity(br).state)
+        assertEquals("Visualizando Black Mirror", PresenceSnapshot.Details(player.title).toDiscordActivity(br).details)
+        assertEquals(br, presenceStrings(AppLanguage.DEVICE, Locale.forLanguageTag("pt-BR")))
+        assertEquals("A pesquisar", presenceStrings(AppLanguage.DEVICE, Locale.forLanguageTag("pt-PT")).search)
+        assertEquals("Pesquisando", br.search)
+    }
+
+    @Test
+    fun apexUsesItsOwnRegisteredDiscordApplication() {
+        assertEquals("1586848629610774623", discordApplicationId(true))
+        assertEquals(DiscordConfig.CLIENT_ID, discordApplicationId(false))
+    }
+
     @Test
     fun textFieldsStayWithinDiscordLimits() {
         assertEquals(128, "x".repeat(300).toDiscordActivityText()?.length)

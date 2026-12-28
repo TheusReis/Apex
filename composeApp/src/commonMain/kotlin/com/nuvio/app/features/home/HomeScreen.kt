@@ -6,6 +6,12 @@ import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -16,10 +22,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import com.nuvio.app.LocalDesktopTvMode
+import com.nuvio.app.controller.ControllerFocusEngine
+import com.nuvio.app.controller.ControllerManager
+import com.nuvio.app.controller.RegisterControllerHandler
+import com.nuvio.app.features.collection.FolderDetailRepository
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.AppScreenTab
@@ -57,9 +75,12 @@ import com.nuvio.app.features.details.SeriesPrimaryAction
 import com.nuvio.app.features.details.seriesPrimaryAction
 import com.nuvio.app.features.home.components.HomeCatalogRowSection
 import com.nuvio.app.features.home.components.HomeContinueWatchingSection
+import com.nuvio.app.features.home.components.HomeContinueWatchingFocusGroup
 import com.nuvio.app.features.home.components.HomeEmptyStateCard
 import com.nuvio.app.features.home.components.HomeHeroReservedSpace
 import com.nuvio.app.features.home.components.HomeHeroSection
+import com.nuvio.app.features.home.components.TvModernHomeHero
+import com.nuvio.app.features.home.components.tvModernRowsHeight
 import com.nuvio.app.features.home.components.HomeSkeletonHero
 import com.nuvio.app.features.home.components.HomeSkeletonRow
 import com.nuvio.app.features.home.components.ContinueWatchingLayout
@@ -101,6 +122,7 @@ import com.nuvio.app.features.watching.application.WatchingState
 import com.nuvio.app.features.watching.domain.WatchingContentRef
 import com.nuvio.app.features.watching.domain.isReleasedBy
 import com.nuvio.app.features.collection.CollectionRepository
+import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.home.components.HomeCollectionRowSection
 import com.nuvio.app.features.home.components.prefetchDesktopPosterItems
@@ -128,10 +150,14 @@ import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
+internal expect fun ProvideHomePrefetch(content: @Composable () -> Unit)
+
+@Composable
 fun HomeScreen(
     modifier: Modifier = Modifier,
     topChromePadding: Dp? = null,
     animateCollectionGifs: Boolean = true,
+    homeTabSelected: Boolean = true,
     scrollToTopRequests: Flow<Unit> = emptyFlow(),
     onCatalogClick: ((HomeCatalogSection) -> Unit)? = null,
     onPosterClick: ((MetaPreview) -> Unit)? = null,
@@ -162,10 +188,21 @@ fun HomeScreen(
     }
     val homeUiState by HomeRepository.uiState.collectAsStateWithLifecycle()
     HomeHeroMetaLoadEffect(homeUiState.heroItems)
-    val homeSettingsUiState by remember {
+    val savedHomeSettings by remember {
         HomeCatalogSettingsRepository.snapshot()
         HomeCatalogSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
+    val homeSettingsUiState = remember(savedHomeSettings) {
+        if (!com.nuvio.app.isDesktop) savedHomeSettings else {
+            val (collections, catalogs) = savedHomeSettings.items.partition { it.isCollection }
+            val visible = catalogs.filter { it.enabled }
+            savedHomeSettings.copy(
+                heroEnabled = true,
+                items = visible.take(5) + collections.map { it.copy(enabled = true, canReorder = false) } +
+                    visible.drop(5),
+            )
+        }
+    }
     val homeListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     val continueWatchingListState = rememberLazyListState()
     val upcomingListState = rememberLazyListState()
@@ -883,8 +920,11 @@ fun HomeScreen(
         onFirstCatalogRendered?.invoke()
     }
 
-    val visibleCollections = remember(collections) {
-        collections.filter { it.folders.isNotEmpty() }
+    val portugueseCollections = androidx.compose.ui.text.intl.Locale.current.language == "pt"
+    val visibleCollections = remember(collections, portugueseCollections) {
+        collections.filter { it.folders.isNotEmpty() }.map {
+            if (portugueseCollections) it.portugueseHomeLabels() else it
+        }
     }
     val collectionsMap = remember(visibleCollections) {
         visibleCollections.associateBy { "collection_${it.id}" }
@@ -946,10 +986,167 @@ fun HomeScreen(
         homeCatalogLoading = homeUiState.isLoading,
     )
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val homeSectionPadding = homeSectionHorizontalPaddingForWidth(maxWidth.value)
+    val useTvHome = LocalDesktopTvMode.current?.enabled == true
+    var focusedTvPoster by remember(activeProfileId) {
+        mutableStateOf(com.nuvio.app.features.details.DetailPreviews.selected?.second?.takeIf {
+            com.nuvio.app.features.details.DetailPreviews.selected?.first ==
+                com.nuvio.app.features.details.DetailPreviews.key(it.type + ":" + it.id)
+        })
+    }
+    var expandedCollectionId by rememberSaveable(activeProfileId) { mutableStateOf<String?>(null) }
+    var expandedFolderId by rememberSaveable(activeProfileId) { mutableStateOf<String?>(null) }
+    var returnNode by rememberSaveable(activeProfileId) { mutableStateOf<String?>(null) }
+    val collection = if (useTvHome) collectionsMap["collection_$expandedCollectionId"] else null
+    val folder = collection?.folders?.firstOrNull { it.id == expandedFolderId }
+    val folderState = if (folder != null) FolderDetailRepository.uiState.collectAsStateWithLifecycle().value else null
+    val folderSections = remember(folderState, folder, portugueseCollections) {
+        if (folder != null && folder.id == folderState?.folder?.id) {
+            FolderDetailRepository.getCatalogSectionsForRows().map {
+                if (portugueseCollections) it.copy(title = portugueseCollectionLabel(it.title)) else it
+            }
+        }
+        else emptyList()
+    }
+    val folderListState = rememberLazyListState()
+    val catalogState = if (folder == null) homeListState else folderListState
+    var folderPoster by remember(folder) { mutableStateOf<MetaPreview?>(null) }
+    val activeCatalog = animateCollectionGifs && com.nuvio.app.core.ui.LocalScreenActive.current
+    if (folder != null && collection != null) {
+        LaunchedEffect(collection.id, folder.id) {
+            FolderDetailRepository.initialize(collection.id, folder.id)
+        }
+    }
+    val exitFolder = {
+        if (collection != null && folder != null) focusedTvPoster = folder.tvCollectionHero(collection)
+        expandedFolderId = null
+        expandedCollectionId = null
+        FolderDetailRepository.clear()
+    }
+    if (folder != null && activeCatalog) {
+        RegisterControllerHandler(onBack = { exitFolder(); true })
+    }
+    LaunchedEffect(folder, folderSections.isNotEmpty(), activeCatalog) {
+        if (!activeCatalog) return@LaunchedEffect
+        if (folder != null && folderSections.isNotEmpty() && folderPoster == null) {
+            restoreCollectionFocus(null)
+        } else if (folder == null && returnNode != null) {
+            restoreCollectionFocus(returnNode)
+            returnNode = null
+        }
+    }
+    val hoverAllowed = remember(catalogState) { mutableStateOf(true) }
+    val focusPoster: (MetaPreview) -> Unit = remember(activeProfileId, homeListState, hoverAllowed) {
+        { item ->
+            if ((hoverAllowed.value && !homeListState.isScrollInProgress) || ControllerManager.isNavigationActive.value) {
+                com.nuvio.app.features.details.DetailPreviews.select(item)
+                focusedTvPoster = item
+            }
+        }
+    }
+    val onTvContinueWatchingFocus: ((ContinueWatchingItem) -> Unit)? = if (useTvHome) {
+        { item -> focusPoster(item.tvHeroPreview()) }
+    } else null
+    val firstContinuing = continueWatchingItems.firstOrNull()?.takeIf { continueWatchingPreferences.isVisible }
+    var initialWatchingFocused by rememberSaveable(activeProfileId) { mutableStateOf(false) }
+    val homeActive = com.nuvio.app.core.ui.LocalScreenActive.current
+    // Tab switches return to the first shelf. Closing details or a catalog keeps the previous position.
+    var returningFromTab by rememberSaveable(activeProfileId) { mutableStateOf(false) }
+    LaunchedEffect(useTvHome, homeTabSelected, homeActive, activeProfileId) {
+        if (!useTvHome) return@LaunchedEffect
+        if (!homeTabSelected) {
+            returningFromTab = true
+            initialWatchingFocused = false
+        } else if (returningFromTab && homeActive) {
+            returningFromTab = false
+            returnNode = null
+            if (folder != null) exitFolder()
+            focusedTvPoster = null
+            homeListState.scrollToItem(0)
+            continueWatchingListState.requestScrollToItem(0)
+            navBarScrollState?.expand()
+        }
+    }
+    LaunchedEffect(useTvHome, homeActive, folder, firstContinuing != null, activeProfileId, returningFromTab) {
+        if (returningFromTab) return@LaunchedEffect
+        if (!useTvHome || !homeActive || folder != null || firstContinuing == null || initialWatchingFocused ||
+            onContinueWatchingClick == null
+        ) return@LaunchedEffect
+        initialWatchingFocused = focusInitialWatchingShelf(homeListState, continueWatchingListState)
+    }
+    val tvHero = if (folder != null && collection != null) {
+        folderPoster ?: folderSections.firstNotNullOfOrNull { it.items.firstOrNull() }
+            ?: folder.tvCollectionHero(collection)
+    } else if (useTvHome && homeSettingsUiState.heroEnabled) {
+        focusedTvPoster ?: firstContinuing?.tvHeroPreview()
+            ?: homeUiState.heroItems.firstOrNull()
+            ?: homeUiState.sections.firstNotNullOfOrNull { it.items.firstOrNull() }
+    } else null
+
+    if (tvHero != null && folder == null && useTvHome) {
+        val firstCatalogItems = enabledHomeItems.firstNotNullOfOrNull { entry ->
+            sectionsMap[entry.key]?.items?.takeIf { it.isNotEmpty() }
+        }.orEmpty().take(4)
+        PrefetchTvHomeHeroes(
+            watching = if (continueWatchingPreferences.isVisible) continueWatchingItems.take(4) else emptyList(),
+            catalog = firstCatalogItems,
+            profile = activeProfileId,
+        )
+    }
+
+    if (useTvHome && activeCatalog && onPosterClick != null) {
+        var suggestions by remember(activeProfileId, folder) { mutableStateOf<List<MetaPreview>?>(null) }
+        RegisterControllerHandler(onRightStick = {
+            suggestions = if (folder != null) folderSections.flatMap { it.items }
+                else enabledHomeItems.filterNot { it.isCollection }.flatMap { sectionsMap[it.key]?.items.orEmpty() }
+            true
+        })
+        suggestions?.let { items ->
+            TvSuggestionDialog(items, tvHero, watchedUiState.watchedKeys, fullyWatchedSeriesKeys,
+                onDismiss = { suggestions = null },
+                onOpen = { suggestions = null; onPosterClick(it) })
+        }
+    }
+    BoxWithConstraints(
+        modifier = modifier.fillMaxSize().then(
+            if (isDesktop && useTvHome) Modifier.tvHomeWheelScroll(catalogState, hoverAllowed) else Modifier,
+        ),
+    ) {
+        val ultraWide = useTvHome && maxWidth > maxHeight * 2.05f
+        val homeSectionPadding = homeSectionHorizontalPaddingForWidth(maxWidth.value) +
+            if (ultraWide) 12.dp else 0.dp
         val posterCardStyle = rememberPosterCardStyleUiState()
-        if (isDesktop && sectionsMap.isNotEmpty()) {
+        val rowsHeight = tvModernRowsHeight(
+            viewportHeight = maxHeight,
+            posterWidthDp = posterCardStyle.widthDp,
+            showLabels = !posterCardStyle.hideLabelsEnabled,
+        )
+        if (tvHero != null) {
+            val continuing = if (folder == null) continueWatchingItems.indexOfFirst {
+                it.parentMetaId == tvHero.id && it.parentMetaType == tvHero.type && it.subtitle == tvHero.releaseInfo
+            } else -1
+            TvModernHomeHero(
+                profileId = activeProfileId,
+                info = rememberTvHero(tvHero, activeProfileId, folder != null, continueWatchingItems.getOrNull(continuing)) {
+                    val rows = if (folder != null) folderSections else homeUiState.sections
+                    val current = tvHero.stableKey()
+                    if (continuing >= 0) continueWatchingItems.getOrNull(continuing + 1)?.tvHeroPreview()
+                    else rows.firstNotNullOfOrNull { row ->
+                        val index = row.items.indexOfFirst { it.stableKey() == current }
+                        if (index >= 0) row.items.getOrNull(index + 1) else null
+                    }
+                },
+                horizontalInset = homeSectionPadding,
+                contentHeight = maxHeight - rowsHeight,
+                ultraWide = ultraWide,
+            )
+        }
+        if (folder != null) {
+            TvCollectionLabel(folder.title,
+                Modifier.align(Alignment.TopStart).padding(top = 12.dp, start = homeSectionPadding),
+                onExit = exitFolder,
+            )
+        }
+        if (folder == null && isDesktop && sectionsMap.isNotEmpty() && com.nuvio.app.core.ui.LocalScreenActive.current) {
             val platformContext = coil3.compose.LocalPlatformContext.current
             val isLandscapeMode = posterCardStyle.catalogLandscapeModeEnabled
             val alwaysShowLandscapeClearlogo = posterCardStyle.alwaysShowLandscapeClearlogo
@@ -958,12 +1155,16 @@ fun HomeScreen(
                 keyedEnabledHomeItems.mapNotNull { keyedItem ->
                     val settingsItem = keyedItem.value
                     if (settingsItem.isCollection) {
-                        collectionsMap[settingsItem.key] ?: return@mapNotNull null
-                        keyedItem.lazyKey to null
+                        val collection = collectionsMap[settingsItem.key] ?: return@mapNotNull null
+                        keyedItem.lazyKey to collection.folders.take(7).mapNotNull { folder ->
+                            folder.coverImageUrl?.takeIf { it.isNotBlank() }?.let { cover ->
+                                MetaPreview(folder.id, "collection", folder.title, poster = cover)
+                            }
+                        }
                     } else {
                         val section = sectionsMap[settingsItem.key] ?: return@mapNotNull null
                         if (section.items.isEmpty()) return@mapNotNull null
-                        keyedItem.lazyKey to section
+                        keyedItem.lazyKey to section.items
                     }
                 }
             }
@@ -985,17 +1186,17 @@ fun HomeScreen(
                     .distinctUntilChanged()
                     .collectLatest { lastVisibleRowKey ->
                         if (orderedHomeRows.isEmpty()) return@collectLatest
-                        delay(80L)
+                        delay(40L)
                         val lastRowIndex = lastVisibleRowKey?.let { homeRowIndexByKey[it] } ?: -1
                         val startRow = (lastRowIndex + 1).coerceAtLeast(0)
                         val endRow = (startRow + 2).coerceAtMost(orderedHomeRows.size)
                         for (rowIndex in startRow until endRow) {
-                            val section = orderedHomeRows[rowIndex].second ?: continue
+                            val posters = orderedHomeRows[rowIndex].second
                             prefetchDesktopPosterItems(
                                 platformContext = platformContext,
-                                items = section.items,
+                                items = posters,
                                 startIndex = 0,
-                                endIndexExclusive = minOf(8, section.items.size),
+                                endIndexExclusive = minOf(12, posters.size),
                                 isLandscapeMode = isLandscapeMode,
                                 alwaysShowLandscapeClearlogo = alwaysShowLandscapeClearlogo,
                                 animated = animatedPrefetch,
@@ -1046,25 +1247,83 @@ fun HomeScreen(
         }
 
         val heroStretchState = rememberHeroStretchState(homeListState)
-        val heroStretchModifier = if (showHeroSlot) {
+        val heroStretchModifier = if (showHeroSlot && !useTvHome) {
             Modifier.heroStretchOverscroll(heroStretchState)
         } else {
             Modifier
         }
 
-        val effectiveTopPadding = if (showHeroSlot) {
-            0.dp
-        } else {
-            topChromePadding
+        val effectiveTopPadding = when {
+            tvHero != null || (showHeroSlot && !useTvHome) -> 0.dp
+            useTvHome -> 76.dp
+            else -> topChromePadding
         }
+        val rowsModifier = if (tvHero != null) {
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(rowsHeight).clipToBounds()
+                .collectionMotion(folder?.id)
+        } else Modifier.fillMaxSize()
 
+        val shelfState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+        shelfState.SaveableStateProvider(folder?.let { "folder_$expandedCollectionId:$expandedFolderId" } ?: "home") {
+        val shelfCache = remember(isDesktop, useTvHome) {
+            if (isDesktop && useTvHome) {
+                androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow(ahead = 640.dp, behind = 300.dp)
+            } else null
+        }
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.nuvio.app.core.ui.LocalShelfHoverAllowed provides hoverAllowed,
+            com.nuvio.app.core.ui.LocalListCacheWindow provides shelfCache,
+        ) {
         NuvioScreen(
-            modifier = Modifier.fillMaxSize().then(heroStretchModifier),
+            modifier = rowsModifier.then(heroStretchModifier),
             horizontalPadding = 0.dp,
             topPadding = effectiveTopPadding,
-            listState = homeListState,
+            listState = catalogState,
+            showDesktopScrollbar = !useTvHome,
+            transparentBackground = tvHero != null,
+            // Keep a positive measurement area when a new shelf enters the viewport.
+            // Only the preview of the next shelf needs trailing space on desktop.
+            bottomPadding = when {
+                tvHero == null -> null
+                isDesktop -> minOf(96.dp, rowsHeight * .4f)
+                else -> rowsHeight
+            },
+            alignFocusedItemToStart = tvHero != null,
         ) {
-            if (showHeroSlot) {
+            if (folder != null) {
+                if (folderSections.isEmpty()) {
+                    item(key = "folder-loading") {
+                        CollectionRowStatus(folderState?.isLoading != false, homeSectionPadding)
+                    }
+                }
+                folderSections.withDuplicateSafeLazyKeys { it.key }.forEach { entry ->
+                    val section = entry.value
+                    item(key = entry.lazyKey, contentType = "folder-catalog") {
+                        HomeCatalogRowSection(
+                            section = section,
+                            entries = section.items,
+                            modifier = Modifier.padding(bottom = 12.dp),
+                            sectionPadding = homeSectionPadding,
+                            onViewAllClick = if (section.canOpenCatalog(homeCatalogPreviewLimit)) {
+                                onCatalogClick?.let { cb -> { cb(section) } }
+                            } else null,
+                            watchedKeys = watchedUiState.watchedKeys,
+                            fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                            onPosterClick = onPosterClick,
+                            onPosterLongClick = onPosterLongClick,
+                            focusGroup = "folder_$expandedCollectionId:$expandedFolderId:${entry.lazyKey}",
+                            onPosterFocused = { poster ->
+                                if ((hoverAllowed.value && !folderListState.isScrollInProgress) || ControllerManager.isNavigationActive.value) {
+                                    folderPoster = poster
+                                    com.nuvio.app.features.details.DetailPreviews.select(poster)
+                                }
+                            },
+                        )
+                    }
+                }
+                return@NuvioScreen
+            }
+            if (showHeroSlot && !useTvHome) {
                 item(key = "home_hero", contentType = "hero") {
                     val homeHeroState = rememberHomeHeroState(homeUiState.heroItems)
                     Crossfade(
@@ -1118,6 +1377,7 @@ fun HomeScreen(
                         onItemClick = onContinueWatchingClick,
                         onItemLongPress = onContinueWatchingLongPress,
                         disintegrationRequest = continueWatchingDisintegrationRequest,
+                        onItemFocused = onTvContinueWatchingFocus,
                     )
                     items(
                         count = 3,
@@ -1143,6 +1403,7 @@ fun HomeScreen(
                         onItemClick = onContinueWatchingClick,
                         onItemLongPress = onContinueWatchingLongPress,
                         disintegrationRequest = continueWatchingDisintegrationRequest,
+                        onItemFocused = onTvContinueWatchingFocus,
                     )
                     item(key = "home_empty", contentType = "empty") {
                         when {
@@ -1244,20 +1505,32 @@ fun HomeScreen(
                         onItemClick = onContinueWatchingClick,
                         onItemLongPress = onContinueWatchingLongPress,
                         disintegrationRequest = continueWatchingDisintegrationRequest,
+                        onItemFocused = onTvContinueWatchingFocus,
                     )
 
                     keyedEnabledHomeItems.forEach { keyedSettingsItem ->
                         val settingsItem = keyedSettingsItem.value
                         if (settingsItem.isCollection) {
                             val collection = collectionsMap[settingsItem.key]
-                            if (collection != null) {
+                            if (collection != null && collection.folders.isNotEmpty()) {
                                 item(key = keyedSettingsItem.lazyKey, contentType = "collection") {
                                     HomeCollectionRowSection(
                                         collection = collection,
                                         modifier = Modifier.padding(bottom = 12.dp),
                                         sectionPadding = homeSectionPadding,
                                         animateGifs = animateCollectionGifs,
-                                        onFolderClick = onFolderClick,
+                                        onFolderFocused = if (useTvHome) { selected ->
+                                            if (homeActive && !homeListState.isScrollInProgress &&
+                                                (hoverAllowed.value || ControllerManager.isNavigationActive.value)) {
+                                                focusedTvPoster = selected.tvCollectionHero(collection)
+                                            }
+                                        } else null,
+                                        onFolderClick = if (useTvHome) { collectionId, folderId ->
+                                            returnNode = ControllerFocusEngine.focusedNodeId.value
+                                            expandedCollectionId = collectionId
+                                            expandedFolderId = folderId
+                                            folderListState.requestScrollToItem(0)
+                                        } else onFolderClick,
                                     )
                                 }
                             }
@@ -1288,6 +1561,8 @@ fun HomeScreen(
                                         fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                                         onPosterClick = onPosterClick,
                                         onPosterLongClick = onPosterLongClick,
+                                        focusGroup = if (useTvHome) "home_${keyedSettingsItem.lazyKey}" else null,
+                                        onPosterFocused = if (useTvHome) focusPoster else null,
                                     )
                                 }
                             }
@@ -1304,7 +1579,79 @@ fun HomeScreen(
                 }
             }
         }
+        }
+        }
+        if (tvHero != null) {
+            ShelfPositionIndicator(
+                catalogState,
+                Modifier.align(Alignment.BottomStart).width(homeSectionPadding).height(rowsHeight),
+            )
+        }
     }
+}
+
+@Composable
+private fun ShelfPositionIndicator(state: LazyListState, modifier: Modifier) {
+    Canvas(modifier) {
+        val info = state.layoutInfo
+        val count = info.totalItemsCount
+        if (count < 2) return@Canvas
+        val first = state.firstVisibleItemIndex
+        val row = info.visibleItemsInfo.firstOrNull { it.index == first } ?: return@Canvas
+        val stride = (row.size + info.mainAxisItemSpacing).coerceAtLeast(1)
+        val position = (first + state.firstVisibleItemScrollOffset.toFloat() / stride)
+            .coerceIn(0f, count - 1f)
+        val visible = minOf(5, count)
+        val gap = 10.dp.toPx()
+        val window = (position - 2f).coerceIn(0f, (count - visible).toFloat())
+        val middle = (visible - 1) / 2f
+        // Move the dots past the selection and fade them at the edges.
+        for (index in window.toInt()..minOf(window.toInt() + visible, count - 1)) {
+            val slot = index - window
+            val edge = (kotlin.math.abs(slot - middle) - middle + 1f).coerceIn(0f, 1.5f)
+            val fade = (1f - edge / 1.5f).coerceAtLeast(0f)
+            val selected = (1f - kotlin.math.abs(index - position)).coerceAtLeast(0f)
+            val strength = fade + (1f - fade) * selected
+            if (strength <= 0f) continue
+            val point = Offset(center.x, center.y + (slot - middle) * gap)
+            val radius = (1f + strength * .75f + selected * .65f).dp.toPx()
+            drawCircle(Color.Black.copy(alpha = .38f * strength), radius + .6.dp.toPx(), point)
+            drawCircle(Color.White.copy(alpha = .52f * strength + .48f * selected), radius, point)
+        }
+    }
+}
+
+private fun ContinueWatchingItem.tvHeroPreview(): MetaPreview =
+    MetaPreview(
+        id = parentMetaId,
+        type = parentMetaType,
+        name = title,
+        poster = poster,
+        banner = background ?: rawBackgroundUrl,
+        logo = logo,
+        releaseInfo = subtitle,
+        description = pauseDescription ?: episodeTitle,
+    )
+
+internal suspend fun focusInitialWatchingShelf(homeList: LazyListState, watchingList: LazyListState): Boolean {
+    if (!ControllerFocusEngine.canSetInitialContentFocus()) return false
+    // LazyColumn keeps the previous first key visible when the watching row loads ahead of the catalogs.
+    homeList.requestScrollToItem(0)
+    if (watchingList.firstVisibleItemIndex != 0 || watchingList.firstVisibleItemScrollOffset != 0) {
+        watchingList.requestScrollToItem(0)
+    }
+    repeat(8) {
+        withFrameNanos { }
+        if (!ControllerFocusEngine.canSetInitialContentFocus()) return false
+        if (homeList.firstVisibleItemIndex == 0 && homeList.firstVisibleItemScrollOffset == 0 &&
+            homeList.layoutInfo.visibleItemsInfo.firstOrNull()?.key == HOME_CONTINUE_WATCHING_SECTION_KEY
+        ) {
+            if (ControllerFocusEngine.focusFirstInGroup(HomeContinueWatchingFocusGroup)) return true
+        } else {
+            homeList.requestScrollToItem(0)
+        }
+    }
+    return false
 }
 
 private fun LazyListScope.homeContinueWatchingSections(
@@ -1319,6 +1666,7 @@ private fun LazyListScope.homeContinueWatchingSections(
     onItemClick: ((ContinueWatchingItem) -> Unit)?,
     onItemLongPress: ((ContinueWatchingItem) -> Unit)?,
     disintegrationRequest: DisintegrationRequest<String>?,
+    onItemFocused: ((ContinueWatchingItem) -> Unit)? = null,
 ) {
     if (!preferences.isVisible) return
 
@@ -1330,13 +1678,13 @@ private fun LazyListScope.homeContinueWatchingSections(
                 style = preferences.style,
                 useEpisodeThumbnails = preferences.useEpisodeThumbnails,
                 blurNextUp = preferences.blurNextUp,
-                modifier = Modifier.padding(bottom = 12.dp),
                 sectionPadding = sectionPadding,
                 layout = layout,
                 listState = continueWatchingListState,
                 onItemClick = onItemClick,
                 onItemLongPress = onItemLongPress,
                 disintegrationRequest = disintegrationRequest,
+                onItemFocused = onItemFocused,
             )
         }
     }
@@ -1349,7 +1697,6 @@ private fun LazyListScope.homeContinueWatchingSections(
                 style = preferences.style,
                 useEpisodeThumbnails = preferences.useEpisodeThumbnails,
                 blurNextUp = preferences.blurNextUp,
-                modifier = Modifier.padding(bottom = 12.dp),
                 title = stringResource(Res.string.upcoming_section_title),
                 sectionPadding = sectionPadding,
                 layout = layout,
@@ -1357,13 +1704,14 @@ private fun LazyListScope.homeContinueWatchingSections(
                 onItemClick = onItemClick,
                 onItemLongPress = onItemLongPress,
                 disintegrationRequest = disintegrationRequest,
+                onItemFocused = onItemFocused,
             )
         }
     }
 }
 
 private const val HOME_CATALOG_PREVIEW_LIMIT = 18
-private const val HOME_CONTINUE_WATCHING_SECTION_KEY = "home_continue_watching"
+internal const val HOME_CONTINUE_WATCHING_SECTION_KEY = "home_continue_watching"
 private const val HOME_UPCOMING_SECTION_KEY = "home_upcoming"
 internal const val HomeContinueWatchingMaxRecentProgressItems = 300
 internal const val HomeNextUpInitialResolutionLimit = 32
@@ -2157,3 +2505,42 @@ private fun List<ManagedAddon>.toHomeAddonSignals(): HomeAddonSignals =
         manifestsLoading = any { it.isRefreshing },
         manifestErrorMessage = firstEnabledManifestError(),
     )
+
+
+private fun Modifier.tvHomeWheelScroll(
+    listState: LazyListState,
+    hoverAllowed: androidx.compose.runtime.MutableState<Boolean>,
+): Modifier = pointerInput(listState, hoverAllowed) {
+    kotlinx.coroutines.coroutineScope {
+        val wheel = HomeWheelTarget()
+        var restingPointer: Offset? = null
+        var motion: kotlinx.coroutines.Job? = null
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.firstOrNull() ?: continue
+                // Compare in the stationary home viewport, not in a scrolling card's coordinates.
+                if (event.type == PointerEventType.Move && !change.pressed &&
+                    motion?.isActive != true && !listState.isScrollInProgress &&
+                    change.position != restingPointer) {
+                    hoverAllowed.value = true
+                }
+                if (event.type != PointerEventType.Scroll || event.keyboardModifiers.isShiftPressed) continue
+                val delta = change.scrollDelta
+                if (change.isConsumed || kotlin.math.abs(delta.y) <= kotlin.math.abs(delta.x)) continue
+                change.consume()
+                restingPointer = change.position
+                hoverAllowed.value = false
+                ControllerManager.forceDeactivateController()
+                val moving = motion?.isActive == true
+                val accepted = wheel.advance(
+                    delta.y, change.uptimeMillis, listState.firstVisibleItemIndex,
+                    listState.firstVisibleItemScrollOffset, listState.layoutInfo.totalItemsCount, moving,
+                )
+                if (accepted && !moving) {
+                    motion = launch { listState.followHomeWheel(wheel) }
+                }
+            }
+        }
+    }
+}

@@ -1,5 +1,12 @@
 package com.nuvio.app.features.streams
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import com.nuvio.app.LocalDesktopTvMode
+import com.nuvio.app.core.ui.LocalScreenActive
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -33,6 +40,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import com.nuvio.app.core.ui.tvFocusGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -264,7 +272,7 @@ fun StreamsScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        val isTabletLayout = maxWidth >= 768.dp
+        val isTabletLayout = com.nuvio.app.LocalDesktopTvMode.current?.enabled == true || maxWidth >= 768.dp
 
         if (isTabletLayout) {
             TabletStreamsLayout(
@@ -784,6 +792,22 @@ internal fun StreamList(
     val streamSections = remember(filteredGroups) {
         buildStreamSectionRenderModels(filteredGroups)
     }
+    val tvMode = LocalDesktopTvMode.current?.enabled == true
+    val isActive = LocalScreenActive.current
+    var focusedStreamKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val rememberedStreamKey = remember(isActive) { focusedStreamKey }
+    var restoreStreamFocus by remember(isActive) { mutableStateOf(tvMode && isActive && rememberedStreamKey != null) }
+    val selectableKeys = remember(streamSections, debridEnabled) {
+        streamSections.flatMap { section ->
+            section.sources.flatMap { source ->
+                source.streams.filter { it.stream.isSelectableForPlayback(debridEnabled) }.map { it.lazyKey }
+            }
+        }
+    }
+    val restoreKey = if (restoreStreamFocus) {
+        rememberedStreamKey?.takeIf { it in selectableKeys }
+            ?: if (!uiState.isAnyLoading) selectableKeys.firstOrNull() else null
+    } else null
     val torrentNotSupportedText = stringResource(Res.string.streams_torrent_not_supported)
     val listState = rememberLazyListState()
     val fetchingText = stringResource(Res.string.streams_fetching)
@@ -802,7 +826,17 @@ internal fun StreamList(
     LaunchedEffect(uiState.selectedFilter) {
         if (uiState.selectedFilter == shownFilter) return@LaunchedEffect
         shownFilter = uiState.selectedFilter
+        focusedStreamKey = null
+        restoreStreamFocus = false
         listState.scrollToItem(0)
+    }
+    LaunchedEffect(restoreKey) {
+        if (restoreKey == null) return@LaunchedEffect
+        if (listState.layoutInfo.visibleItemsInfo.none { it.key == restoreKey }) {
+            val items = layoutStreamKeys(streamSections, sharedStream != null, uiState.selectedFilter == null)
+            val index = items.indexOf(restoreKey)
+            if (index >= 0) listState.requestScrollToItem(index)
+        }
     }
 
     CompositionLocalProvider(LocalStreamSizeLabelFormat provides formatStreamSize) {
@@ -811,6 +845,7 @@ internal fun StreamList(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
+                .tvFocusGroup()
                 .nuvioDesktopDragScroll(listState, Orientation.Vertical),
             contentPadding = PaddingValues(
                 horizontal = 12.dp,
@@ -835,6 +870,7 @@ internal fun StreamList(
                             badgePlacement = streamBadgeSettings.badgePlacement,
                             onClick = { onStreamSelected(shared.stream, resumePositionMs, resumeProgressFraction) },
                             outlined = true,
+                            allowDirectControllerSelect = true,
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                     }
@@ -876,6 +912,13 @@ internal fun StreamList(
                             onStreamSecondaryClick = onStreamSecondaryClick,
                             resumePositionMs = resumePositionMs,
                             resumeProgressFraction = resumeProgressFraction,
+                            restoreKey = restoreKey,
+                            onStreamFocused = { key ->
+                                if (tvMode && isActive) {
+                                    focusedStreamKey = key
+                                    if (key == restoreKey) restoreStreamFocus = false
+                                }
+                            },
                         )
                     }
                     if (anyLoading) {
@@ -895,7 +938,7 @@ internal fun StreamList(
                 }
             }
         }
-        NuvioDesktopVerticalScrollbar(
+        if (!tvMode) NuvioDesktopVerticalScrollbar(
             state = listState,
             modifier = Modifier
                 .align(Alignment.CenterEnd)
@@ -905,6 +948,22 @@ internal fun StreamList(
     }
     }
 }
+
+private fun layoutStreamKeys(
+    sections: List<StreamSectionRenderModel>,
+    hasSharedStream: Boolean,
+    showHeaders: Boolean,
+): List<String> =
+    buildList {
+        if (hasSharedStream) add("shared_stream")
+        sections.filter { it.group.streams.isNotEmpty() || it.group.isLoading }.forEach { section ->
+            if (showHeaders) add("stream_section_header_${section.sectionKey}")
+            section.sources.forEach { source ->
+                if (section.showSourceHeaders) add(source.sourceKey)
+                source.streams.forEach { add(it.lazyKey) }
+            }
+        }
+    }
 
 private fun buildStreamSectionRenderModels(groups: List<AddonStreamGroup>): List<StreamSectionRenderModel> =
     groups
@@ -958,6 +1017,8 @@ private fun LazyListScope.streamSection(
     onStreamSecondaryClick: (StreamItem, Offset) -> Unit,
     resumePositionMs: Long?,
     resumeProgressFraction: Float?,
+    restoreKey: String?,
+    onStreamFocused: (String) -> Unit,
 ) {
     val group = section.group
     if (group.streams.isEmpty() && !group.isLoading) return
@@ -991,6 +1052,11 @@ private fun LazyListScope.streamSection(
             contentType = { STREAM_CONTENT_TYPE_STREAM },
         ) { renderItem ->
             val stream = renderItem.stream
+            val tvMode = LocalDesktopTvMode.current?.enabled == true
+            val focus = remember { FocusRequester() }
+            LaunchedEffect(restoreKey) {
+                if (restoreKey == renderItem.lazyKey) focus.requestFocus()
+            }
             val isSelectable = stream.isSelectableForPlayback(debridEnabled)
             val isUnsupportedTorrentStream =
                 stream.needsLocalDebridResolve &&
@@ -998,11 +1064,15 @@ private fun LazyListScope.streamSection(
                     !(debridEnabled && stream.isAddonDebridCandidate)
             StreamCard(
                 stream = stream,
+                modifier = if (!tvMode) Modifier else Modifier.focusRequester(focus).onFocusChanged {
+                    if (it.isFocused) onStreamFocused(renderItem.lazyKey)
+                },
                 enabled = isSelectable || isUnsupportedTorrentStream,
                 appendInstantServiceToDefaultName = appendInstantServiceToDefaultName,
                 showFileSizeBadges = showFileSizeBadges,
                 showAddonLogo = showAddonLogo,
                 badgePlacement = badgePlacement,
+                allowDirectControllerSelect = true,
                 onClick = {
                     if (isSelectable) {
                         onStreamSelected(stream, resumePositionMs, resumeProgressFraction)

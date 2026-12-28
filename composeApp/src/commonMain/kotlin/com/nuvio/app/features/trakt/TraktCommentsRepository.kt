@@ -21,6 +21,24 @@ private val INLINE_SPOILER_TAG_REGEX = Regex("\\[/?spoiler\\]", RegexOption.IGNO
 
 private val commentsJson = Json { ignoreUnknownKeys = true }
 
+private val portugueseTerms = setOf(
+    "não", "são", "você", "vocês", "também", "muito", "muita", "melhor", "melhores",
+    "pior", "achei", "gostei", "adorei", "amei", "assisti", "assistir", "assistindo",
+    "episódio", "episódios", "série", "filme", "filmes", "ótimo", "ótima", "incrível",
+    "maravilhoso", "maravilhosa", "perfeito", "perfeita", "péssimo", "péssima", "sensacional",
+    "demais", "ainda", "mesmo", "mesma", "estou", "estava", "gente", "esse", "essa",
+    "isso", "foi", "quem", "tinha", "ficou", "faz", "eu", "meu", "minha", "uma", "com",
+    "sem", "bom", "boa", "ruim", "mais", "pra", "pelo", "pela", "já", "é", "só", "até",
+)
+private val commentWords = Regex("[a-zÀ-ÿ]+")
+
+internal fun looksPortugueseComment(text: String): Boolean {
+    val words = commentWords.findAll(text.lowercase()).map { it.value }.toList()
+    if (words.isEmpty()) return false
+    val matches = words.filter { it in portugueseTerms || it.endsWith("ção") || it.endsWith("ções") }.distinct()
+    return matches.size >= 2 || (words.size <= 4 && matches.any { it.length >= 4 || it == "bom" })
+}
+
 object TraktCommentsRepository {
     private val log = Logger.withTag("TraktComments")
 
@@ -35,6 +53,23 @@ object TraktCommentsRepository {
     private val cache = mutableMapOf<String, TimedCache>()
 
     suspend fun getCommentsPage(
+        meta: MetaDetails,
+        page: Int = 1,
+        forceRefresh: Boolean = false,
+        portugueseOnly: Boolean = false,
+    ): TraktCommentsPage {
+        var result = loadPage(meta, page, forceRefresh)
+        if (!portugueseOnly) return result
+        // Keep the original page cursor and cache. Bound requests for titles with no matches.
+        val matches = result.items.filter { looksPortugueseComment(it.comment) }.toMutableList()
+        while (matches.size < 5 && result.currentPage < result.pageCount && result.currentPage < page + 2) {
+            result = loadPage(meta, result.currentPage + 1, false)
+            matches.addAll(result.items.filter { looksPortugueseComment(it.comment) })
+        }
+        return result.copy(items = matches.distinctBy { it.id })
+    }
+
+    private suspend fun loadPage(
         meta: MetaDetails,
         page: Int = 1,
         forceRefresh: Boolean = false,

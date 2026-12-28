@@ -1,5 +1,6 @@
 package com.nuvio.app.features.settings
 
+import com.nuvio.app.core.ui.tvPadAction
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.expandVertically
@@ -435,7 +436,7 @@ private fun List<MetaScreenSectionItem>.visibleMetaSectionSettingsItems(): List<
         filterNot { it.key in desktopHeroOwnedMetaSectionKeys }
     }
 
-private val MetaScreenBackgroundMode.labelRes: StringResource
+internal val MetaScreenBackgroundMode.labelRes: StringResource
     get() = when (this) {
         MetaScreenBackgroundMode.Normal -> Res.string.settings_meta_background_mode_normal
         MetaScreenBackgroundMode.Cinematic -> Res.string.settings_meta_background_mode_cinematic
@@ -473,7 +474,7 @@ private fun MetaEpisodeCardStyleSelector(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().tvChoiceRow(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             MetaEpisodeCardStyle.entries.forEach { style ->
@@ -500,6 +501,7 @@ private fun MetaEpisodeCardStyleOption(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .tvPadAction(onSelect = onClick)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
         color = if (selected) {
             MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)

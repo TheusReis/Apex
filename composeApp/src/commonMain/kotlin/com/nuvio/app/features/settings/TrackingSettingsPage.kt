@@ -1,6 +1,7 @@
 package com.nuvio.app.features.settings
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -10,6 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,6 +24,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.LocalDesktopTvMode
+import com.nuvio.app.SocialEditor
+import com.nuvio.app.SocialSync
+import com.nuvio.app.htpcText
+import com.nuvio.app.str
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.library.LibrarySourceMode
@@ -45,6 +52,8 @@ import com.nuvio.app.features.trakt.TraktContinueWatchingDaysOptions
 import com.nuvio.app.features.trakt.normalizeTraktContinueWatchingDaysCap
 import com.nuvio.app.features.watchprogress.WatchProgressSourceCoordinator
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.JsonObject
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.tracking_source_mdblist
 import nuvio.composeapp.generated.resources.settings_mdblist_library_description
@@ -157,6 +166,11 @@ internal fun LazyListScope.trackingSettingsContent(
     }
 
     if (traktUiState.mode == TraktConnectionMode.CONNECTED) {
+        item(key = "social_privacy") {
+            if (LocalDesktopTvMode.current?.enabled == true && SocialSync.configured) {
+                SocialPrivacySettings(isTablet, ProfileRepository.activeProfileId, traktUiState.username.orEmpty())
+            }
+        }
         item {
             SettingsSection(
                 title = stringResource(Res.string.settings_tracking_viewing_discovery),
@@ -194,6 +208,50 @@ internal fun LazyListScope.trackingSettingsContent(
                 isTablet = isTablet,
             ) {
                 MdbListLibraryListsSection(isTablet = isTablet)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SocialPrivacySettings(isTablet: Boolean, profile: Int, username: String) {
+    var open by remember(profile, username) { mutableStateOf(false) }
+    var prefs by remember(profile, username) { mutableStateOf<JsonObject?>(null) }
+    var message by remember(profile, username) { mutableStateOf("") }
+    val inactiveMessage = htpcText("Ative o Social para editar a privacidade.", "Activate Social to edit privacy.")
+    val loadError = htpcText("Não foi possível carregar a privacidade.", "Could not load privacy settings.")
+    LaunchedEffect(open, profile, username) {
+        if (open) {
+            prefs = null
+            message = ""
+            try {
+                val result = SocialSync.call("read", profile, username)
+                if (result.str("active") == "true") prefs = result
+                else message = inactiveMessage
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                message = loadError
+            }
+        }
+    }
+    SettingsSection(title = "Nuvio Social", isTablet = isTablet) {
+        SettingsNavigationRow(
+            title = htpcText("Privacidade", "Privacy"),
+            description = htpcText("Controle o compartilhamento de conquistas e progresso.", "Manage achievement and progress sharing."),
+            isTablet = isTablet,
+            onClick = { open = !open },
+        )
+        if (open) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val current = prefs
+                when {
+                    current != null -> SocialEditor(current, profile, username,
+                        cancel = { open = false }, saved = { open = false })
+                    message.isNotEmpty() -> Text(message)
+                    else -> NuvioLoadingIndicator(modifier = Modifier.size(24.dp))
+                }
             }
         }
     }

@@ -294,6 +294,13 @@ internal fun PlayerScreenRuntime.BindPartyEffects() {
     val sharing = partyState.party?.let { it.isHost && it.sharing } == true
     val sharedStream = if (sharing) currentPartyStream() else null
 
+    BindFriendshipPlayback(partyState.party)
+
+    val rooms = com.nuvio.app.LocalSocialRooms.current
+    LaunchedEffect(rooms, partyId, key, initialLoadCompleted, rooms?.chooseFor, partyState.busy) {
+        rooms?.startSelectedTitle(initialLoadCompleted, partyState) { startParty() }
+    }
+
     DisposableEffect(playerController) {
         val source = playerController as? PlayerSystemControlSource
         // System controls follow the same party rules as the in-player controls.

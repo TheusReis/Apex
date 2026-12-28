@@ -127,6 +127,13 @@ object ControllerManager {
     private val _isNavigationActive = MutableStateFlow(false)
     val isNavigationActive: StateFlow<Boolean> = _isNavigationActive.asStateFlow()
 
+    private val _isDualSenseActive = MutableStateFlow(false)
+    val isDualSenseActive: StateFlow<Boolean> = _isDualSenseActive.asStateFlow()
+
+    fun updateControllerGlyphs(dualSense: Boolean) {
+        _isDualSenseActive.value = dualSense
+    }
+
     private val _connectedControllerCount = MutableStateFlow(0)
     val connectedControllerCount: StateFlow<Int> = _connectedControllerCount.asStateFlow()
 
@@ -201,6 +208,14 @@ object ControllerManager {
 
     fun dispatchEvent(event: ControllerEvent) {
         val wokeUp = notifyControllerInput()
+        if (event is ControllerEvent.ButtonPressed && event.button == XboxButton.B &&
+            PlatformVirtualKeyboard.handleEvent(event)
+        ) return
+        if (com.nuvio.app.core.ui.ComposePopupFocus.handleControllerEvent(event)) return
+        if (PlatformVirtualKeyboard.handleEvent(event)) return
+        if (ControllerFocusEngine.useSettingsFocus && com.nuvio.app.core.ui.ComposePopupFocus.active == null &&
+            com.nuvio.app.core.ui.TvPad.settings?.let { com.nuvio.app.core.ui.TvPad.dispatch(it, event) } == true
+        ) return
         if (wokeUp && event is ControllerEvent.Navigate && !ControllerFocusEngine.deferNavigationToCompose) {
             // First movement both wakes the app into controller mode and selects the initial item,
             // so the very first D-pad press responds immediately instead of being swallowed.
@@ -242,7 +257,7 @@ object ControllerManager {
         // Deferred routes and screens without controllerFocusable nodes (e.g. details) leave the
         // engine without a focused node. Returning false lets Compose's native Enter handling
         // activate the focused button instead of the engine swallowing the key.
-        if (ControllerFocusEngine.deferNavigationToCompose) return false
+        if (ControllerFocusEngine.deferNavigationToCompose || ControllerFocusEngine.useSettingsFocus) return false
         if (ControllerFocusEngine.focusedNodeId.value == null) return false
         notifyNavigationInput()
         return ControllerFocusEngine.handleEvent(ControllerEvent.ButtonPressed(XboxButton.A))

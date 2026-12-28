@@ -55,4 +55,5 @@ data class WatchingSeriesPrimaryAction(
     val episodeTitle: String?,
     val episodeThumbnail: String?,
     val resumePositionMs: Long?,
+    val isUpNext: Boolean = false,
 )

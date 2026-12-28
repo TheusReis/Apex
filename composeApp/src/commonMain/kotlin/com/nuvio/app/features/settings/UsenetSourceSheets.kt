@@ -1,5 +1,6 @@
 package com.nuvio.app.features.settings
 
+import com.nuvio.app.core.ui.tvPadAction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -637,6 +638,7 @@ private fun UsenetPriorityChips(selected: Int, hint: String, onSelect: (Int) -> 
 internal fun UsenetChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val tokens = MaterialTheme.nuvio
     FilterChip(
+        modifier = Modifier.tvPadAction(onSelect = onClick),
         selected = selected,
         onClick = onClick,
         label = { Text(label) },

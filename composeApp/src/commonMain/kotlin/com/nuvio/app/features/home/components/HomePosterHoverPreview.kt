@@ -1,5 +1,6 @@
 package com.nuvio.app.features.home.components
 
+import com.nuvio.app.controller.rememberIsControllerNavigationActive
 import com.nuvio.app.core.ui.NuvioDesktopAnimation
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -73,6 +74,7 @@ import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.core.build.TrailerPlaybackMode
 import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import com.nuvio.app.core.ui.NuvioAsyncImage
+import com.nuvio.app.core.ui.LocalInlinePosterHighlight
 import com.nuvio.app.core.ui.NuvioPosterWatchedOverlay
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.PosterZoomOverlayCoordinator
@@ -120,9 +122,10 @@ internal fun HomePosterHoverPreview(
     onLongClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     anchorInteractionSource: MutableInteractionSource? = null,
+    enabled: Boolean = true,
     content: @Composable (Modifier) -> Unit,
 ) {
-    if (!isDesktop) {
+    if (!isDesktop || !enabled || LocalInlinePosterHighlight.current) {
         content(modifier)
         return
     }
@@ -137,7 +140,8 @@ internal fun HomePosterHoverPreview(
 
     val resolvedAnchor = anchorInteractionSource ?: remember { MutableInteractionSource() }
     val anchorHovered by resolvedAnchor.collectIsHoveredAsState()
-    var popupMounted by remember(item.type, item.id) { mutableStateOf(false) }
+    val navigating = rememberIsControllerNavigationActive()
+    var popupMounted by remember(item.type, item.id, navigating) { mutableStateOf(false) }
     var previewDismissedByScroll by remember(item.type, item.id) { mutableStateOf(false) }
     var pendingTrackingRemoval by remember(item.type, item.id) {
         mutableStateOf<PendingTrackingMembershipRemoval?>(null)
@@ -147,7 +151,7 @@ internal fun HomePosterHoverPreview(
         previewDismissedByScroll = false
     }
 
-    val needsHoverHost = !PosterZoomOverlayCoordinator.isVisible &&
+    val needsHoverHost = !navigating && !PosterZoomOverlayCoordinator.isVisible &&
         ((anchorHovered && !previewDismissedByScroll) || popupMounted)
 
     Box(modifier = modifier) {
@@ -506,6 +510,7 @@ private fun HomePosterPreviewCard(
             NuvioPosterWatchedOverlay(
                 isWatched = isWatched,
                 padding = NuvioTokens.Space.s10,
+                media = item,
             )
         }
 

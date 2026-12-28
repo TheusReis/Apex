@@ -14,6 +14,7 @@ import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.tmdb.TmdbEntityKind
 import com.nuvio.app.features.tmdb.TmdbService
 import com.nuvio.app.navigation.DetailRoute
+import com.nuvio.app.navigation.CinemaCollectionRoute
 import com.nuvio.app.navigation.EntityBrowseRoute
 import com.nuvio.app.navigation.NuvioNavigator
 import com.nuvio.app.navigation.PersonDetailRoute
@@ -81,6 +82,17 @@ internal fun DetailsDestination(
     MetaDetailsScreen(
         type = route.type,
         id = route.id,
+        episodeFocus = route.episodeFocus,
+        onOpenCinemaCollection = { profileId, collectionId ->
+            if (navController.currentRoute == route) {
+                val collection = CinemaCollectionRoute(profileId, collectionId)
+                if (navController.routes.dropLast(1).lastOrNull() == collection) {
+                    navController.popBackStack(route)
+                } else {
+                    navController.navigate(collection)
+                }
+            }
+        },
         onBack = onBack,
         onPlay = onPlay,
         onPlayManually = onPlayManually,

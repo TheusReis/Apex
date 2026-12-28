@@ -1,4 +1,4 @@
-.header-button.party-active {
+.header-button.party-active, .action.tv-party.party-active:not(.focused):not(:focus-visible) {
   color: var(--theme-accent);
 }
 
@@ -1257,4 +1257,60 @@
     animation-duration: 1ms;
     transition-duration: 1ms;
   }
+}
+
+.player.tv-layout .party-panel {
+  & .party-start { gap: 1em; padding: .8em; }
+  & .party-start-title { font-size: 1.45em; line-height: 1.24; }
+  & :is(.party-text,.party-tab,.party-member-name,.party-chat-input,.party-message-text,.party-button) {
+    font-size: var(--reading-size);
+    line-height: 1.4;
+  }
+  & .party-button {
+    padding: .72em 1.3em;
+    min-height: 2.9em;
+    border-radius: 5em;
+  }
+  & .party-button.primary { background: var(--theme-accent); color: var(--theme-on-accent); }
+
+  & .party-tabs { height: 2.65em; margin: 0; border-radius: 2em; }
+  & :is(.party-tab,.party-tab-indicator) { border-radius: 2em; }
+  & .party-tabs:not([hidden]) ~ :is(.party-body,.party-chat) { margin-top: 0; }
+  & .party-body { padding: 0 .15em; scrollbar-width: thin; scrollbar-color: #fff4 transparent; }
+  & .party-content { gap: 1em; }
+  & .party-overview { gap: .85em; }
+  & .party-code { gap: .5em; }
+  & .party-code .party-button { width: auto; flex: none; font-size: .86em; padding: .48em 1em; min-height: 2.4em; }
+  & .party-code-slots { gap: .45em; }
+  & .party-code-line { display: none; }
+  & .party-code-slot { height: 2.6em; border-radius: .6em; background: #ffffff0d; border: 1px solid #ffffff12; }
+  & .party-code-char { font-size: 1.25em; line-height: 1; }
+  & :is(.party-label,.party-member-status,.party-switch-description,.party-chat-time,.party-chat-name,.party-note,.party-host-only-note) {
+    font-size: .82em;
+    line-height: 1.35;
+    color: var(--theme-text-secondary);
+  }
+  & :is(.party-open-seat-label,.party-switch-title,.party-chat-bubble,.party-chat-empty) { font-size: .94em; line-height: 1.35; }
+  & .party-host-tag { font-size: .71em; line-height: 1.4; background: #ffffff12; padding: .1em .55em; border-radius: 2em; }
+  & :is(.party-member-row,.party-open-seat-row,.party-switch-row) { font-size: inherit; padding: .45em; gap: .65em; border-radius: .7em; }
+  & .party-member-copy .party-row { gap: .5em; }
+  & .party-members :is(.party-avatar,.party-open-seat) { --party-avatar-size: 2.25em !important; }
+  & .party-switch-copy { gap: .2em; }
+  & .party-switch { width: 1.96em; height: 1.1em; }
+  & .party-switch-row .party-switch::after { width: .68em; height: .68em; left: .14em; }
+  & .party-switch-row[aria-checked="true"] .party-switch::after { left: calc(100% - .82em); }
+  & .party-host-settings { border-block: 1px solid #ffffff19; padding-block: .4em; }
+  & .party-actions .party-button { min-height: 2.55em; padding: .48em; font-size: .94em; }
+  & .party-chat-input { min-height: 2.6em; padding: .55em .85em; }
+  & .party-chat-send { font-size: inherit; width: 2.6em; height: 2.6em; }
+  & .party-chat-send svg { width: 50%; height: 50%; }
+  & :is(.party-switch-row,.party-open-seat-row,.party-button,.party-tab):focus-visible {
+    background: var(--theme-accent);
+    color: var(--theme-on-accent);
+  }
+  & :is(.party-switch-row,.party-open-seat-row):focus-visible :is(.party-switch-title,.party-switch-description,.party-open-seat-label) { color: inherit; }
+  & .party-switch-row:focus-visible .party-switch { border-color: currentColor; }
+  & .party-switch-row:focus-visible .party-switch::after { background: currentColor; }
+  & .party-switch-row[aria-checked="true"]:focus-visible .party-switch { background: var(--theme-on-accent); }
+  & .party-switch-row[aria-checked="true"]:focus-visible .party-switch::after { background: var(--theme-accent); }
 }

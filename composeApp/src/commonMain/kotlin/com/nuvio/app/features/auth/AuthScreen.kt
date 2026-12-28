@@ -93,6 +93,12 @@ import kotlin.math.cos
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlinx.coroutines.launch
+import com.nuvio.app.LocalApexBrand
+import nuvio.composeapp.generated.resources.apex_welcome
+import nuvio.composeapp.generated.resources.apex_account
+import nuvio.composeapp.generated.resources.apex_guest
+import com.nuvio.app.ApexSteps
+import com.nuvio.app.apexBackdrop
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_auth_already_have_account
 import nuvio.composeapp.generated.resources.compose_auth_continue_without_account
@@ -263,20 +269,24 @@ fun AuthScreen(
             modifier = Modifier.fillMaxSize(),
         ) {
             val screenWidth = maxWidth
-            val largeScreen = screenWidth >= 900.dp
+            val apex = LocalApexBrand.current
+            val largeScreen = screenWidth >= if (apex) 870.dp else 900.dp
             val compactLargeScreen = screenWidth < 1100.dp
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .authGradientBackground(largeScreen = largeScreen),
+                    .then(if (apex) Modifier.apexBackdrop() else Modifier.authGradientBackground(largeScreen)),
             ) {
                 if (largeScreen) {
                     val largeScale = largeAuthScale(screenWidth)
                     val formPaneWidth = (screenWidth * 0.30f).coerceIn(460.dp * largeScale, 720.dp * largeScale)
                     val brandHorizontalPadding = (screenWidth * 0.055f).coerceIn(56.dp * largeScale, 128.dp * largeScale)
                     val formHorizontalPadding = (formPaneWidth * 0.14f).coerceIn(48.dp, 96.dp)
-                    val formMetrics = largeAuthFormMetrics(largeScale)
+                    val formMetrics = if (apex) largeAuthFormMetrics(.88f).copy(
+                        fieldHeight = 47.dp, primaryHeight = 46.dp, secondaryHeight = 42.dp,
+                        primaryTop = 14.dp, toggleTop = 10.dp, dividerTop = 12.dp, secondaryTop = 12.dp,
+                    ) else largeAuthFormMetrics(largeScale)
 
                     AuthLargeLayout(
                         modifier = Modifier.fillMaxSize(),
@@ -288,11 +298,11 @@ fun AuthScreen(
                         authError = authError,
                         deviceLinkAuthState = deviceLinkAuthState,
                         deviceLinkEnabled = serverConnectionState.activeServer.capabilities.tvLogin,
-                        formPaneWidth = if (compactLargeScreen) 460.dp else formPaneWidth,
+                        formPaneWidth = if (apex) (screenWidth * .5f).coerceIn(450.dp, 610.dp) else if (compactLargeScreen) 460.dp else formPaneWidth,
                         brandHorizontalPadding = brandHorizontalPadding,
-                        formHorizontalPadding = formHorizontalPadding,
+                        formHorizontalPadding = if (apex) 42.dp else formHorizontalPadding,
                         formMetrics = formMetrics,
-                        scale = largeScale,
+                        scale = if (apex) .92f else largeScale,
                         onEmailChange = {
                             email = it
                             AuthRepository.clearError()
@@ -528,11 +538,14 @@ private fun AuthLargeLayout(
     Row(
         modifier = modifier,
     ) {
-        Column(
+        if (LocalApexBrand.current) {
+            ApexSteps(0, Modifier.weight(1f))
+        } else Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .padding(horizontal = brandHorizontalPadding),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = brandHorizontalPadding, vertical = 24.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.Start,
         ) {
@@ -542,7 +555,7 @@ private fun AuthLargeLayout(
             )
             Spacer(modifier = Modifier.height(32.dp * scale))
             Text(
-                text = stringResource(Res.string.compose_auth_tagline),
+                text = stringResource(if (LocalApexBrand.current) Res.string.apex_welcome else Res.string.compose_auth_tagline),
                 modifier = Modifier.widthIn(max = 440.dp * scale),
                 style = MaterialTheme.typography.displayLarge.copy(
                     color = AuthTextPrimary,
@@ -568,7 +581,7 @@ private fun AuthLargeLayout(
             modifier = Modifier
                 .width(formPaneWidth)
                 .fillMaxHeight()
-                .background(AuthPaneBackground)
+                .background(if (LocalApexBrand.current) Color(0xFF101114) else AuthPaneBackground)
                 .drawBehind {
                     drawLine(
                         color = AuthPaneBorder,
@@ -582,7 +595,8 @@ private fun AuthLargeLayout(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = formHorizontalPadding),
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = formHorizontalPadding, vertical = if (LocalApexBrand.current) 16.dp else 24.dp),
             ) {
                 AuthHeading(
                     isSignUp = isSignUp,
@@ -600,7 +614,7 @@ private fun AuthLargeLayout(
                     ),
                 )
 
-                Spacer(modifier = Modifier.height(32.dp * scale))
+                Spacer(modifier = Modifier.height(if (LocalApexBrand.current) 16.dp else 32.dp * scale))
 
                 AuthForm(
                     isSignUp = isSignUp,
@@ -642,7 +656,7 @@ private fun AuthBrandLockup(
         )
         Spacer(modifier = Modifier.height(14.dp))
         Text(
-            text = stringResource(Res.string.compose_auth_tagline),
+            text = stringResource(if (LocalApexBrand.current) Res.string.apex_welcome else Res.string.compose_auth_tagline),
             style = MaterialTheme.typography.bodyMedium.copy(
                 color = AuthTextSecondary,
                 fontSize = 14.sp,
@@ -670,7 +684,7 @@ private fun AuthHeading(
         ) { signUp ->
             Text(
                 text = if (signUp) stringResource(Res.string.compose_auth_create_account)
-                else stringResource(Res.string.compose_auth_welcome_back),
+                else stringResource(if (LocalApexBrand.current) Res.string.compose_auth_sign_in else Res.string.compose_auth_welcome_back),
                 style = headingStyle,
                 color = AuthTextPrimary,
             )
@@ -681,7 +695,8 @@ private fun AuthHeading(
             label = "authSubtitle",
         ) { signUp ->
             Text(
-                text = if (signUp) stringResource(Res.string.compose_auth_sign_up_subtitle)
+                text = if (LocalApexBrand.current) stringResource(Res.string.apex_account)
+                else if (signUp) stringResource(Res.string.compose_auth_sign_up_subtitle)
                 else stringResource(Res.string.compose_auth_sign_in_subtitle),
                 style = subtitleStyle,
                 color = AuthTextSecondary,
@@ -827,7 +842,7 @@ private fun AuthForm(
         Spacer(modifier = Modifier.height(14.dp))
 
         Text(
-            text = stringResource(Res.string.compose_auth_store_locally),
+            text = stringResource(if (LocalApexBrand.current) Res.string.apex_guest else Res.string.compose_auth_store_locally),
             modifier = Modifier.fillMaxWidth(),
             style = MaterialTheme.typography.bodyMedium.copy(
                 color = AuthTextMuted,

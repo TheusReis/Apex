@@ -5,6 +5,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.FocusDirection
+import com.nuvio.app.controller.PlatformVirtualKeyboard
 import java.awt.KeyEventDispatcher
 import java.awt.KeyboardFocusManager
 import java.awt.event.KeyEvent
@@ -33,6 +34,10 @@ internal fun DesktopKeyboardShortcutHost() {
             val nowMs = System.currentTimeMillis()
             if (nowMs - lastEscapeAtMs < ESCAPE_DEBOUNCE_MS) return@KeyEventDispatcher true
             lastEscapeAtMs = nowMs
+            if (PlatformVirtualKeyboard.isKeyboardActive) {
+                PlatformVirtualKeyboard.hide()
+                return@KeyEventDispatcher true
+            }
             val back = DesktopEscapeShortcut.onBack ?: return@KeyEventDispatcher false
             // Run the handler after the current key dispatch finishes. Acting inside the AWT
             // dispatcher could dispose the focused popup's root while Compose was still handling

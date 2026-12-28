@@ -1,5 +1,6 @@
 package com.nuvio.app.features.settings
 
+import com.nuvio.app.core.ui.tvPadAction
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -182,6 +183,7 @@ internal fun LazyListScope.continueWatchingSettingsContent(
         }
     }
     item {
+        if (com.nuvio.app.LocalDesktopTvMode.current != null) return@item
         SettingsSection(
             title = stringResource(Res.string.settings_continue_watching_section_on_launch),
             isTablet = isTablet,
@@ -240,7 +242,7 @@ private fun ContinueWatchingStyleSelector(
     onStyleSelected: (ContinueWatchingSectionStyle) -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().tvChoiceRow(),
         horizontalArrangement = Arrangement.spacedBy(if (isTablet) 12.dp else 8.dp),
     ) {
         ContinueWatchingSectionStyle.entries.forEach { style ->
@@ -266,6 +268,7 @@ private fun ContinueWatchingStyleOption(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .tvPadAction(onSelect = onClick)
             .clickable(onClick = onClick),
         color = if (selected) {
             MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)

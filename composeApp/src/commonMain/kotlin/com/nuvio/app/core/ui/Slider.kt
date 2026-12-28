@@ -15,6 +15,12 @@ import androidx.compose.material3.SliderState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.focus.onFocusChanged
+import com.nuvio.app.controller.ControllerFocusEngine
+import com.nuvio.app.LocalDesktopTvMode
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,13 +56,34 @@ fun Slider(
     val activeColor = if (enabled) tokens.colors.accent else tokens.colors.textDisabled
     val inactiveColor = tokens.colors.textPrimary.copy(alpha = if (enabled) 0.18f else 0.08f)
 
+    val input = if (LocalDesktopTvMode.current?.enabled == true && enabled) {
+        val owner = androidx.compose.ui.platform.LocalFocusManager.current
+        val focused = remember { mutableStateOf(false) }
+        val adjust = rememberUpdatedState<(Int) -> Unit> { direction ->
+            val interval = (valueRange.endInclusive - valueRange.start) / (if (steps > 0) steps + 1 else 100)
+            onValueChange((value + direction * interval).coerceIn(valueRange))
+            onValueChangeFinished?.invoke()
+        }
+        if (focused.value) DisposableEffect(Unit) {
+            val handler: (Int) -> Unit = { adjust.value(it) }
+            TvPad.sliderOwner = owner
+            ControllerFocusEngine.adjustSettingsSlider = handler
+            onDispose {
+                if (ControllerFocusEngine.adjustSettingsSlider === handler) {
+                    TvPad.sliderOwner = null
+                    ControllerFocusEngine.adjustSettingsSlider = null
+                }
+            }
+        }
+        Modifier.onFocusChanged { focused.value = it.isFocused }
+    } else Modifier
     MaterialSlider(
         state = state,
         onValueChange = onValueChange,
         onValueChangeFinished = onValueChangeFinished,
         enabled = enabled,
         interactionSource = interactionSource,
-        modifier = modifier,
+        modifier = modifier.then(input),
         thumb = {
             Box(
                 Modifier

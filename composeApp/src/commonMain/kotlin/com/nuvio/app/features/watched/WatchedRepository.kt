@@ -1,6 +1,7 @@
 package com.nuvio.app.features.watched
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.features.cinema.CinemaRepository
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.tracking.ensureTrackingProvidersRegistered
@@ -179,6 +180,7 @@ object WatchedRepository {
             )
         }
         startExtraKeysObserverIfNeeded()
+        CinemaRepository.observe(accountScopeSnapshot(), uiState)
     }
 
     suspend fun preload(profileId: Int) {
@@ -200,6 +202,7 @@ object WatchedRepository {
             }
         }
         previousAccountJob.cancel()
+        CinemaRepository.clear()
         extraKeysObserverJob = null
         hasLoaded = false
         currentProfileId = 1
@@ -781,7 +784,7 @@ object WatchedRepository {
         } else {
             emptyList()
         }
-        markWatched(items = items, trackerHistorySync = WatchedTrackerHistorySync.Mirror)
+        markWatched(items = items, trackerHistorySync = WatchedTrackerHistorySync.Mirror, celebrate = true)
         emitAddonWatchedEvents(changedItems, AddonLibraryAction.WATCHED)
     }
 
@@ -790,6 +793,7 @@ object WatchedRepository {
             items = listOf(item),
             trackerHistorySync = WatchedTrackerHistorySync.Skip,
             syncRemote = syncRemote,
+            celebrate = true,
         )
     }
 
@@ -805,6 +809,7 @@ object WatchedRepository {
         items: Collection<WatchedItem>,
         trackerHistorySync: WatchedTrackerHistorySync,
         syncRemote: Boolean = true,
+        celebrate: Boolean = false,
     ) {
         ensureLoaded()
         if (items.isEmpty()) return
@@ -826,6 +831,7 @@ object WatchedRepository {
                 dirtyKeys += key
             }
         }
+        if (celebrate) CinemaRepository.recordLocalMarks(currentProfileId, timestampedItems)
         publish()
         persist()
         if (syncRemote) {
@@ -1177,6 +1183,7 @@ object WatchedRepository {
             watchedKeys = watchedKeys,
             isLoaded = isLoaded,
             hasLoadedRemoteItems = hasLoadedRemoteItems,
+            profileId = currentProfileId,
         )
         log.i {
             "Watched publish source=$activeSource provider=${activeSource.providerId?.storageId ?: "nuvio"} " +

@@ -1,5 +1,6 @@
 package com.nuvio.app.features.settings
 
+import com.nuvio.app.core.ui.tvPadAction
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -521,7 +522,7 @@ private fun CommunityTabRow(
     onSelectTab: (CommunityTab) -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().tvChoiceRow(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         CommunityTab.entries.forEach { tab ->
@@ -530,6 +531,7 @@ private fun CommunityTabRow(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(999.dp))
+                    .tvPadAction { onSelectTab(tab) }
                     .clickable { onSelectTab(tab) },
                 color = if (isSelected) {
                     MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
@@ -712,6 +714,7 @@ private fun ContributorRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
+            .tvPadAction(onSelect = onClick)
             .clickable(onClick = onClick)
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -752,6 +755,7 @@ private fun SupporterRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
+            .tvPadAction(onSelect = onClick)
             .clickable(onClick = onClick)
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -889,7 +893,7 @@ private fun ErrorState(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        Button(onClick = onRetry) {
+        Button(onClick = onRetry, modifier = Modifier.tvPadAction(onSelect = onRetry).tvChoiceRow()) {
             Text(stringResource(Res.string.action_retry))
         }
     }

@@ -58,43 +58,47 @@ fun NuvioModalBottomSheet(
     contentColor: Color = MaterialTheme.nuvio.colors.textPrimary,
     showDragHandle: Boolean = true,
     fullHeight: Boolean = false,
+    onBack: () -> Unit = onDismissRequest,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     // Sheets are Compose overlays with their own scrollable content. Let Compose own focus while a
     // sheet is visible: arrow keys then scroll long option lists natively, instead of the spatial
     // engine moving between registered rows without being able to scroll the sheet.
-    val focusManager = LocalFocusManager.current
-    // Route the desktop arrows/pad into this popup's focus owner while it is visible.
-    DisposableEffect(focusManager) {
-        ComposePopupFocus.push(focusManager)
-        onDispose { ComposePopupFocus.pop(focusManager) }
-    }
-    DisposableEffect(Unit) {
-        val previousDefer = ControllerFocusEngine.deferNavigationToCompose
-        ControllerFocusEngine.deferNavigationToCompose = false
-        ControllerFocusEngine.clearFocus()
-        onDispose { ControllerFocusEngine.deferNavigationToCompose = previousDefer }
-    }
-    RegisterControllerHandler(
-        key = "nuvio_bottom_sheet",
-        onBack = {
-            onDismissRequest()
-            true
-        },
-    )
-    // Escape is captured by the AWT dispatcher before Compose sees it; put the sheet on top of the
-    // Escape stack so it closes instead of leaving the page underneath.
-    PlatformBackHandler(enabled = true) {
-        onDismissRequest()
-    }
-    LaunchedEffect(Unit) {
-        if (!ControllerManager.isNavigationActive.value) return@LaunchedEffect
-        delay(220)
-        // Sheets made of action rows are driven by the spatial engine (white ring + bring-into-view);
-        // forms without rows fall back to Compose focus.
-        if (!ControllerFocusEngine.focusFirstInGroup("bottom_sheet_actions")) {
-            focusManager.clearFocus(force = true)
-            focusManager.moveFocus(FocusDirection.Next)
+    val tvSettings = ControllerFocusEngine.tvSettingsActive
+    if (!tvSettings) {
+        val focusManager = LocalFocusManager.current
+        // Route the desktop arrows/pad into this popup's focus owner while it is visible.
+        DisposableEffect(focusManager) {
+            ComposePopupFocus.push(focusManager)
+            onDispose { ComposePopupFocus.pop(focusManager) }
+        }
+        DisposableEffect(Unit) {
+            val previousDefer = ControllerFocusEngine.deferNavigationToCompose
+            ControllerFocusEngine.deferNavigationToCompose = false
+            ControllerFocusEngine.clearFocus()
+            onDispose { ControllerFocusEngine.deferNavigationToCompose = previousDefer }
+        }
+        RegisterControllerHandler(
+            key = "nuvio_bottom_sheet",
+            onBack = {
+                onBack()
+                true
+            },
+        )
+        // Escape is captured by the AWT dispatcher before Compose sees it; put the sheet on top of the
+        // Escape stack so it closes instead of leaving the page underneath.
+        PlatformBackHandler(enabled = true) {
+            onBack()
+        }
+        LaunchedEffect(Unit) {
+            if (!ControllerManager.isNavigationActive.value) return@LaunchedEffect
+            delay(220)
+            // Sheets made of action rows are driven by the spatial engine (white ring + bring-into-view);
+            // forms without rows fall back to Compose focus.
+            if (!ControllerFocusEngine.focusFirstInGroup("bottom_sheet_actions")) {
+                focusManager.clearFocus(force = true)
+                focusManager.moveFocus(FocusDirection.Next)
+            }
         }
     }
 
@@ -120,8 +124,10 @@ fun NuvioModalBottomSheet(
             dragHandle = null,
         ) {
             CompositionLocalProvider(LocalBottomInsetsConsumed provides true) {
+                if (tvSettings) TvSheetFocus(onBack)
                 Column(
                     modifier = modifier
+                        .then(if (tvSettings) Modifier.tvOptionsFocusRing() else Modifier)
                         .padding(NuvioTokens.Space.s10)
                         .clip(SheetShape)
                         .background(containerColor)
@@ -186,6 +192,7 @@ fun NuvioBottomSheetActionRow(
             .heightIn(min = NuvioTokens.Space.s56)
             .clip(tokens.shapes.compactCard)
             .background(if (selected) tokens.colors.accent.copy(alpha = tokens.opacity.hover) else Color.Transparent)
+            .tvPadAction(onSelect = onClick)
             .clickable(onClick = onClick)
             .padding(NuvioTokens.Space.s8),
         horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s14),
@@ -243,4 +250,26 @@ private fun NuvioBottomSheetDragHandle(modifier: Modifier = Modifier) {
             .clip(tokens.shapes.chip)
             .background(tokens.colors.borderStrong),
     )
+}
+
+@Composable
+private fun TvSheetFocus(onBack: () -> Unit) {
+    val manager = LocalFocusManager.current
+    val back = androidx.compose.runtime.rememberUpdatedState(onBack)
+    DisposableEffect(manager) {
+        ComposePopupFocus.push(manager, capturesController = true, tvPad = true) { event ->
+            if (event is com.nuvio.app.controller.ControllerEvent.ButtonPressed &&
+                event.button == com.nuvio.app.controller.XboxButton.B
+            ) {
+                back.value()
+                true
+            } else false
+        }
+        onDispose { ComposePopupFocus.pop(manager) }
+    }
+    PlatformBackHandler(enabled = true) { back.value() }
+    LaunchedEffect(manager) {
+        androidx.compose.runtime.withFrameNanos { }
+        manager.moveFocus(FocusDirection.Next)
+    }
 }

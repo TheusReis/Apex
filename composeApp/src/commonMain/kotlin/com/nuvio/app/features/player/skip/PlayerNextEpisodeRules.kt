@@ -140,6 +140,23 @@ object PlayerNextEpisodeRules {
 
     private const val POST_CREDITS_GAP_MS = 5_000L
 
+    fun tvFinalCreditsStartMs(intervals: List<SkipInterval>, durationMs: Long): Long? {
+        if (durationMs <= 0L || isShortPlaceholderDuration(durationMs)) return null
+        val durationSeconds = durationMs / 1_000.0
+        fun SkipInterval.isValid() =
+            startTime.isFinite() && endTime.isFinite() && startTime >= 0.0 &&
+                startTime < durationSeconds && startTime < endTime && endTime <= durationSeconds + 1
+
+        val lastSceneEnd = intervals.filter {
+            it.type.trim().lowercase() in setOf("post-credits", "post_credits") && it.isValid()
+        }.maxOfOrNull { it.endTime } ?: 0.0
+        return intervals.filter {
+            AutoSkipSegmentType.fromSkipIntervalType(it.type.trim().lowercase()) == AutoSkipSegmentType.OUTRO &&
+                it.isValid() && it.startTime >= lastSceneEnd &&
+                durationMs - (it.endTime * 1_000).toLong() <= POST_CREDITS_GAP_MS
+        }.minOfOrNull { (it.startTime * 1_000).toLong() }
+    }
+
     private fun SkipInterval.findFollowingPostCreditsScene(
         intervals: List<SkipInterval>,
         durationMs: Long,

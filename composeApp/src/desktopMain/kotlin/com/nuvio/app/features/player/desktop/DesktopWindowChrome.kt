@@ -2,6 +2,7 @@ package com.nuvio.app.features.player.desktop
 
 import androidx.compose.ui.awt.ComposeWindow
 import java.awt.Window
+import java.awt.Frame
 
 private const val NuvioWindowBackgroundRgb = 0x0D0D0D
 private const val NuvioWindowTextRgb = 0xF5F7F8
@@ -27,6 +28,19 @@ internal fun configureMacosWindowBeforePeer(window: ComposeWindow) {
 internal fun applyNativeDesktopWindowChrome(window: Window) {
     if (DesktopHostOs.current != DesktopHostOs.WINDOWS || !window.isDisplayable) return
     applyWindowsWindowChrome(window)
+}
+
+internal fun requestWindowsStartupFocus(window: Window) {
+    if (DesktopHostOs.current != DesktopHostOs.WINDOWS || !window.isShowing ||
+        (window is Frame && (window.extendedState and Frame.ICONIFIED) != 0)
+    ) return
+    if (!window.isActive) {
+        window.toFront()
+        runCatching {
+            NativePlayerBridge.requestWindowActivation(AwtNativeViewResolver.resolveNativeViewPointer(window))
+        }
+    }
+    window.requestFocus()
 }
 
 private fun applyWindowsWindowChrome(window: Window) {

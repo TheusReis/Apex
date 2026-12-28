@@ -49,6 +49,7 @@ import com.nuvio.app.features.tracking.TrackingScrobbleAction
 import com.nuvio.app.features.usenet.UsenetPlayback
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.isDesktop
+import com.nuvio.app.isWindows
 import com.nuvio.app.features.watchprogress.buildPlaybackVideoId
 import com.nuvio.app.features.watching.application.WatchingState
 import kotlinx.coroutines.CancellationException
@@ -166,14 +167,12 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         resetAddonSubtitlesIfSourceChanged()
         WatchProgressRepository.ensureLoaded()
 
-        // A source that does not finish loading within the configured time counts as failed when
-        // falling back to the next source. It has an effect only where that fallback applies.
+        // A native open may stall without ever reporting an error. Manual playback stays cancellable.
+        if (isWindows && !canTimeOutAutoSource(playerSettingsUiState, activeSourceUrl, autoSelectedSourceUrl)) return@LaunchedEffect
         val startupTimeoutSeconds = playerSettingsUiState.streamAutoPlayFallbackStartupTimeoutSeconds
-        delay(startupTimeoutSeconds * 1_000L)
-        if (!initialLoadCompleted && errorMessage == null) {
-            tryFallbackToNextSourceAfterError(
-                getString(Res.string.player_error_source_startup_timeout, startupTimeoutSeconds),
-            )
+        if (awaitSourceDeadline(startupTimeoutSeconds * 1_000L)) {
+            val message = getString(Res.string.player_error_source_startup_timeout, startupTimeoutSeconds)
+            if (isDesktop) showErrorUnlessSourceFallback(message) else tryFallbackToNextSourceAfterError(message)
         }
     }
 
@@ -452,6 +451,14 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         initialSeekApplied = true
     }
 
+    if (com.nuvio.app.LocalDesktopTvMode.current?.enabled == true && com.nuvio.app.SocialSync.configured) {
+        LaunchedEffect(playbackSession.videoId, playbackSession.profileId) {
+            com.nuvio.app.SocialSync.track(playbackSession) {
+                val state = playbackSnapshot
+                Triple(state.positionMs, state.durationMs, state.isPlaying && !state.isLoading && !isScrubbingTimeline)
+            }
+        }
+    }
     BindPlayerUiVisibilityEffects()
     BindPlayerMetadataAndSkipEffects()
     BindPartyEffects()
@@ -522,6 +529,7 @@ private fun PlayerScreenRuntime.BindPlayerUiVisibilityEffects() {
         folded,
         controlsVisible,
         controlsActivityTick,
+        choosingTvScene,
         isScrubbingTimeline,
         snapshotSignals.isPlaying,
         snapshotSignals.isLoading,
@@ -530,6 +538,7 @@ private fun PlayerScreenRuntime.BindPlayerUiVisibilityEffects() {
     ) {
         if (
             !controlsVisible ||
+            choosingTvScene ||
             isScrubbingTimeline ||
             !playbackSnapshot.isPlaying ||
             playbackSnapshot.isLoading ||
@@ -621,6 +630,39 @@ private fun PlayerScreenRuntime.BindPlayerUiVisibilityEffects() {
 
 @Composable
 private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
+    val party by PartyRepository.state.collectAsStateWithLifecycle()
+    val isGuest = party.party?.let { it.media.key == partyKey && !it.isHost } == true
+    val isInPip = rememberIsInPictureInPicture()
+    val tvEpisodeEnded = hasFinishedTvEpisode
+    val tvAutoplay = (tvEpisodeEnded || tvCreditsPreviewActive) && nextEpisodeInfo?.hasAired == true &&
+        playerSettingsUiState.streamAutoPlayNextEpisodeEnabled && !isGuest &&
+        LocalPlayerRouteActive.current.invoke() && !isInPip &&
+        openingNextEpisode == null && nextEpisodeOpeningHandoff == null
+    LaunchedEffect(activePlaybackKey, nextEpisodeInfo?.videoId, tvAutoplay, tvEndAutoplayHandled) {
+        if (!tvAutoplay || tvEndAutoplayHandled == activePlaybackKey) return@LaunchedEffect
+        if (shouldEnterStillWatchingPrompt(
+                stillWatchingEnabled = playerSettingsUiState.stillWatchingEnabled,
+                autoPlayNextEpisodeEnabled = true,
+                nextEpisodeHasAired = true,
+                consecutiveAutoPlayCount = consecutiveAutoPlayCount,
+                threshold = playerSettingsUiState.stillWatchingEpisodeThreshold,
+            )
+        ) {
+            cancelTvEndAutoplay()
+            enterStillWatchingPrompt()
+            return@LaunchedEffect
+        }
+        try {
+            for (seconds in 3 downTo 1) {
+                tvEndCountdown = seconds
+                delay(1000)
+            }
+            cancelTvEndAutoplay()
+            if (!tvEndGuest()) playNextEpisode(automatic = true)
+        } finally {
+            tvEndCountdown = null
+        }
+    }
     val networkCondition = rememberNetworkCondition()
     val shuffleProfile by remember {
         EpisodeShuffleRepository.ensureLoaded()
@@ -813,6 +855,9 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
                 playbackSnapshot.isPlaying &&
                 !isScrubbingTimeline && initialSeekApplied && !isPartyControlLocked &&
                 current.shouldAutoSkip(playerSettingsUiState.autoSkipSegmentTypes) &&
+                !(segmentType == AutoSkipSegmentType.OUTRO && tvCreditsStartMs?.let {
+                    (current.startTime * 1_000).toLong() >= it
+                } == true) &&
                 current !in autoSkippedIntervals &&
                 initialLoadCompleted &&
                 !playbackSnapshot.isLoading &&
@@ -937,7 +982,8 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
     ) {
         val shouldShow = nextEpisodeInfo != null && !nextEpisodeCardDismissed && isAtNextEpisodeThreshold()
         if (nextEpisodeAutoPlayAutomatic &&
-            (!shouldShow || !playerSettingsUiState.streamAutoPlayNextEpisodeEnabled)
+            ((!shouldShow && !hasFinishedTvEpisode && !tvCreditsPreviewActive) ||
+                !playerSettingsUiState.streamAutoPlayNextEpisodeEnabled)
         ) {
             cancelNextEpisodeAutoPlay()
         }
@@ -948,6 +994,7 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
             when {
                 // Only the party host advances episodes, so guests get neither autoplay nor the prompt.
                 isPartyControlLocked -> Unit
+                useTvControls -> Unit
                 shouldEnterStillWatchingPrompt(
                     stillWatchingEnabled = playerSettingsUiState.stillWatchingEnabled,
                     autoPlayNextEpisodeEnabled = autoPlayNextEpisode,
@@ -1002,7 +1049,7 @@ private fun buildNowPlayingSubtitle(
     }
 }
 
-private fun firstNonBlankUrl(vararg values: String?): String? =
+internal fun firstNonBlankUrl(vararg values: String?): String? =
     values.firstOrNull { !it.isNullOrBlank() }?.trim()
 
 internal fun PlayerScreenRuntime.removeFailedStreamFromCache() {

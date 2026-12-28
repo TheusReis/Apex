@@ -26,6 +26,21 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.platform.LocalFocusManager
+import com.nuvio.app.controller.ControllerEvent
+import com.nuvio.app.controller.ControllerManager
+import com.nuvio.app.isDesktop
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,26 +60,78 @@ enum class DialogButtonStyle {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+internal fun ControllerAlertDialog(
+    onDismissRequest: () -> Unit,
+    properties: DialogProperties = DialogProperties(),
+    onControllerEvent: ((FocusManager, ControllerEvent) -> Boolean)? = null,
+    content: @Composable () -> Unit,
+) {
+    BasicAlertDialog(
+        onDismissRequest = onDismissRequest,
+        modifier = Modifier.platformTouchScroll(),
+        properties = properties,
+    ) {
+        val tvPopup = com.nuvio.app.LocalDesktopTvMode.current?.enabled == true && onControllerEvent == null
+        val entry = androidx.compose.runtime.remember { FocusRequester() }
+        if (isDesktop) {
+            val focusManager = LocalFocusManager.current
+            val latestControllerHandler = rememberUpdatedState(onControllerEvent)
+            val dismiss = rememberUpdatedState(onDismissRequest)
+            val dismissOnBack = rememberUpdatedState(properties.dismissOnBackPress)
+            DisposableEffect(focusManager) {
+                ComposePopupFocus.push(focusManager, capturesController = true, tvPad = tvPopup) { event ->
+                    if (latestControllerHandler.value?.invoke(focusManager, event) == true) {
+                        true
+                    } else if (event is ControllerEvent.ButtonPressed &&
+                        event.button == com.nuvio.app.controller.XboxButton.B
+                    ) {
+                        if (dismissOnBack.value) dismiss.value()
+                        true
+                    } else {
+                        false
+                    }
+                }
+                onDispose { ComposePopupFocus.pop(focusManager) }
+            }
+            PlatformBackHandler(enabled = true) {
+                if (properties.dismissOnBackPress) onDismissRequest()
+            }
+            LaunchedEffect(focusManager) {
+                if (tvPopup || (onControllerEvent == null && ControllerManager.isNavigationActive.value)) {
+                    if (tvPopup) androidx.compose.runtime.withFrameNanos { }
+                    if (!tvPopup || !entry.requestFocus()) focusManager.moveFocus(FocusDirection.Next)
+                }
+            }
+        }
+        if (tvPopup) {
+            val focusOwner = remember { mutableStateOf<Any?>(null) }
+            CompositionLocalProvider(LocalTvFocusRingOwner provides focusOwner) {
+                androidx.compose.foundation.layout.Box(Modifier.tvOptionsFocusRing().focusRequester(entry).focusGroup()) { content() }
+            }
+        } else content()
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 fun DialogSurface(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     title: String? = null,
     message: String? = null,
     properties: DialogProperties = DialogProperties(),
+    onControllerEvent: ((FocusManager, ControllerEvent) -> Boolean)? = null,
+    containerColor: androidx.compose.ui.graphics.Color? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
-    BasicAlertDialog(
-        onDismissRequest = onDismissRequest,
-        modifier = Modifier.platformTouchScroll(),
-        properties = properties,
-    ) {
+    ControllerAlertDialog(onDismissRequest, properties, onControllerEvent) {
         Surface(
             modifier = modifier
                 .fillMaxWidth()
                 .widthIn(max = tokens.components.dialogMaxWidth),
             shape = tokens.shapes.dialog,
-            color = tokens.colors.surfaceDialog,
+            color = containerColor ?: tokens.colors.surfaceDialog,
             contentColor = tokens.colors.textPrimary,
             border = BorderStroke(tokens.borders.thin, SurfaceEdge),
         ) {
@@ -145,7 +212,7 @@ fun DialogButton(
     val contentColor = if (style == DialogButtonStyle.Secondary) tokens.colors.textPrimary else tokens.colors.onAccent
     Button(
         onClick = onClick,
-        modifier = modifier.heightIn(min = NuvioTokens.Space.s48),
+        modifier = modifier.tvPadAction(enabled && !loading, onClick).heightIn(min = NuvioTokens.Space.s48),
         enabled = enabled && !loading,
         elevation = ButtonDefaults.buttonElevation(
             hoveredElevation = 0.dp,
@@ -198,6 +265,7 @@ fun DialogOption(
                     tokens.colors.textPrimary.copy(alpha = tokens.opacity.subtle)
                 },
             )
+            .tvPadAction(enabled, onClick)
             .selectable(selected = selected, enabled = enabled, role = role, onClick = onClick)
             .padding(horizontal = NuvioTokens.Space.s14, vertical = NuvioTokens.Space.s12),
         horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s12),

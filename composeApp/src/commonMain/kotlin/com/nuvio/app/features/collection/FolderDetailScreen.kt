@@ -462,6 +462,7 @@ private fun TabbedGridContent(
                                     onLongClick = null,
                                 ) { cardModifier ->
                                     NuvioPosterCard(
+                                        media = item,
                                         title = item.name,
                                         imageUrl = item.poster,
                                         modifier = cardModifier,

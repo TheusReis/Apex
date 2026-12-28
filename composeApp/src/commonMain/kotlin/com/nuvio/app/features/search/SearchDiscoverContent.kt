@@ -131,14 +131,20 @@ private fun DiscoverSectionHeader(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun DiscoverFilterRow(
+internal fun DiscoverFilterRow(
     state: DiscoverUiState,
     onTypeSelected: (String) -> Unit,
     onCatalogSelected: (String) -> Unit,
     onGenreSelected: (String?) -> Unit,
     modifier: Modifier = Modifier,
+    profileStyle: Boolean = false,
+    identifyFilters: Boolean = false,
 ) {
     val filterScrollState = rememberScrollState()
+    val typeLabel = stringResource(Res.string.discover_type)
+    val catalogLabel = stringResource(Res.string.discover_catalog)
+    val typeValue = state.selectedType?.displayTypeLabel()
+    val catalogValue = state.selectedCatalog?.catalogName
     Row(
         modifier = modifier
             .nuvioDesktopDragScroll(filterScrollState)
@@ -147,37 +153,52 @@ private fun DiscoverFilterRow(
     ) {
         NuvioDropdownChip(
             title = stringResource(Res.string.discover_select_type),
-            label = state.selectedType?.displayTypeLabel() ?: stringResource(Res.string.discover_type),
+            label = when {
+                typeValue == null -> typeLabel
+                identifyFilters -> "$typeLabel · $typeValue"
+                else -> typeValue
+            },
             selectedKey = state.selectedType,
             options = state.typeOptions.map { NuvioDropdownOption(key = it, label = it.displayTypeLabel()) },
             enabled = state.typeOptions.isNotEmpty(),
             onSelected = { onTypeSelected(it.key) },
+            profileStyle = profileStyle,
         )
         NuvioDropdownChip(
             title = stringResource(Res.string.discover_select_catalog),
-            label = state.selectedCatalog?.catalogName ?: stringResource(Res.string.discover_catalog),
+            label = when {
+                catalogValue == null -> catalogLabel
+                identifyFilters -> "$catalogLabel · $catalogValue"
+                else -> catalogValue
+            },
             selectedKey = state.selectedCatalogKey,
             options = state.catalogOptions.map { option -> NuvioDropdownOption(key = option.key, label = option.catalogName) },
             enabled = state.catalogOptions.isNotEmpty(),
             onSelected = { onCatalogSelected(it.key) },
+            profileStyle = profileStyle,
         )
 
         val selectedCatalog = state.selectedCatalog
+        val allGenres = stringResource(Res.string.discover_all_genres)
+        val hasNoneOption = state.genreOptions.any { it.equals("none", ignoreCase = true) }
         val genreOptions = buildList {
-            if (selectedCatalog?.genreRequired != true) {
-                add(NuvioDropdownOption(key = "", label = stringResource(Res.string.discover_all_genres)))
+            if (selectedCatalog?.genreRequired != true && !hasNoneOption) {
+                add(NuvioDropdownOption(key = "", label = allGenres))
             }
-            addAll(state.genreOptions.map { genre -> NuvioDropdownOption(key = genre, label = genre) })
+            addAll(state.genreOptions.map { genre ->
+                NuvioDropdownOption(key = genre, label = if (genre.equals("none", ignoreCase = true)) allGenres else genre)
+            })
         }
         NuvioDropdownChip(
             title = stringResource(Res.string.discover_select_genre),
-            label = state.selectedGenre ?: stringResource(Res.string.discover_all_genres),
-            selectedKey = state.selectedGenre ?: "",
+            label = genreOptions.firstOrNull { it.key == state.selectedGenre }?.label ?: allGenres,
+            selectedKey = state.selectedGenre ?: genreOptions.firstOrNull { it.key.equals("none", ignoreCase = true) }?.key ?: "",
             options = genreOptions,
             enabled = genreOptions.size > 1 || selectedCatalog?.genreRequired == true,
             onSelected = { option ->
                 onGenreSelected(option.key.ifBlank { null })
             },
+            profileStyle = profileStyle,
         )
     }
 }
@@ -197,7 +218,7 @@ private fun CatalogLoadingFooter(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun DiscoverEmptyStateCard(
+internal fun DiscoverEmptyStateCard(
     reason: DiscoverEmptyStateReason?,
     errorMessage: String?,
     networkCondition: NetworkCondition,
@@ -255,7 +276,7 @@ private fun DiscoverEmptyStateCard(
 }
 
 @Composable
-private fun String.displayTypeLabel(): String =
+internal fun String.displayTypeLabel(): String =
     when (lowercase()) {
         "movie" -> stringResource(Res.string.media_movies)
         "series" -> stringResource(Res.string.media_series)

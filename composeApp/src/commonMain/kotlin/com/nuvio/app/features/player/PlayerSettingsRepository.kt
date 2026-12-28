@@ -150,6 +150,34 @@ val PlayerSettingsUiState.streamAutoPlayFallbackActive: Boolean
         streamAutoPlayMode != StreamAutoPlayMode.MANUAL &&
         !externalPlayerEnabled
 
+// Leave synced settings intact for other devices.
+internal fun PlayerSettingsUiState.apexPlayback() = copy(
+    externalPlayerEnabled = false,
+    useLegacyPlayerLayout = false,
+    showLoadingOverlay = true,
+    showPlayerLoadingStatus = true,
+    pauseOverlayEnabled = true,
+    showParentalGuide = true,
+    chapterTitleEnabled = true,
+    androidExoChaptersEnabled = true,
+    holdToSpeedEnabled = true,
+    holdToSpeedValue = 2f,
+    touchGesturesEnabled = true,
+    streamAutoPlayPreferBingeGroup = true,
+    streamAutoPlayNextEpisodeFallbackEnabled = true,
+    streamAutoPlayMode = StreamAutoPlayMode.MANUAL,
+    streamAutoPlaySource = StreamAutoPlaySource.ALL_SOURCES,
+    streamAutoPlayFallbackOnFailure = false,
+    streamReuseLastLinkEnabled = false,
+    streamAutoPlayNextEpisodeEnabled = false,
+    streamAutoPlayReuseBingeGroup = true,
+    nextEpisodeThresholdMode = NextEpisodeThresholdMode.PERCENTAGE,
+    nextEpisodeThresholdPercent = 99f,
+    nextEpisodeThresholdMinutesBeforeEnd = 2f,
+    preloadNextEpisodeSources = false,
+    stillWatchingEnabled = false,
+)
+
 object PlayerSettingsRepository {
     private val _uiState = MutableStateFlow(PlayerSettingsUiState())
     val uiState: StateFlow<PlayerSettingsUiState> = _uiState.asStateFlow()
@@ -482,6 +510,9 @@ object PlayerSettingsRepository {
         streamAutoPlayMode = PlayerSettingsStorage.loadStreamAutoPlayMode()
             ?.let { runCatching { StreamAutoPlayMode.valueOf(it) }.getOrNull() }
             ?: StreamAutoPlayMode.MANUAL
+        if (streamAutoPlayMode.smart && PlayerSettingsStorage.loadStreamAutoPlayFallbackOnFailure() == null) {
+            streamAutoPlayFallbackOnFailure = true
+        }
         streamAutoPlaySource = PlayerSettingsStorage.loadStreamAutoPlaySource()
             ?.let { runCatching { StreamAutoPlaySource.valueOf(it) }.getOrNull() }
             ?: StreamAutoPlaySource.ALL_SOURCES
@@ -1091,6 +1122,9 @@ object PlayerSettingsRepository {
         ensureLoaded()
         if (streamAutoPlayMode == mode) return
         streamAutoPlayMode = mode
+        if (PlayerSettingsStorage.loadStreamAutoPlayFallbackOnFailure() == null) {
+            streamAutoPlayFallbackOnFailure = mode.smart
+        }
         publish()
         PlayerSettingsStorage.saveStreamAutoPlayMode(mode.name)
     }
@@ -1481,7 +1515,7 @@ object PlayerSettingsRepository {
     }
 
     private fun publish() {
-        _uiState.value = PlayerSettingsUiState(
+        val saved = PlayerSettingsUiState(
             useLegacyPlayerLayout = useLegacyPlayerLayout,
             showLoadingOverlay = showLoadingOverlay,
             showPlayerLoadingStatus = showPlayerLoadingStatus,
@@ -1583,6 +1617,7 @@ object PlayerSettingsRepository {
             nvidiaRtxSuperResolutionEnabled = nvidiaRtxSuperResolutionEnabled,
             nvidiaRtxHdrEnabled = nvidiaRtxHdrEnabled,
         )
+        _uiState.value = if (isDesktop) saved.apexPlayback() else saved
     }
 
     private fun normalizeStreamAutoPlaySource(source: StreamAutoPlaySource): StreamAutoPlaySource {

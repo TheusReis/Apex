@@ -1,5 +1,7 @@
 package com.nuvio.app.features.streams
 
+import com.nuvio.app.features.plugins.PluginRuntimeResult
+import com.nuvio.app.features.plugins.PluginScraper
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -7,6 +9,30 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class StreamModelsTest {
+
+    @Test
+    fun `plugin stream keeps its scraper logo when grouped by repository`() {
+        val scraper = PluginScraper(
+            id = "sample",
+            repositoryUrl = "https://example.com/manifest.json",
+            name = "Sample scraper",
+            description = "",
+            version = "1",
+            filename = "sample.js",
+            supportedTypes = listOf("series"),
+            enabled = true,
+            manifestEnabled = true,
+            logo = "https://example.com/scraper.png",
+            code = "",
+        )
+        val result = PluginRuntimeResult(title = "Sample result", url = "https://example.com/video.mp4")
+        val stream = result.toStreamItem(scraper, addonName = "Sample repository", addonId = "plugin-repo:sample")
+
+        assertEquals("Sample repository", stream.addonName)
+        assertEquals("Sample scraper", stream.sourceName)
+        assertEquals(scraper.logo, stream.addonLogo)
+        assertNull(result.toStreamItem(scraper.copy(logo = null)).addonLogo)
+    }
 
     private val hexHash = "0123456789abcdef0123456789abcdef01234567"
     private val base32Hash = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"

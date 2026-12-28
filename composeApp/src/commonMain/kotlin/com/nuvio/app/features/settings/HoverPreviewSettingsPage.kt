@@ -167,7 +167,7 @@ private fun HoverPreviewDelaySlider(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Slider(
+        PreviewSlider(
             value = sliderValue,
             onValueChange = {
                 if (enabled) {
@@ -186,11 +186,6 @@ private fun HoverPreviewDelaySlider(
                 MaxHoverPreviewOpenDelayMillis.toFloat(),
                 HoverPreviewOpenDelayStepMillis.toFloat(),
             ),
-            colors = SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.primary,
-                activeTrackColor = MaterialTheme.colorScheme.primary,
-            ),
-            modifier = Modifier.fillMaxWidth(),
         )
     }
 }
@@ -235,7 +230,7 @@ private fun HoverPreviewTrailerStartSlider(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Slider(
+        PreviewSlider(
             value = sliderValue,
             onValueChange = {
                 if (enabled) {
@@ -254,6 +249,27 @@ private fun HoverPreviewTrailerStartSlider(
                 MaxHoverPreviewTrailerStartSeconds.toFloat(),
                 HoverPreviewTrailerStartStepSeconds.toFloat(),
             ),
+        )
+    }
+}
+
+@Composable
+private fun PreviewSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+    enabled: Boolean,
+    valueRange: ClosedFloatingPointRange<Float>,
+    steps: Int,
+) {
+    if (com.nuvio.app.LocalDesktopTvMode.current?.enabled == true) {
+        com.nuvio.app.core.ui.Slider(
+            value, onValueChange, Modifier.fillMaxWidth(), enabled, valueRange, steps, onValueChangeFinished,
+        )
+    } else {
+        Slider(
+            value = value, onValueChange = onValueChange, onValueChangeFinished = onValueChangeFinished,
+            enabled = enabled, valueRange = valueRange, steps = steps,
             colors = SliderDefaults.colors(
                 thumbColor = MaterialTheme.colorScheme.primary,
                 activeTrackColor = MaterialTheme.colorScheme.primary,

@@ -35,6 +35,8 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.History
+import com.nuvio.app.gapsFor
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.filled.Add
@@ -74,6 +76,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -157,7 +160,12 @@ import com.nuvio.app.features.shuffle.shufflePrimaryAction
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.streams.rememberPlaybackAvailability
 import com.nuvio.app.features.streams.StreamAutoPlayPolicy
+import com.nuvio.app.features.tmdb.TmdbDetailText
+import com.nuvio.app.features.tmdb.TmdbMetadataService
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
+import com.nuvio.app.features.cinema.CinemaDetailLink
+import com.nuvio.app.features.cinema.LocalCinemaDetail
+import com.nuvio.app.features.cinema.rememberCinemaDetail
 import com.nuvio.app.features.tmdb.TmdbService
 import com.nuvio.app.features.tmdb.originalTmdbImageUrl
 import com.nuvio.app.features.trakt.TraktAuthRepository
@@ -191,6 +199,7 @@ import com.kmpalette.rememberDominantColorState
 import com.kmpalette.extensions.painter.rememberPainterDominantColorState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
@@ -219,6 +228,7 @@ internal fun detailScrolledBackgroundAlpha(
 fun MetaDetailsScreen(
     type: String,
     id: String,
+    episodeFocus: com.nuvio.app.navigation.DetailEpisodeFocus? = null,
     onBack: () -> Unit,
     onPlay: ((type: String, videoId: String, parentMetaId: String, parentMetaType: String, title: String, logo: String?, poster: String?, background: String?, seasonNumber: Int?, episodeNumber: Int?, episodeTitle: String?, episodeThumbnail: String?, pauseDescription: String?, resumePositionMs: Long?) -> Unit)? = null,
     onPlayManually: ((type: String, videoId: String, parentMetaId: String, parentMetaType: String, title: String, logo: String?, poster: String?, background: String?, seasonNumber: Int?, episodeNumber: Int?, episodeTitle: String?, episodeThumbnail: String?, pauseDescription: String?, resumePositionMs: Long?) -> Unit)? = null,
@@ -228,6 +238,7 @@ fun MetaDetailsScreen(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     modifier: Modifier = Modifier,
+    onOpenCinemaCollection: ((Int, Int) -> Unit)? = null,
 ) {
     val playbackAvailability = rememberPlaybackAvailability()
     val shuffleProfile by remember {
@@ -238,12 +249,15 @@ fun MetaDetailsScreen(
     var shuffleVisit by remember(type, id, shuffleProfileId) { mutableStateOf(WatchProgressClock.nowEpochMs()) }
     var shuffleWasInactive by remember(type, id, shuffleProfileId) { mutableStateOf(false) }
     var showShuffle by remember(type, id, shuffleProfileId) { mutableStateOf(false) }
+    var detailActive by remember { mutableStateOf(true) }
+    var focusedEpisodeId by rememberSaveable(type, id) { mutableStateOf<String?>(null) }
     ScreenActivityEffect(type, id, shuffleProfileId) { active ->
+        detailActive = active
         if (active && shuffleWasInactive) shuffleVisit += 1
         shuffleWasInactive = !active
     }
     val uiState by MetaDetailsRepository.uiState.collectAsStateWithLifecycle()
-    val displayedMeta = uiState.meta?.takeIf { it.type == type && it.id == id }
+    val sourceMeta = uiState.meta?.takeIf { it.type == type && it.id == id }
         ?: MetaDetailsRepository.peek(type, id)
     val metaScreenSettingsUiState by remember {
         MetaScreenSettingsRepository.ensureLoaded()
@@ -265,6 +279,26 @@ fun MetaDetailsScreen(
         TmdbSettingsRepository.ensureLoaded()
         TmdbSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
+    val usePortugueseDetails = isDesktop && Locale.current.language == "pt" &&
+        type.lowercase() in setOf("movie", "film", "series", "show", "tv", "tvshow")
+    val detailSeasons = remember(sourceMeta?.videos) {
+        sourceMeta?.videos.orEmpty().mapNotNull { it.season }.distinct().sorted()
+    }
+    val detailImdbId = sourceMeta?.imdbId
+    var portugueseText by remember(id, type, detailImdbId, usePortugueseDetails, tmdbSettingsUiState.apiKey) {
+        mutableStateOf<TmdbDetailText?>(null)
+    }
+    LaunchedEffect(id, type, detailImdbId, usePortugueseDetails, detailSeasons, tmdbSettingsUiState.apiKey) {
+        if (usePortugueseDetails) {
+            val text = withTimeoutOrNull(8_000) {
+                TmdbMetadataService.fetchPortugueseDetailText(id, type, detailImdbId, detailSeasons)
+            }
+            if (text != null) portugueseText = text
+        }
+    }
+    val displayedMeta = remember(sourceMeta, portugueseText) {
+        sourceMeta?.let { portugueseText?.applyTo(it) ?: it }
+    }
     val libraryUiState by remember {
         LibraryRepository.ensureLoaded()
         LibraryRepository.uiState
@@ -290,6 +324,24 @@ fun MetaDetailsScreen(
     var observedOfflineState by remember(type, id) { mutableStateOf(false) }
     var selectedEpisodeForActions by remember(type, id) { mutableStateOf<MetaVideo?>(null) }
     var selectedEpisodeZoomAnchor by remember(type, id) { mutableStateOf<PosterZoomAnchor?>(null) }
+    val gapState = com.nuvio.app.verifiedCinemaForActiveProfile()
+    var gapReport by remember(type, id, gapState?.profileId, gapState?.username) {
+        mutableStateOf<com.nuvio.app.PlaybackGaps?>(null)
+    }
+    gapReport?.let { com.nuvio.app.GapDialog(it) { gapReport = null } }
+    LaunchedEffect(displayedMeta?.id, gapState?.gaps?.keys, gapState?.username) {
+        val state = gapState ?: return@LaunchedEffect
+        val detail = displayedMeta ?: return@LaunchedEffect
+        val imdb = extractImdbId(detail.id) ?: extractImdbId(detail.imdbId) ?: return@LaunchedEffect
+        val kind = if (detail.type.lowercase() in com.nuvio.app.features.cinema.movieTypes) "movie" else "tv"
+        if (imdb in state.aliases || state.gaps.keys.none { it.startsWith("$kind:") }) return@LaunchedEffect
+        val tmdb = extractTmdbId(detail.id)?.toString()
+            ?: TmdbService.ensureTmdbId(detail.id, detail.type, imdb) ?: return@LaunchedEffect
+        val media = "$kind:$tmdb"
+        if (state.gaps.keys.any { it == media || it.startsWith("$media:") }) {
+            com.nuvio.app.VerifiedCinemaRepository.resolveGap(state, imdb, media)
+        }
+    }
     var episodeToRate by remember(type, id) { mutableStateOf<MetaVideo?>(null) }
     val episodeOverlayHazeState = rememberHazeState()
     var selectedSeasonForActions by remember(type, id) { mutableStateOf<Int?>(null) }
@@ -384,7 +436,7 @@ fun MetaDetailsScreen(
         }
     }
 
-    LaunchedEffect(displayedMeta?.id, shouldShowComments, deferredMetaWorkAllowed) {
+    LaunchedEffect(displayedMeta?.id, shouldShowComments, deferredMetaWorkAllowed, usePortugueseDetails) {
         if (displayedMeta == null || !shouldShowComments) {
             comments = emptyList()
             commentsCurrentPage = 0
@@ -396,7 +448,7 @@ fun MetaDetailsScreen(
         isCommentsLoading = true
         commentsError = null
         try {
-            val result = TraktCommentsRepository.getCommentsPage(displayedMeta, page = 1)
+            val result = TraktCommentsRepository.getCommentsPage(displayedMeta, portugueseOnly = usePortugueseDetails, page = 1)
             comments = result.items
             commentsCurrentPage = result.currentPage
             commentsPageCount = result.pageCount
@@ -457,6 +509,7 @@ fun MetaDetailsScreen(
         traktAuthUiState.mode,
         tmdbSettingsUiState.enabled,
         tmdbSettingsUiState.useMoreLikeThis,
+        tmdbSettingsUiState.useCollections,
         tmdbSettingsUiState.language,
         mdbListSettings,
     ) {
@@ -506,6 +559,37 @@ fun MetaDetailsScreen(
         ) {
             when {
             displayedMeta == null && uiState.isLoading -> {
+                if (isDesktop) {
+                    val key = DetailPreviews.key("$type:$id")
+                    val card = DetailPreviews.selected?.takeIf { it.first == key }?.second
+                    var cached by remember(key) { mutableStateOf<DetailPreview?>(null) }
+                    LaunchedEffect(key) { cached = DetailPreviews.store?.read(key) }
+                    val title = card?.name ?: cached?.title
+                    val art = card?.banner ?: card?.landscapePoster ?: cached?.art ?: card?.poster
+                    if (art != null) {
+                        com.nuvio.app.core.ui.NuvioAsyncImage(
+                            model = art, contentDescription = null, contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
+                            listOf(Color.Black.copy(alpha = 0.94f), Color.Black.copy(alpha = 0.38f)),
+                        )))
+                    }
+                    if (title != null) {
+                        Column(Modifier.align(Alignment.CenterStart).fillMaxWidth(0.47f).padding(36.dp)) {
+                            Text(title, style = MaterialTheme.typography.headlineLarge,
+                                color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            val facts = listOfNotNull(card?.releaseInfo ?: cached?.year,
+                                card?.runtime ?: cached?.runtime,
+                                (card?.imdbRating ?: cached?.rating)?.let { "IMDb $it" })
+                            if (facts.isNotEmpty()) Text(facts.joinToString("   •   "), color = Color.White)
+                            (card?.description ?: cached?.description)?.let {
+                                Text(it, modifier = Modifier.padding(top = 12.dp), color = Color.White,
+                                    maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
                 NuvioLoadingIndicator(
                     modifier = Modifier.align(Alignment.Center),
                 )
@@ -729,16 +813,34 @@ fun MetaDetailsScreen(
                 var selectedEpisodeListSeason by rememberSaveable(meta.id) {
                     mutableStateOf<Int?>(null)
                 }
-                val defaultEpisodeListSeason = seriesAction?.seasonNumber
+                val requestedEpisode = remember(meta.videos, episodeFocus) {
+                    episodeFocus?.let { target ->
+                        meta.videos.firstOrNull { target.videoId.isNotBlank() && it.id == target.videoId }
+                            ?: meta.videos.firstOrNull {
+                                target.episodeNumber != null && it.episode == target.episodeNumber &&
+                                    normalizeSeasonNumber(it.season) == normalizeSeasonNumber(target.seasonNumber)
+                            }
+                    }
+                }
+                val preferredSeason = requestedEpisode?.let { normalizeSeasonNumber(it.season) } ?: seriesAction?.seasonNumber
+                val defaultEpisodeListSeason = preferredSeason
                     ?.takeIf { it in episodeListGroupedEpisodes }
                     ?: episodeListSeasons.firstOrNull()
                 val currentEpisodeListSeason = selectedEpisodeListSeason
                     ?.takeIf { it in episodeListGroupedEpisodes }
                     ?: defaultEpisodeListSeason
-                val hasProductionSection = remember(meta) {
+                val useNetworks = meta.networks.isNotEmpty() &&
+                    (meta.type == "series" || hasEpisodes || meta.productionCompanies.isEmpty())
+                val inlineCredits = if (com.nuvio.app.LocalDesktopTvMode.current?.enabled == true &&
+                    metaScreenSettingsUiState.items.any { it.enabled && it.key == MetaScreenSectionKey.PRODUCTION }
+                ) {
+                    (if (useNetworks) meta.networks else meta.productionCompanies)
+                        .filter { it.name.isNotBlank() }.distinctBy { it.name }.take(6)
+                } else emptyList()
+                val hasProductionSection = inlineCredits.isEmpty() && remember(meta) {
                     meta.productionCompanies.isNotEmpty() || meta.networks.isNotEmpty()
                 }
-                val hasAdditionalInfoSection = remember(meta) {
+                val hasAdditionalInfoSection = com.nuvio.app.LocalDesktopTvMode.current?.enabled != true && remember(meta) {
                     meta.status != null ||
                         meta.releaseInfo != null ||
                         meta.runtime != null ||
@@ -752,9 +854,18 @@ fun MetaDetailsScreen(
                 val hasMoreLikeThisSection = remember(meta) {
                     meta.moreLikeThis.isNotEmpty()
                 }
-                val hasTrailersSection = remember(meta) {
-                    meta.trailers.isNotEmpty()
+                val checkTrailers = isDesktop && meta.trailers.isNotEmpty() &&
+                    metaScreenSettingsUiState.items.any { it.key == MetaScreenSectionKey.TRAILERS && it.enabled }
+                var visibleTrailers by remember(meta.trailers, checkTrailers) {
+                    mutableStateOf(meta.trailers)
                 }
+                LaunchedEffect(meta.trailers, checkTrailers) {
+                    if (checkTrailers) visibleTrailers = availableTrailers(meta.trailers)
+                }
+                val sectionMeta = remember(meta, visibleTrailers) {
+                    if (visibleTrailers == meta.trailers) meta else meta.copy(trailers = visibleTrailers)
+                }
+                val hasTrailersSection = visibleTrailers.isNotEmpty()
                 val uriHandler = LocalUriHandler.current
                 val trailerPlaybackMode = AppFeaturePolicy.trailerPlaybackMode
                 val inAppTrailerPlaybackEnabled = trailerPlaybackMode == TrailerPlaybackMode.IN_APP
@@ -765,8 +876,8 @@ fun MetaDetailsScreen(
                 var trailerErrorMessage by remember(meta.id) { mutableStateOf<String?>(null) }
                 var trailerRequestToken by remember(meta.id) { mutableIntStateOf(0) }
                 var isLeavingDetails by remember(meta.id) { mutableStateOf(false) }
-                val heroTrailerCandidate = remember(meta.trailers) {
-                    selectHeroTrailer(meta.trailers)
+                val heroTrailerCandidate = remember(visibleTrailers) {
+                    selectHeroTrailer(visibleTrailers)
                 }
                 val heroTrailerPlaybackEnabled = AppFeaturePolicy.heroTrailerPlaybackSupported &&
                     inAppTrailerPlaybackEnabled &&
@@ -1113,7 +1224,22 @@ fun MetaDetailsScreen(
                     val isSectionEnabled = { key: MetaScreenSectionKey ->
                         metaScreenSettingsUiState.items.any { it.key == key && it.enabled }
                     }
-                    val useDesktopDetailLayout = isDesktop && screenMaxWidth >= 1000.dp
+                    val tvDetails = com.nuvio.app.LocalDesktopTvMode.current?.enabled == true
+                    val cinemaDetail = if (tvDetails && !hasEpisodes && onOpenCinemaCollection != null &&
+                        tmdbSettingsUiState.enabled && tmdbSettingsUiState.useCollections &&
+                        isSectionEnabled(MetaScreenSectionKey.COLLECTION)
+                    ) {
+                        rememberCinemaDetail(meta, onOpenCinemaCollection)
+                    } else null
+                    val restoreEpisodeId = remember(detailActive, meta.id, tvDetails) {
+                        if (!detailActive || !tvDetails) null else {
+                            focusedEpisodeId?.takeIf { key -> meta.videos.any { it.id == key } }
+                                ?: requestedEpisode?.id
+                                ?: seriesActionVideo?.id?.takeIf { seriesAction?.isUpNext == true && !shuffleSettings.enabled }
+                        }
+                    }
+                    var pendingEpisodeId by remember(restoreEpisodeId, detailActive) { mutableStateOf(restoreEpisodeId) }
+                    val useDesktopDetailLayout = tvDetails || (isDesktop && screenMaxWidth >= 1000.dp)
                     val viewportHeight = maxHeight
                     val screenHeight = maxHeight
                     val desktopPageHorizontalPadding = desktopPageHorizontalPaddingForWidth(screenMaxWidth.value)
@@ -1233,6 +1359,7 @@ fun MetaDetailsScreen(
                         if (useDesktopDetailLayout) {
                             DesktopDetailBackdrop(
                                 meta = meta,
+                                immersive = tvDetails && backgroundMode != MetaScreenBackgroundMode.Normal,
                                 viewportHeight = viewportHeight,
                                 heroTrailerSourceUrl = heroTrailerSourceUrl,
                                 heroTrailerSourceAudioUrl = heroTrailerSourceAudioUrl,
@@ -1252,7 +1379,7 @@ fun MetaDetailsScreen(
                                     heroTrailerReady = false
                                     heroTrailerFinished = true
                                 },
-                                modifier = Modifier.heroStretchZoom { heroStretchState.stretchPx },
+                                modifier = if (tvDetails) Modifier else Modifier.heroStretchZoom { heroStretchState.stretchPx },
                             )
 
                             if (backgroundMode == MetaScreenBackgroundMode.Cinematic) {
@@ -1264,6 +1391,7 @@ fun MetaDetailsScreen(
                                     heroTrailerReady = false,
                                     heroTrailerPlayWhenReady = false,
                                     heroTrailerMuted = true,
+                                    immersive = tvDetails,
                                     blurBackdrop = true,
                                     onHeroTrailerReady = {},
                                     onHeroTrailerEnded = {},
@@ -1302,12 +1430,22 @@ fun MetaDetailsScreen(
                                     .background(scrolledBackgroundColor),
                             )
                         }
-                        CompositionLocalProvider(LocalOnBackdrop provides backgroundMode.usesBackdropBackground) {
+                        CompositionLocalProvider(
+                            LocalCinemaDetail provides cinemaDetail,
+                            LocalOnBackdrop provides backgroundMode.usesBackdropBackground,
+                            com.nuvio.app.features.details.components.LocalTvEpisodeFocus provides
+                                if (tvDetails && detailActive) {
+                                    com.nuvio.app.features.details.components.TvEpisodeFocus(pendingEpisodeId) { key ->
+                                        focusedEpisodeId = key
+                                        if (pendingEpisodeId == key) pendingEpisodeId = null
+                                    }
+                                } else null,
+                        ) {
                             LazyColumn(
                                 state = listState,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .heroStretchOverscroll(heroStretchState)
+                                    .then(if (tvDetails) Modifier else Modifier.heroStretchOverscroll(heroStretchState))
                                     .nuvioDesktopDragScroll(listState, Orientation.Vertical)
                                     .zIndex(1f),
                             ) {
@@ -1318,6 +1456,14 @@ fun MetaDetailsScreen(
                                     ) {
                                         DesktopDetailHero(
                                             meta = meta,
+                                            inlineCredits = inlineCredits,
+                                            creditKind = if (useNetworks) "network" else "company",
+                                            onDetailBack = onBackFromDetails,
+                                            onCompanyClick = onCompanyClick,
+                                            viewportHeight = viewportHeight,
+                                            focusPrimaryOnEntry = tvDetails && detailActive && restoreEpisodeId == null,
+                                            onActionFocused = { if (detailActive) focusedEpisodeId = null },
+                                            tvListState = listState.takeIf { tvDetails && detailActive },
                                             showOverallRatings = metaScreenSettingsUiState.showOverallRatings,
                                             isMdbListActive = mdbListSettings.isActive,
                                             playButtonLabel = playButtonLabel,
@@ -1337,10 +1483,11 @@ fun MetaDetailsScreen(
                                                 if (shuffleSettings.enabled) saveShuffle(shuffleSettings.copy(enabled = false)) else showShuffle = true
                                             }) else null,
                                             shuffleEnabled = shuffleSettings.enabled,
+                                            onGaps = if (meta.type.lowercase() !in com.nuvio.app.features.cinema.movieTypes) null else gapState?.gapsFor(meta.id, meta.imdbId)?.let { gaps -> { gapReport = gaps } },
                                             onWatchedClick = toggleWatched,
                                             onSaveClick = toggleSaved,
                                             onSaveLongClick = openLibraryListPicker,
-                                            stretchPx = { heroStretchState.stretchPx },
+                                            stretchPx = { if (tvDetails) 0f else heroStretchState.stretchPx },
                                         )
                                     }
                                     configuredMetaSectionItems(
@@ -1350,7 +1497,7 @@ fun MetaDetailsScreen(
                                             },
                                         ),
                                         isMdbListActive = mdbListSettings.isActive,
-                                        meta = meta,
+                                        meta = sectionMeta,
                                         isTablet = true,
                                         contentHorizontalPadding = desktopPageHorizontalPadding,
                                         contentMaxWidth = Dp.Unspecified,
@@ -1368,8 +1515,8 @@ fun MetaDetailsScreen(
                                         onSaveLongClick = openLibraryListPicker,
                                         onWatchedClick = toggleWatched,
                                         showManualPlayOption = showManualPlayOption,
-                                        preferredEpisodeSeasonNumber = seriesAction?.seasonNumber,
-                                        preferredEpisodeNumber = seriesAction?.episodeNumber,
+                                        preferredEpisodeSeasonNumber = preferredSeason,
+                                        preferredEpisodeNumber = requestedEpisode?.episode ?: seriesAction?.episodeNumber,
                                         hasProductionSection = hasProductionSection,
                                         hasTrailersSection = hasTrailersSection,
                                         hasEpisodes = hasEpisodes,
@@ -1393,7 +1540,7 @@ fun MetaDetailsScreen(
                                                 isCommentsLoading = true
                                                 commentsError = null
                                                 try {
-                                                    val result = TraktCommentsRepository.getCommentsPage(meta, page = 1, forceRefresh = true)
+                                                    val result = TraktCommentsRepository.getCommentsPage(meta, portugueseOnly = usePortugueseDetails, page = 1, forceRefresh = true)
                                                     comments = result.items
                                                     commentsCurrentPage = result.currentPage
                                                     commentsPageCount = result.pageCount
@@ -1408,7 +1555,7 @@ fun MetaDetailsScreen(
                                                 isCommentsLoadingMore = true
                                                 try {
                                                     val nextPage = commentsCurrentPage + 1
-                                                    val result = TraktCommentsRepository.getCommentsPage(meta, page = nextPage)
+                                                    val result = TraktCommentsRepository.getCommentsPage(meta, portugueseOnly = usePortugueseDetails, page = nextPage)
                                                     val existingIds = comments.map { it.id }.toSet()
                                                     val newComments = result.items.filter { it.id !in existingIds }
                                                     comments = comments + newComments
@@ -1522,7 +1669,7 @@ fun MetaDetailsScreen(
                                             metaScreenSettingsUiState
                                         },
                                         isMdbListActive = mdbListSettings.enabled && mdbListSettings.hasApiKey,
-                                        meta = meta,
+                                        meta = sectionMeta,
                                         isTablet = isTablet,
                                         contentHorizontalPadding = contentHorizontalPadding,
                                         contentMaxWidth = if (isTablet && !useTabletLayout) contentMaxWidth else Dp.Unspecified,
@@ -1540,8 +1687,8 @@ fun MetaDetailsScreen(
                                         onSaveLongClick = openLibraryListPicker,
                                         onWatchedClick = toggleWatched,
                                         showManualPlayOption = showManualPlayOption,
-                                        preferredEpisodeSeasonNumber = seriesAction?.seasonNumber,
-                                        preferredEpisodeNumber = seriesAction?.episodeNumber,
+                                        preferredEpisodeSeasonNumber = preferredSeason,
+                                        preferredEpisodeNumber = requestedEpisode?.episode ?: seriesAction?.episodeNumber,
                                         hasProductionSection = hasProductionSection,
                                         hasTrailersSection = hasTrailersSection,
                                         hasEpisodes = hasEpisodes,
@@ -1565,7 +1712,7 @@ fun MetaDetailsScreen(
                                                 isCommentsLoading = true
                                                 commentsError = null
                                                 try {
-                                                    val result = TraktCommentsRepository.getCommentsPage(meta, page = 1, forceRefresh = true)
+                                                    val result = TraktCommentsRepository.getCommentsPage(meta, portugueseOnly = usePortugueseDetails, page = 1, forceRefresh = true)
                                                     comments = result.items
                                                     commentsCurrentPage = result.currentPage
                                                     commentsPageCount = result.pageCount
@@ -1580,7 +1727,7 @@ fun MetaDetailsScreen(
                                                 isCommentsLoadingMore = true
                                                 try {
                                                     val nextPage = commentsCurrentPage + 1
-                                                    val result = TraktCommentsRepository.getCommentsPage(meta, page = nextPage)
+                                                    val result = TraktCommentsRepository.getCommentsPage(meta, portugueseOnly = usePortugueseDetails, page = nextPage)
                                                     val existingIds = comments.map { it.id }.toSet()
                                                     val newComments = result.items.filter { it.id !in existingIds }
                                                     comments = comments + newComments
@@ -1610,11 +1757,11 @@ fun MetaDetailsScreen(
                                     key = "detail-bottom-spacer",
                                     contentType = "detail-spacer",
                                 ) {
-                                    Spacer(modifier = Modifier.height(nuvioSafeBottomPadding(32.dp)))
+                                    Spacer(modifier = Modifier.height(if (tvDetails) 16.dp else nuvioSafeBottomPadding(32.dp)))
                                 }
                             }
                         }
-                        NuvioDesktopVerticalScrollbar(
+                        if (!tvDetails) NuvioDesktopVerticalScrollbar(
                             state = listState,
                             backgroundColor = extractedDominantColor.takeIf { adaptiveScrollbarColorEnabled },
                             modifier = Modifier
@@ -1743,6 +1890,7 @@ fun MetaDetailsScreen(
                                 )
                             }
                             EpisodeWatchedActionSheet(
+                                onGaps = gapState?.gapsFor(meta.id, meta.imdbId, selectedEpisode.season, selectedEpisode.episode)?.let { gaps -> { gapReport = gaps } },
                                 episode = selectedEpisode,
                                 seasonLabel = selectedEpisode.season?.let {
                                     stringResource(Res.string.episodes_season, it)
@@ -1951,7 +2099,7 @@ fun MetaDetailsScreen(
                                             isCommentsLoadingMore = true
                                             try {
                                                 val nextPage = commentsCurrentPage + 1
-                                                val result = TraktCommentsRepository.getCommentsPage(meta, page = nextPage)
+                                                val result = TraktCommentsRepository.getCommentsPage(meta, portugueseOnly = usePortugueseDetails, page = nextPage)
                                                 val existingIds = comments.map { it.id }.toSet()
                                                 val newComments = result.items.filter { it.id !in existingIds }
                                                 comments = comments + newComments
@@ -2071,6 +2219,10 @@ fun MetaDetailsScreen(
                             },
                         ),
                     )
+                    gapState?.gapsFor(meta.id, meta.imdbId, selectedEpisode.season, selectedEpisode.episode)?.let { gaps ->
+                        add(PosterZoomOverlayAction(icon = Icons.Default.History, label = "Trechos sem registro",
+                            onSelected = { gapReport = gaps }))
+                    }
                     if (previousEpisodes.isNotEmpty()) {
                         add(
                             PosterZoomOverlayAction(
@@ -2233,7 +2385,7 @@ private fun extractTmdbId(value: String?): Int? {
         ?.toIntOrNull()
 }
 
-private fun MetaDetails.toMetaPreview(): MetaPreview =
+internal fun MetaDetails.toMetaPreview(): MetaPreview =
     MetaPreview(
         id = id,
         type = type,
@@ -2726,22 +2878,30 @@ private fun ConfiguredMetaSections(
             }
             MetaScreenSectionKey.COLLECTION -> {
                 if (!hasEpisodes && hasCollectionSection) {
-                    DetailPosterRailSection(
-                        title = meta.collectionName.orEmpty(),
-                        items = meta.collectionItems,
-                        watchedKeys = watchedKeys,
-                        fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                        showHeader = showHeader,
-                        horizontalScrollPadding = horizontalScrollPadding,
-                        onPosterClick = onOpenMeta,
-                    )
+                    val cinema = LocalCinemaDetail.current
+                    Column {
+                        if (cinema != null) CinemaDetailLink(cinema, compact = false)
+                        DetailPosterRailSection(
+                            title = meta.collectionName.orEmpty(),
+                            items = meta.collectionItems,
+                            watchedKeys = if (cinema == null) watchedKeys else watchedKeys + cinema.watchedKeys,
+                            fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                            showHeader = showHeader && cinema == null,
+                            horizontalScrollPadding = horizontalScrollPadding,
+                            onPosterClick = onOpenMeta,
+                        )
+                    }
                 }
             }
             MetaScreenSectionKey.MORE_LIKE_THIS -> {
                 if (hasMoreLikeThisSection) {
                     val sourceLabel = when (meta.moreLikeThisSource) {
                         MoreLikeThisSource.TMDB -> stringResource(Res.string.detail_more_like_this_powered_by_tmdb)
-                        MoreLikeThisSource.TRAKT -> stringResource(Res.string.detail_more_like_this_powered_by_trakt)
+                        MoreLikeThisSource.TRAKT -> if (com.nuvio.app.LocalDesktopTvMode.current?.enabled == true) {
+                            null
+                        } else {
+                            stringResource(Res.string.detail_more_like_this_powered_by_trakt)
+                        }
                         MoreLikeThisSource.SIMKL -> stringResource(Res.string.detail_more_like_this_powered_by_simkl)
                         null -> null
                     }

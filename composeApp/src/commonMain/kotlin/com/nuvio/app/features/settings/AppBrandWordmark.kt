@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material3.MaterialTheme
+import com.nuvio.app.LocalApexBrand
 import com.nuvio.app.core.ui.appTheme
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +24,8 @@ import org.jetbrains.compose.resources.decodeToImageBitmap
 import org.jetbrains.compose.resources.getDrawableResourceBytes
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.rememberResourceEnvironment
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.apex_wordmark
 
 @Composable
 internal fun AppBrandWordmark(
@@ -60,6 +63,7 @@ internal fun PreloadAppBrandWordmark() {
 
 @Composable
 private fun rememberAppBrandWordmarkResource(icon: AppIconOption?): DrawableResource {
+    if (LocalApexBrand.current) return Res.drawable.apex_wordmark
     val state by remember {
         AppIconRepository.ensureLoaded()
         AppIconRepository.state

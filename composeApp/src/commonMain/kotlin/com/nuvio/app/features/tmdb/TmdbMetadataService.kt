@@ -46,6 +46,9 @@ object TmdbMetadataService {
     private val enrichmentCache = mutableMapOf<String, TmdbEnrichment>()
     private val enrichmentCacheLock = SynchronizedObject()
     private val episodeCache = mutableMapOf<String, Map<Pair<Int, Int>, TmdbEpisodeEnrichment>>()
+    private val homeTranslationCache = linkedMapOf<String, TmdbHomeTranslation?>()
+    private val localizedMetadataLock = SynchronizedObject()
+    private val portugueseTitleCache = linkedMapOf<String, TmdbPortugueseTitle>()
     private val moreLikeThisCache = mutableMapOf<String, List<MetaPreview>>()
     private val collectionCache = mutableMapOf<String, Pair<String?, List<MetaPreview>>>()
     private val trailerCache = mutableMapOf<String, List<MetaTrailer>>()
@@ -800,6 +803,7 @@ object TmdbMetadataService {
             moreLikeThis = enrichment.moreLikeThis,
             moreLikeThisSource = MoreLikeThisSource.TMDB.takeIf { enrichment.moreLikeThis.isNotEmpty() },
             collectionName = enrichment.collectionName,
+            tmdbCollectionId = enrichment.collectionId,
             collectionItems = enrichment.collectionItems,
             trailers = enrichment.trailers,
         )
@@ -918,6 +922,7 @@ object TmdbMetadataService {
         if (enrichment != null && settings.useCollections) {
             updated = updated.copy(
                 collectionName = enrichment.collectionName,
+                tmdbCollectionId = enrichment.collectionId,
                 collectionItems = enrichment.collectionItems,
             )
         }
@@ -1074,6 +1079,7 @@ object TmdbMetadataService {
             productionCompanies = details.productionCompanies.mapNotNull { it.toMetaCompany() },
             networks = details.networks.mapNotNull { it.toMetaCompany() },
             collectionName = details.belongsToCollection?.name?.trim()?.takeIf(String::isNotBlank),
+            collectionId = details.belongsToCollection?.id?.takeIf { settings.useCollections },
             collectionItems = if (settings.useCollections && details.belongsToCollection?.id != null) {
                 fetchCollection(
                     collectionId = details.belongsToCollection.id,
@@ -1149,6 +1155,105 @@ object TmdbMetadataService {
             log.w(error) { "Failed to fetch English credits fallback for $numericId" }
             emptyMap()
         }
+    }
+
+    internal suspend fun fetchPortugueseHomeTranslation(
+        id: String,
+        type: String,
+        season: Int? = null,
+        episode: Int? = null,
+        fallbackImdbId: String? = null,
+    ): TmdbHomeTranslation? {
+        if (TmdbSettingsRepository.effectiveApiKey().isBlank()) return null
+        val mediaType = normalizeMetaType(type)
+        val tmdbId = TmdbService.ensureTmdbId(id, mediaType, fallbackImdbId)?.toIntOrNull() ?: return null
+        val endpoint = if (mediaType == "tv" && season != null && episode != null) {
+            "tv/$tmdbId/season/$season/episode/$episode/translations"
+        } else "$mediaType/$tmdbId/translations"
+        synchronized(localizedMetadataLock) {
+            if (homeTranslationCache.containsKey(endpoint)) return homeTranslationCache[endpoint]
+        }
+        val response = fetch<TmdbHomeTranslationsResponse>(endpoint) ?: return null
+        val translations = response.translations.filter { it.language == "pt" }
+        val preferred = translations.firstOrNull { it.country == "BR" }?.data
+        val alternate = translations.firstOrNull { it.country != "BR" }?.data
+        val translation = TmdbHomeTranslation(
+            title = preferred?.displayTitle() ?: alternate?.displayTitle(),
+            overview = preferred?.overview?.trim()?.takeIf(String::isNotEmpty)
+                ?: alternate?.overview?.trim()?.takeIf(String::isNotEmpty),
+        ).takeIf { it.title != null || it.overview != null }
+        synchronized(localizedMetadataLock) {
+            homeTranslationCache[endpoint] = translation
+            if (homeTranslationCache.size > 128) homeTranslationCache.remove(homeTranslationCache.keys.first())
+        }
+        return translation
+    }
+
+    internal suspend fun fetchPortugueseTitle(id: String, type: String, imdbId: String?): TmdbPortugueseTitle? {
+        if (TmdbSettingsRepository.effectiveApiKey().isBlank()) return null
+        val mediaType = normalizeMetaType(type)
+        val tmdbId = TmdbService.ensureTmdbId(id, mediaType, fallbackImdbId = imdbId) ?: return null
+        return fetchPortugueseTitle(tmdbId, mediaType)
+    }
+
+    private suspend fun fetchPortugueseTitle(tmdbId: String, mediaType: String): TmdbPortugueseTitle? {
+        val path = "$mediaType/$tmdbId"
+        synchronized(localizedMetadataLock) { portugueseTitleCache[path]?.let { return it } }
+        val regionData = if (mediaType == "tv") "content_ratings" else "release_dates"
+        val details = fetch<TmdbDetailsResponse>(path, mapOf(
+            "language" to "pt-BR",
+            "append_to_response" to "$regionData,images",
+            "include_image_language" to tmdbImageLanguages("pt-BR"),
+        )) ?: return null
+        val certification = if (mediaType == "tv") {
+            details.contentRatings?.results.orEmpty().firstOrNull { it.iso31661 == "BR" }?.rating.brazilianRating()
+        } else {
+            details.releaseDates?.results.orEmpty().firstOrNull { it.iso31661 == "BR" }
+                ?.releaseDates.orEmpty().firstNotNullOfOrNull { it.certification.brazilianRating() }
+        }
+        val logos = details.images?.logos.orEmpty()
+        val portugueseLogo = logos.filter { it.iso6391 == "pt" }.selectBestLocalizedImagePath("pt-BR")
+        val fallbackLogo = logos.selectBestLocalizedImagePath("pt-BR")
+        return TmdbPortugueseTitle(
+            name = (details.title ?: details.name)?.trim()?.takeIf(String::isNotBlank),
+            logo = buildImageUrl(portugueseLogo, "w500"),
+            fallbackLogo = buildImageUrl(fallbackLogo, "w500"),
+            overview = details.overview?.trim()?.takeIf(String::isNotBlank),
+            certification = certification,
+            runtimeMinutes = details.runtime?.takeIf { it > 0 } ?: details.episodeRunTime.firstOrNull { it > 0 },
+            genres = details.genres.mapNotNull { it.name?.trim()?.takeIf(String::isNotBlank)?.let(::portugueseGenre) },
+        ).also { facts ->
+            synchronized(localizedMetadataLock) {
+                portugueseTitleCache[path] = facts
+                if (portugueseTitleCache.size > 128) portugueseTitleCache.remove(portugueseTitleCache.keys.first())
+            }
+        }
+    }
+
+    internal suspend fun fetchHomeEpisodeRuntime(id: String, imdbId: String?, season: Int, episode: Int): Int? {
+        if (TmdbSettingsRepository.effectiveApiKey().isBlank()) return null
+        val tmdbId = TmdbService.ensureTmdbId(id, "tv", fallbackImdbId = imdbId) ?: return null
+        return fetchEpisodeEnrichment(tmdbId, listOf(season), "pt-BR")[season to episode]?.runtimeMinutes
+            ?.takeIf { it > 0 }
+    }
+
+    internal suspend fun fetchPortugueseDetailText(
+        id: String,
+        type: String,
+        imdbId: String?,
+        seasons: List<Int>,
+    ): TmdbDetailText? = coroutineScope {
+        if (TmdbSettingsRepository.effectiveApiKey().isBlank()) return@coroutineScope null
+        val mediaType = normalizeMetaType(type)
+        val tmdbId = TmdbService.ensureTmdbId(id, mediaType, fallbackImdbId = imdbId)
+            ?: return@coroutineScope null
+        val episodes = async {
+            if (mediaType == "tv") fetchEpisodeEnrichment(tmdbId, seasons, "pt-BR") else emptyMap()
+        }
+        TmdbDetailText(
+            title = fetchPortugueseTitle(tmdbId, mediaType),
+            episodes = episodes.await(),
+        )
     }
 
     private suspend fun fetchEpisodeEnrichment(
@@ -1440,6 +1545,7 @@ internal data class TmdbEnrichment(
     val productionCompanies: List<MetaCompany>,
     val networks: List<MetaCompany>,
     val collectionName: String? = null,
+    val collectionId: Int? = null,
     val collectionItems: List<MetaPreview> = emptyList(),
     val moreLikeThis: List<MetaPreview> = emptyList(),
     val trailers: List<MetaTrailer> = emptyList(),
@@ -1464,7 +1570,7 @@ internal data class TmdbEnrichment(
             language != null ||
             productionCompanies.isNotEmpty() ||
             networks.isNotEmpty() ||
-            collectionItems.isNotEmpty() ||
+            collectionId != null || collectionItems.isNotEmpty() ||
             moreLikeThis.isNotEmpty() ||
             trailers.isNotEmpty()
 }
@@ -1474,6 +1580,24 @@ private data class EnrichmentPayload(
     val moreLikeThis: List<MetaPreview>,
     val trailers: List<MetaTrailer>,
 )
+
+internal data class TmdbDetailText(
+    val title: TmdbPortugueseTitle?,
+    val episodes: Map<Pair<Int, Int>, TmdbEpisodeEnrichment>,
+) {
+    fun applyTo(meta: MetaDetails): MetaDetails = meta.copy(
+        name = title?.name ?: meta.name,
+        logo = if (title != null) title.localizedLogo(meta.logo) else meta.logo,
+        description = title?.overview ?: meta.description,
+        genres = title?.genres.orEmpty().ifEmpty { meta.genres },
+        videos = if (episodes.isEmpty()) meta.videos else meta.videos.map { video ->
+            val season = video.season ?: return@map video
+            val episode = video.episode ?: return@map video
+            val text = episodes[season to episode] ?: return@map video
+            video.copy(title = text.title ?: video.title, overview = text.overview ?: video.overview)
+        },
+    )
+}
 
 internal data class TmdbEpisodeEnrichment(
     val title: String?,
@@ -1871,6 +1995,9 @@ private data class TmdbDetailsResponse(
     val networks: List<TmdbCompany> = emptyList(),
     @SerialName("belongs_to_collection") val belongsToCollection: TmdbCollectionRef? = null,
     @SerialName("number_of_seasons") val numberOfSeasons: Int? = null,
+    @SerialName("content_ratings") val contentRatings: TmdbTvContentRatingsResponse? = null,
+    @SerialName("release_dates") val releaseDates: TmdbMovieReleaseDatesResponse? = null,
+    val images: TmdbImagesResponse? = null,
 )
 
 @Serializable
@@ -2104,6 +2231,57 @@ private data class TmdbEpisodeResponse(
     val runtime: Int? = null,
     @SerialName("episode_number") val episodeNumber: Int? = null,
 )
+
+internal data class TmdbHomeTranslation(val title: String?, val overview: String?)
+
+internal data class TmdbPortugueseTitle(
+    val name: String?,
+    val logo: String?,
+    val fallbackLogo: String?,
+    val overview: String?,
+    val certification: String?,
+    val runtimeMinutes: Int?,
+    val genres: List<String>,
+) {
+    fun localizedLogo(originalLogo: String?): String? = logo ?: originalLogo?.takeIf(String::isNotBlank) ?: fallbackLogo
+}
+
+private fun String?.brazilianRating(): String? = when (val label = this?.trim()?.uppercase()?.removeSuffix("+")) {
+    "L", "LIVRE" -> "L"
+    "6", "10", "12", "14", "16", "18" -> label
+    else -> null
+}
+
+private fun portugueseGenre(name: String): String = when (name.lowercase()) {
+    "action & adventure" -> "Ação e aventura"
+    "sci-fi & fantasy" -> "Ficção científica e fantasia"
+    "war & politics" -> "Guerra e política"
+    "kids" -> "Infantil"
+    "news" -> "Notícias"
+    "soap" -> "Novela"
+    "talk" -> "Programa de entrevistas"
+    else -> name
+}
+
+@Serializable
+private data class TmdbHomeTranslationsResponse(val translations: List<TmdbHomeTranslationEntry> = emptyList())
+
+@Serializable
+private data class TmdbHomeTranslationEntry(
+    @SerialName("iso_639_1") val language: String,
+    @SerialName("iso_3166_1") val country: String,
+    val data: TmdbHomeTranslationData,
+)
+
+@Serializable
+private data class TmdbHomeTranslationData(
+    val title: String? = null,
+    val name: String? = null,
+    val overview: String? = null,
+) {
+    fun displayTitle(): String? = title?.trim()?.takeIf(String::isNotEmpty)
+        ?: name?.trim()?.takeIf(String::isNotEmpty)
+}
 
 // ─── Person Detail Models ───
 

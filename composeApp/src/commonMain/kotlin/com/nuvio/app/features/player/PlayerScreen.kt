@@ -20,6 +20,7 @@ internal fun PlayerScreen(
     initialBingeGroup: String? = null,
     pauseDescription: String? = null,
     onBack: PlayerBackRequest,
+    onBackToSeries: PlayerBackRequest = onBack,
     onSystemBackHandlerChanged: (handler: (() -> Unit)?) -> Unit = {},
     onOpenInExternalPlayer: ((ExternalPlayerPlaybackRequest) -> Unit)? = null,
     onOpenExternalUrl: ((String) -> Unit)? = null,
@@ -50,6 +51,7 @@ internal fun PlayerScreen(
     stream: com.nuvio.app.features.streams.StreamItem? = null,
     sourceFromLinkCache: Boolean = false,
     sourceAutoSelected: Boolean = false,
+    failedSourceKeys: Set<String> = emptySet(),
 ) {
     PlayerScreenContent(
         PlayerScreenArgs(
@@ -67,6 +69,7 @@ internal fun PlayerScreen(
             initialBingeGroup = initialBingeGroup,
             pauseDescription = pauseDescription,
             onBack = onBack,
+            onBackToSeries = onBackToSeries,
             onSystemBackHandlerChanged = onSystemBackHandlerChanged,
             onOpenInExternalPlayer = onOpenInExternalPlayer,
             onOpenExternalUrl = onOpenExternalUrl,
@@ -97,6 +100,7 @@ internal fun PlayerScreen(
             stream = stream,
             sourceFromLinkCache = sourceFromLinkCache,
             sourceAutoSelected = sourceAutoSelected,
+            failedSourceKeys = failedSourceKeys,
         )
     )
 }

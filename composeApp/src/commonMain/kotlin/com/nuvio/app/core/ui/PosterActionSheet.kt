@@ -19,6 +19,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.Dp
+import com.nuvio.app.features.cinema.VerifiedWatchBadge
+import com.nuvio.app.features.cinema.movieTypes
+import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.gapsFor
+import com.nuvio.app.verifiedCinemaForActiveProfile
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.episodes_cd_watched
 import org.jetbrains.compose.resources.stringResource
@@ -69,11 +74,24 @@ fun BoxScope.NuvioPosterWatchedOverlay(
     isWatched: Boolean,
     modifier: Modifier = Modifier,
     padding: Dp = NuvioTokens.Space.s6,
+    media: MetaPreview? = null,
 ) {
+    val overlay = modifier.align(Alignment.TopEnd).padding(padding)
+    val seal = if (media != null && media.type.lowercase() in movieTypes) {
+        val state = verifiedCinemaForActiveProfile()
+        val gaps = state?.gapsFor(media.id)
+        if (gaps != null) {
+            com.nuvio.app.GapBadge(gaps, overlay)
+            return
+        }
+        state?.cinema?.films?.find(media.type, media.id)
+    } else null
+    if (seal != null) {
+        VerifiedWatchBadge(overlay, seal.date)
+        return
+    }
     NuvioAnimatedWatchedBadge(
         isVisible = isWatched,
-        modifier = modifier
-            .align(Alignment.TopEnd)
-            .padding(padding),
+        modifier = overlay,
     )
 }

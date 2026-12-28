@@ -12,6 +12,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalDensity
+import com.nuvio.app.LocalDesktopTvMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
@@ -222,15 +223,22 @@ fun NuvioTheme(
     customThemeColors: CustomThemeColors = CustomThemeColors.Default,
     content: @Composable () -> Unit,
 ) {
-    val palette = remember(appTheme, customThemeColors) {
-        ThemeColors.getColorPalette(appTheme, customThemeColors)
+    val htpc = com.nuvio.app.LocalDesktopTvMode.current?.enabled == true
+    val palette = remember(appTheme, customThemeColors, htpc) {
+        val selected = ThemeColors.getColorPalette(appTheme, customThemeColors)
+        if (htpc) selected.copy(
+            background = Color(0xFF101112), backgroundElevated = Color(0xFF191A1C),
+            backgroundCard = Color(0xFF242628), focusRing = Color.White,
+            focusBackground = Color(0xFF343638),
+        ) else selected
     }
     val colorScheme = buildColorScheme(palette, amoled = amoled)
     val tokens = defaultNuvioThemeTokens(palette, amoled = amoled, colorScheme = colorScheme)
 
     val density = LocalDensity.current
     val effectiveDesktopUiScale = if (isDesktop) {
-        desktopUiScale.coerceIn(NuvioDesktopMinUiScale, NuvioDesktopMaxUiScale)
+        if (LocalDesktopTvMode.current?.enabled == true) desktopUiScale.coerceIn(.8f, 3.25f)
+        else desktopUiScale.coerceIn(NuvioDesktopMinUiScale, NuvioDesktopMaxUiScale)
     } else {
         NuvioDesktopMinUiScale
     }

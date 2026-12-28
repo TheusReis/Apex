@@ -1,7 +1,10 @@
 package com.nuvio.app.features.player
 
+import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+
+internal val LocalPlayerRouteActive = staticCompositionLocalOf<() -> Boolean> { { true } }
 
 /**
  * Commands the player understands from non-pointer input (keyboard arrows, gamepad).
@@ -25,15 +28,21 @@ internal enum class PlayerCommand {
 }
 
 internal object PlayerControllerBridge {
-    @Volatile
-    private var scope: CoroutineScope? = null
+    private data class Registration(
+        val scope: CoroutineScope,
+        val isActive: () -> Boolean,
+        val handler: (PlayerCommand) -> Boolean,
+    )
 
     @Volatile
-    private var handler: ((PlayerCommand) -> Boolean)? = null
+    private var registration: Registration? = null
 
-    fun register(scope: CoroutineScope?, handler: ((PlayerCommand) -> Boolean)?) {
-        this.scope = scope
-        this.handler = handler
+    fun register(scope: CoroutineScope, isActive: () -> Boolean, handler: (PlayerCommand) -> Boolean): () -> Unit {
+        val current = Registration(scope, isActive, handler)
+        registration = current
+        return {
+            if (registration === current) registration = null
+        }
     }
 
     /**
@@ -42,12 +51,11 @@ internal object PlayerControllerBridge {
      * that an active player took it.
      */
     fun dispatch(command: PlayerCommand): Boolean {
-        val current = handler ?: return false
-        val currentScope = scope
-        if (currentScope == null) {
-            return runCatching { current(command) }.getOrDefault(false)
+        val current = registration ?: return false
+        if (!current.isActive()) return false
+        current.scope.launch {
+            if (registration === current && current.isActive()) current.handler(command)
         }
-        currentScope.launch { current(command) }
         return true
     }
 }

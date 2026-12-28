@@ -2585,4 +2585,21 @@
     <string name="settings_playback_page_up_next">A seguir</string>
     <string name="compose_settings_page_layout">Layout</string>
     <string name="settings_group_you">Você</string>
+    <string name="settings_appearance_tv_mode">Modo TV</string>
+    <string name="settings_appearance_exit_tv_mode">Sair do Modo TV</string>
+    <string name="settings_appearance_tv_mode_description">Use uma interface em tela cheia para TV e controle.</string>
+    <string name="tv_calendar">Calendário</string>
+    <string name="tv_calendar_month">Mês</string>
+    <string name="tv_calendar_agenda">Agenda</string>
+    <string name="tv_calendar_empty">Sem próximos episódios</string>
+    <string name="tv_calendar_previous">Mês anterior</string>
+    <string name="tv_calendar_next">Próximo mês</string>
+    <string name="tv_calendar_updating">Atualizando…</string>
+    <string name="player_tv_episode_completed">Episódio concluído</string>
+    <string name="player_tv_wait_for_host">Aguardando o anfitrião continuar</string>
+    <string name="player_tv_next_countdown">O próximo episódio começa em %1$ds</string>
+    <string name="player_tv_play_next">Assistir próximo episódio</string>
+    <string name="player_tv_back_to_series">Voltar à série</string>
+    <string name="player_tv_restore_credits">Voltar ao player</string>
+    <string name="tv_home_backdrop_description">Escolha o fundo do título em destaque na tela inicial da TV.</string>
 </resources>

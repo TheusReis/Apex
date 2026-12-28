@@ -1,9 +1,16 @@
 package com.nuvio.app.features.settings
 
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import com.nuvio.app.core.ui.tvPadAction
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.nuvio.app.controller.rememberIsControllerNavigationActive
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +31,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.HorizontalDivider
@@ -35,8 +43,13 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -48,6 +61,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -56,6 +70,9 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -69,6 +86,12 @@ import com.nuvio.app.core.ui.NuvioSectionLabel
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioConsumePointerEvents
 import com.nuvio.app.core.ui.nuvioFocusBorder
+import com.nuvio.app.core.ui.focusRingBrush
+import com.nuvio.app.core.ui.themePalette
+import com.nuvio.app.LocalDesktopTvMode
+import com.nuvio.app.ProfileCardShape
+import com.nuvio.app.ProfileControlFill
+import com.nuvio.app.ProfileCardSurface
 import com.nuvio.app.features.home.HomeCatalogSettingsItem
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.settings_homescreen_collection_with_addon
@@ -90,6 +113,10 @@ private fun SettingsCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
+    if (LocalDesktopTvMode.current?.enabled == true) {
+        Column(modifier.fillMaxWidth().background(ProfileCardSurface, ProfileCardShape), content = content)
+        return
+    }
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = tokens.colors.surface,
@@ -113,8 +140,26 @@ internal fun SettingsGroup(
         isTablet = isTablet,
         modifier = modifier,
     ) {
-        Column(content = content)
+        Column(
+            modifier = if (LocalDesktopTvMode.current?.enabled == true) Modifier.padding(6.dp) else Modifier,
+            content = content,
+        )
     }
+}
+
+@Composable
+private fun Modifier.settingsFocus(shape: Shape, tvShape: Shape = shape): Modifier {
+    if (LocalDesktopTvMode.current?.enabled != true) return nuvioFocusBorder(shape)
+    val navigating = rememberIsControllerNavigationActive()
+    var focused by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.nuvio.colors
+    return onFocusChanged { focused = it.isFocused }
+        .then(
+            if (focused && navigating) Modifier
+                .background(colors.textPrimary.copy(alpha = 0.1f), tvShape)
+                .border(2.dp, MaterialTheme.themePalette.focusRingBrush(), tvShape)
+            else Modifier,
+        )
 }
 
 @Composable
@@ -178,8 +223,11 @@ internal fun Modifier.settingsCardSegment(
 @Composable
 internal fun SettingsGroupDivider(isTablet: Boolean) {
     val tokens = MaterialTheme.nuvio
+    val tv = LocalDesktopTvMode.current?.enabled == true
     HorizontalDivider(
-        modifier = Modifier.padding(start = if (isTablet) NuvioTokens.Space.s80 - NuvioTokens.Space.s2 else NuvioTokens.Space.s64 + NuvioTokens.Space.s2),
+        modifier = if (tv) Modifier.padding(horizontal = 10.dp) else Modifier.padding(
+            start = if (isTablet) NuvioTokens.Space.s80 - NuvioTokens.Space.s2 else NuvioTokens.Space.s64 + NuvioTokens.Space.s2,
+        ),
         thickness = tokens.borders.hairline,
         color = tokens.colors.borderSubtle,
     )
@@ -241,20 +289,29 @@ internal fun SettingsSidebarItem(
     val iconChip = if (selected) primary.copy(alpha = tokens.opacity.selected) else Color.Transparent
     val contentColor = if (selected) tokens.colors.textPrimary else tokens.colors.textMuted
 
-    val sidebarItemShape = RoundedCornerShape(NuvioTokens.Space.s10)
+    val tv = LocalDesktopTvMode.current?.enabled == true
+    val sidebarItemShape = if (tv) ProfileCardShape else RoundedCornerShape(NuvioTokens.Space.s10)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = tokens.spacing.listGap, vertical = NuvioTokens.Space.s2)
-            .background(background, sidebarItemShape)
-            .nuvioFocusBorder(sidebarItemShape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = tokens.spacing.screenHorizontal, vertical = tokens.spacing.listGap),
+            .padding(horizontal = if (tv) 0.dp else tokens.spacing.listGap, vertical = NuvioTokens.Space.s2)
+            .background(if (tv && selected) ProfileControlFill else background, sidebarItemShape)
+            .settingsFocus(sidebarItemShape)
+            .semantics { this.selected = selected }
+            .tvPadAction(onSelect = onClick)
+            .then(
+                if (tv) Modifier.clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick,
+                ) else Modifier.clickable(onClick = onClick),
+            )
+            .padding(horizontal = if (tv) 9.dp else tokens.spacing.screenHorizontal, vertical = if (tv) 8.dp else tokens.spacing.listGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
-            modifier = Modifier.size(tokens.icons.xl),
-            color = iconChip,
+            modifier = Modifier.size(if (tv) 20.dp else tokens.icons.xl),
+            color = if (tv) Color.Transparent else iconChip,
             shape = RoundedCornerShape(NuvioTokens.Radius.md),
         ) {
             Row(
@@ -265,11 +322,12 @@ internal fun SettingsSidebarItem(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
+                    modifier = if (tv) Modifier.size(19.dp) else Modifier,
                     tint = if (selected) primary else contentColor,
                 )
             }
         }
-        Spacer(modifier = Modifier.width(tokens.spacing.listGap))
+        Spacer(modifier = Modifier.width(if (tv) 12.dp else tokens.spacing.listGap))
         Text(
             text = label,
             style = MaterialTheme.typography.bodyLarge,
@@ -319,14 +377,16 @@ internal fun SettingsNavigationRow(
     onClick: () -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
-    val iconSize = if (isTablet) 42.dp else 36.dp
-    val verticalPadding = if (isTablet) 16.dp else 14.dp
-    val horizontalPadding = if (isTablet) 20.dp else 16.dp
+    val tv = LocalDesktopTvMode.current?.enabled == true
+    val iconSize = if (tv) 26.dp else if (isTablet) 42.dp else 36.dp
+    val verticalPadding = if (tv) 10.dp else if (isTablet) 16.dp else 14.dp
+    val horizontalPadding = if (tv) 10.dp else if (isTablet) 20.dp else 16.dp
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .nuvioFocusBorder(RoundedCornerShape(NuvioTokens.Space.s4))
+            .then(if (LocalDesktopTvMode.current?.enabled == true) Modifier else Modifier.nuvioFocusBorder(RoundedCornerShape(NuvioTokens.Space.s4)))
+            .tvPadAction(enabled, onClick)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = horizontalPadding, vertical = verticalPadding)
             .alpha(if (enabled) NuvioTokens.Opacity.visible else tokens.opacity.medium),
@@ -343,7 +403,7 @@ internal fun SettingsNavigationRow(
             if (icon != null || iconPainter != null) {
                 Surface(
                     modifier = Modifier.size(iconSize),
-                    color = tokens.colors.accent.copy(alpha = tokens.opacity.pressed),
+                    color = if (tv) ProfileControlFill else tokens.colors.accent.copy(alpha = tokens.opacity.pressed),
                     shape = tokens.shapes.compactCard,
                 ) {
                     Row(
@@ -355,19 +415,20 @@ internal fun SettingsNavigationRow(
                             androidx.compose.foundation.Image(
                                 painter = iconPainter,
                                 contentDescription = null,
-                                modifier = Modifier.size(if (isTablet) 28.dp else 24.dp),
+                                modifier = Modifier.size(if (tv) 16.dp else if (isTablet) 28.dp else 24.dp),
                                 contentScale = ContentScale.Fit,
                             )
                         } else if (icon != null) {
                             Icon(
                                 imageVector = icon,
                                 contentDescription = null,
+                                modifier = if (tv) Modifier.size(16.dp) else Modifier,
                                 tint = tokens.colors.accent,
                             )
                         }
                     }
                 }
-                Spacer(modifier = Modifier.width(if (isTablet) 16.dp else 14.dp))
+                Spacer(modifier = Modifier.width(if (tv) 9.dp else if (isTablet) 16.dp else 14.dp))
             }
             Column {
                 Text(
@@ -388,6 +449,8 @@ internal fun SettingsNavigationRow(
             }
         }
         trailingContent?.invoke(this)
+        if (tv) Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(19.dp),
+            tint = tokens.colors.textMuted)
     }
 }
 
@@ -402,14 +465,18 @@ internal fun SettingsSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
-    val verticalPadding = if (isTablet) 16.dp else 14.dp
+    val tvSettings = LocalDesktopTvMode.current?.enabled == true
+    val verticalPadding = if (tvSettings) 8.dp else if (isTablet) 16.dp else 14.dp
+    val interaction = if (tvSettings) {
+        Modifier.focusProperties { right = FocusRequester.Cancel }.tvPadAction(enabled) { onCheckedChange(!checked) }.toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
+    } else Modifier.clickable(enabled = enabled) { onCheckedChange(!checked) }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .nuvioFocusBorder(RoundedCornerShape(NuvioTokens.Space.s4))
-            .clickable(enabled = enabled) { onCheckedChange(!checked) }
-            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+            .then(if (LocalDesktopTvMode.current?.enabled == true) Modifier else Modifier.nuvioFocusBorder(RoundedCornerShape(NuvioTokens.Space.s4)))
+            .then(interaction)
+            .padding(horizontal = if (tvSettings) 10.dp else horizontalPadding, vertical = verticalPadding),
         horizontalArrangement = Arrangement.Start,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -437,7 +504,7 @@ internal fun SettingsSwitchRow(
         }
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = if (tvSettings) null else onCheckedChange,
             enabled = enabled,
             modifier = Modifier.padding(start = 4.dp),
             colors = SwitchDefaults.colors(
@@ -483,6 +550,7 @@ internal fun SettingsChipRow(
             )
         }
         FlowRow(
+            modifier = Modifier.tvChoiceRow(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             content = chips,
@@ -515,6 +583,7 @@ internal fun HomescreenCatalogRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .tvPadAction { onExpandedChange(!expanded) }
             .clickable { onExpandedChange(!expanded) }
             .padding(horizontal = horizontalPadding, vertical = verticalPadding),
         verticalArrangement = Arrangement.spacedBy(12.dp),

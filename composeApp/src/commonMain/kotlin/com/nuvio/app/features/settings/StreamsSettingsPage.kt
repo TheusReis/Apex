@@ -1,5 +1,6 @@
 package com.nuvio.app.features.settings
 
+import com.nuvio.app.core.ui.tvPadAction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Column
@@ -266,7 +267,7 @@ private fun StreamBackgroundModeDialog(
         )
         StreamBackgroundMode.entries.forEach { mode ->
             Row(
-                modifier = Modifier.fillMaxWidth().selectable(
+                modifier = Modifier.fillMaxWidth().tvPadAction { onModeSelected(mode) }.selectable(
                     selected = mode == selectedMode,
                     role = Role.RadioButton,
                     onClick = { onModeSelected(mode) },

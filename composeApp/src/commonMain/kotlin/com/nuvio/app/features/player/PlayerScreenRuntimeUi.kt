@@ -1,5 +1,7 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.LocalDesktopTvMode
+import com.nuvio.app.controller.ControllerHintToolbar
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -12,10 +14,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import co.touchlab.kermit.Logger
@@ -28,6 +32,7 @@ import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.details.MetaVideo
+import com.nuvio.app.features.details.numberedEpisodesInViewingOrder
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -77,7 +82,9 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
     val runtime = this
     val systemBackRegistration = args.onSystemBackHandlerChanged
     DisposableEffect(runtime, systemBackRegistration) {
-        systemBackRegistration { runtime.requestBack() }
+        systemBackRegistration {
+            if (!runtime.dispatchTvBack()) runtime.requestBack()
+        }
         onDispose { systemBackRegistration(null) }
     }
     val isInPip = rememberIsInPictureInPicture()
@@ -208,9 +215,14 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         releaseInFlight = playerReleaseSurfaceRetention.inFlight,
         desktop = isDesktop,
     )
-    val openingOverlayWanted = playerSettingsUiState.showLoadingOverlay &&
+    val pendingEpisode = openingNextEpisode
+    val episodeOpening = pendingEpisode ?: nextEpisodeOpeningHandoff
+    val failedTvEpisode = failedTvEndEpisode
+    val openingOverlayWanted = episodeOpening != null && errorMessage == null || playerSettingsUiState.showLoadingOverlay &&
         !initialLoadCompleted &&
         errorMessage == null
+    val showDesktopStartupError = LocalDesktopTvMode.current != null &&
+        !initialLoadCompleted && errorMessage != null && failedTvEpisode == null
     val episodeText = if (seasonNumber != null && episodeNumber != null && !episodeTitle.isNullOrBlank()) {
         stringResource(
             Res.string.compose_player_episode_title_format,
@@ -263,7 +275,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             stringResource(Res.string.player_still_watching_countdown, stillWatchingCountdown ?: 0)
         !nextEpisodeForControls.hasAired && !nextEpisodeForControls.unairedMessage.isNullOrBlank() ->
             nextEpisodeForControls.unairedMessage.orEmpty()
-        nextEpisodeAutoPlaySearching -> stringResource(Res.string.player_next_episode_finding_source)
+        nextEpisodeAutoPlaySearching && !useTvControls -> stringResource(Res.string.player_next_episode_finding_source)
         !nextEpisodeAutoPlaySourceName.isNullOrBlank() && nextEpisodeAutoPlayCountdown != null ->
             stringResource(
                 Res.string.player_next_episode_playing_via_countdown,
@@ -272,6 +284,45 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             )
         else -> ""
     }
+    val endParty by PartyRepository.state.collectAsStateWithLifecycle()
+    val endGuest = endParty.party?.let { it.media.key == partyKey && !it.isHost } == true
+    val tvEndScreen = if ((failedTvEpisode != null ||
+            (hasFinishedTvEpisode || tvCreditsPreviewActive) && episodeOpening == null) &&
+        !isInPip && stillWatchingCountdown == null
+    ) {
+        val next = failedTvEpisode ?: nextEpisodeInfo
+        val artwork = next?.thumbnail?.takeIf { it.isNotBlank() }
+        val fallbackArtwork = firstNonBlankUrl(background, poster).orEmpty()
+        PlayerTvEndScreen(
+            series = title,
+            heading = stringResource(
+                if (next == null) Res.string.player_tv_episode_completed else Res.string.player_next_episode,
+            ),
+            episodeNumber = com.nuvio.app.core.i18n.localizedSeasonEpisodeCode(
+                next?.season ?: activeSeasonNumber, next?.episode ?: activeEpisodeNumber,
+            ).orEmpty(),
+            episode = (next?.title ?: activeEpisodeTitle).orEmpty().ifBlank { title },
+            overview = next?.overview.orEmpty(),
+            artwork = firstNonBlankUrl(artwork, activeEpisodeThumbnail.takeIf { next == null }).orEmpty(),
+            fallbackArtwork = fallbackArtwork,
+            blurArtwork = artwork != null && next?.isWatched == false && metaScreenSettingsUiState.blurUnwatchedEpisodes,
+            status = when {
+                endGuest -> stringResource(Res.string.player_tv_wait_for_host)
+                failedTvEpisode != null -> stringResource(Res.string.player_error_unable_to_play_stream)
+                next?.hasAired == false -> next.released?.takeIf { it.isNotBlank() }?.let {
+                    "$airsPrefix ${com.nuvio.app.core.format.formatReleaseDateForDisplay(it)}"
+                } ?: next.unairedMessage.orEmpty()
+                tvEndCountdown != null -> stringResource(Res.string.player_tv_next_countdown, tvEndCountdown ?: 0)
+                else -> ""
+            },
+            playLabel = if (next?.hasAired == true && !endGuest) {
+                stringResource(Res.string.player_tv_play_next)
+            } else "",
+            backLabel = stringResource(Res.string.player_tv_back_to_series),
+            countdownActive = tvEndCountdown != null,
+            creditsPreviewLabel = if (tvCreditsPreviewActive) stringResource(Res.string.player_tv_restore_credits) else "",
+        )
+    } else null
     val partyControls = if (isDesktop) rememberPartyControlsState() else PlayerControlPartyState()
     val playerBadges = if (isDesktop) rememberPlayerBadges() else emptyList()
     val installedSubtitleFonts = remember(showSubtitleModal, subtitleFontsRevision) { if (isDesktop) SubtitleFonts.installed() else emptyList() }
@@ -311,6 +362,9 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         )
     }
     val playerControlsState = PlayerControlsState(
+        tvLayout = LocalDesktopTvMode.current?.enabled == true,
+        tvMoreActionsLabel = stringResource(Res.string.compose_player_more_actions),
+        videoBrightnessLabel = stringResource(Res.string.player_video_settings_brightness),
         chapters = controlChapters,
         chapterTitleEnabled = playerSettingsUiState.chapterTitleEnabled,
         chaptersLabel = stringResource(Res.string.compose_player_chapters),
@@ -458,7 +512,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         themeBorderDefaultColor = themeColors.borderDefault.toCssColorString(),
         themeDangerColor = themeColors.danger.toCssColorString(),
         isPlaying = playbackSnapshot.isPlaying,
-        isLoading = playbackSnapshot.isLoading,
+        isEnded = playbackSnapshotKey == activePlaybackKey && playbackSnapshot.isEnded,
+        isLoading = pendingEpisode != null || playbackSnapshot.isLoading,
         isLocked = playerControlsLocked,
         lockedOverlayVisible = lockedOverlayVisible,
         controlsVisible = controlsVisible && !playerControlsLocked,
@@ -518,17 +573,20 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         party = partyControls,
         badges = playerBadges,
         showOpeningOverlay = openingOverlayWanted,
-        openingArtwork = background ?: poster,
+        searchingNextEpisode = pendingEpisode != null,
+        openingArtwork = episodeOpening?.thumbnail ?: activeEpisodeThumbnail ?: background ?: poster,
         openingLogo = logo,
-        openingTitle = title,
-        openingMessage = if (playerSettingsUiState.showPlayerLoadingStatus) {
+        openingTitle = episodeOpening?.title ?: activeEpisodeTitle ?: title,
+        openingMessage = if (pendingEpisode != null) {
+            stringResource(Res.string.player_next_episode_finding_source)
+        } else if (playerSettingsUiState.showPlayerLoadingStatus) {
             p2pInitialLoadingMessage ?: playerLoadingStatusMessage(
                 showStatus = true,
                 controllerReady = playerController != null,
                 snapshot = playbackSnapshot,
             )
         } else null,
-        openingProgress = p2pInitialLoadingProgress,
+        openingProgress = p2pInitialLoadingProgress.takeIf { pendingEpisode == null },
         skipPromptVisible = nativeSkipInterval != null && !playerControlsLocked,
         skipPromptLabel = if (nativeSkipAction?.skipsToPostCredits == true) {
             stringResource(Res.string.player_skip_to_post_credits)
@@ -538,7 +596,9 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         skipPromptStartMs = ((nativeSkipInterval?.startTime ?: 0.0) * 1000).toLong().coerceAtLeast(0L),
         skipPromptEndMs = nativeSkipAction?.targetMs?.coerceAtLeast(0L) ?: 0L,
         skipPromptDismissed = skipIntervalDismissed,
-        nextEpisodeVisible = nextEpisodeForControls != null && (!playerControlsLocked || stillWatchingCountdown != null),
+        nextEpisodeVisible = pendingEpisode == null && nextEpisodeForControls != null &&
+            (!useTvControls || !endGuest) && (!playerControlsLocked || stillWatchingCountdown != null),
+        tvEndScreen = tvEndScreen,
         nextEpisodeHeaderLabel = if (stillWatchingCountdown != null) {
             stringResource(Res.string.player_still_watching_title)
         } else {
@@ -560,7 +620,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         } else {
             stringResource(Res.string.player_next_episode_unaired)
         },
-        nextEpisodePlayable = nextEpisodeInfo?.hasAired == true,
+        nextEpisodePlayable = pendingEpisode == null && nextEpisodeInfo?.hasAired == true && (!useTvControls || !endGuest),
         nextEpisodeExitLabel = if (stillWatchingCountdown != null) {
             stringResource(Res.string.player_still_watching_exit)
         } else {
@@ -643,6 +703,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         if (renderPlayerSurface) {
             val surfaceSource = currentPlayerSurfaceSource
             val sourceAvailable = surfaceSource != null
+            // Torrent effects use the logical source URL after it resolves to local HTTP.
+            val controllerSourceUrl = activeSourceUrl.takeIf { sourceAvailable }
             PlatformPlayerSurface(
                 sourceUrl = surfaceSource?.sourceUrl.orEmpty(),
                 sourceAvailable = sourceAvailable,
@@ -652,7 +714,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 clearKeys = surfaceSource?.clearKeys,
                 externalSubtitles = surfaceSource?.externalSubtitles.orEmpty(),
                 streamType = surfaceSource?.streamType,
-                modifier = videoModifier,
+                modifier = if (showDesktopStartupError) Modifier.size(1.dp) else videoModifier,
                 playWhenReady = shouldPlay && sourceAvailable,
                 initialPositionMs = surfaceSource?.initialPositionMs,
                 initialPositionRequestKey = surfaceSource?.initialPositionRequestKey,
@@ -675,16 +737,25 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     }
                 },
                 onControllerReady = { controller ->
+                    if (!sourceAvailable || playerController !== controller) choosingTvScene = false
                     playerController = controller.takeIf { sourceAvailable }
                     playerLifecycleController = controller
-                    playerControllerSourceUrl = surfaceSource?.sourceUrl
+                    playerControllerSourceUrl = controllerSourceUrl
                 },
                 onSnapshot = { snapshot ->
+                    val wasEnded = playbackSnapshotKey == activePlaybackKey && playbackSnapshot.isEnded
                     if (!updatePlaybackSnapshot(snapshot)) return@PlatformPlayerSurface
                     refreshAudioTracksIfChanged()
-                    if (!snapshot.isLoading) initialLoadCompleted = true
+                    if (!snapshot.isLoading) {
+                        initialLoadCompleted = true
+                        if (nextEpisodeOpeningHandoff?.videoId == activeVideoId) nextEpisodeOpeningHandoff = null
+                    }
                     if (snapshot.isPlaying && !snapshot.isLoading) UsenetPlayback.onFirstFrame(activeSourceUrl)
-                    if (snapshot.isEnded) {
+                    if (snapshot.isPlaying && !snapshot.isLoading && tvEndTransitionEpisode?.let {
+                            it.season == activeSeasonNumber && it.episode == activeEpisodeNumber
+                        } == true
+                    ) tvEndTransitionEpisode = null
+                    if (snapshot.isEnded && !wasEnded) {
                         shouldPlay = false
                         controlsVisible = !playerControlsLocked
                     }
@@ -802,6 +873,11 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
     val partyState by PartyRepository.state.collectAsStateWithLifecycle()
     val partyActive = partyState.party != null
     val playerBadges = if (isDesktop) emptyList() else rememberPlayerBadges()
+    if (LocalDesktopTvMode.current?.enabled == true && controlsVisible && !isPanelOpen && !isInPip) {
+        Box(Modifier.fillMaxSize().padding(top = 76.dp, end = 24.dp), contentAlignment = Alignment.TopEnd) {
+            ControllerHintToolbar()
+        }
+    }
     LaunchedEffect(folded) {
         if (folded) {
             controlsVisible = true
@@ -977,27 +1053,38 @@ internal fun releaseRetainedPlayerBeforeNavigation(
     }
 }
 
-internal fun PlayerScreenRuntime.requestBack() {
+internal fun PlayerScreenRuntime.dispatchTvBack(): Boolean {
+    if (!useTvControls || isPanelOpen) return false
+    if (dismissNextEpisodeOpening()) return true
+    if ((!initialLoadCompleted || errorMessage != null) && failedTvEndEpisode == null) return false
+    return playerController?.dispatchTvPlaybackInput(TvPlaybackInput.Back) == true
+}
+
+internal fun PlayerScreenRuntime.requestBack(toSeries: Boolean = false) {
+    if (dismissNextEpisodeOpening()) return
+    if (playerReleaseSurfaceRetention.inFlight) return
     flushWatchProgress()
     val exitingController = playerLifecycleController
-    args.onBack { afterRelease, releaseFailed ->
+    val back = if (toSeries) args.onBackToSeries else args.onBack
+    back { afterRelease, releaseFailed ->
         val releaseAttemptId = playerReleaseSurfaceRetention.begin()
+        fun finishExit() {
+            if (!playerReleaseSurfaceRetention.finish(releaseAttemptId)) return
+            if (playerLifecycleController === exitingController) playerLifecycleController = null
+            if (playerController === exitingController) playerController = null
+            afterRelease()
+        }
         try {
             releaseRetainedPlayerBeforeNavigation(
                 controller = exitingController,
-                navigateBack = {
-                    if (!playerReleaseSurfaceRetention.finish(releaseAttemptId)) {
+                navigateBack = ::finishExit,
+                onReleaseFailed = { message ->
+                    // A failed open may be stuck in native creation. Its worker owns cleanup,
+                    // so the source picker can return even if the startup surface cannot release.
+                    if (isDesktop && !initialLoadCompleted) {
+                        finishExit()
                         return@releaseRetainedPlayerBeforeNavigation
                     }
-                    if (playerLifecycleController === exitingController) {
-                        playerLifecycleController = null
-                    }
-                    if (playerController === exitingController) {
-                        playerController = null
-                    }
-                    afterRelease()
-                },
-                onReleaseFailed = { message ->
                     if (!playerReleaseSurfaceRetention.finish(releaseAttemptId)) {
                         return@releaseRetainedPlayerBeforeNavigation
                     }
@@ -1089,8 +1176,13 @@ internal fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: 
                 controlsActivityTick += 1
             }
         }
+        "tvSceneChoice" -> {
+            choosingTvScene = value > 0 && !playerControlsLocked
+            if (choosingTvScene) controlsVisible = true
+            controlsActivityTick += 1
+        }
         "hideChrome" -> {
-            controlsVisible = false
+            if (!choosingTvScene) controlsVisible = false
         }
         "keepChromeVisible" -> {
             controlsVisible = true
@@ -1170,10 +1262,22 @@ internal fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: 
         }
         "submitIntroCommit" -> submitIntroFromPlayerControls()
         "skipInterval" -> activeSkipInterval?.let { skipInterval(it) }
+        "cancelTvEndAutoplay" -> if (hasFinishedTvEpisode || tvCreditsPreviewActive) cancelTvEndAutoplay()
+        "restoreTvCredits" -> if (tvCreditsPreviewActive) restoreTvCreditsPlayer()
+        "backFromTvEnd" -> if (hasFinishedTvEpisode || tvCreditsPreviewActive || failedTvEndEpisode != null) {
+            cancelTvEndAutoplay()
+            cancelNextEpisodeAutoPlay()
+            requestBack(toSeries = true)
+        }
         "playNextEpisode" -> {
-            if (stillWatchingCountdown != null) {
+            val failedEpisode = failedTvEndEpisode
+            if (failedEpisode != null) {
+                if (!tvEndGuest()) playerMetaVideos.firstOrNull { it.id == failedEpisode.videoId }?.let {
+                    requestEpisodeStreamsForPlayerControls(it, forceRefresh = true)
+                }
+            } else if (stillWatchingCountdown != null) {
                 if (!partyBlocksControl()) onStillWatchingContinue()
-            } else if (nextEpisodeInfo?.hasAired == true && !nextEpisodeAutoPlaySearching && nextEpisodeAutoPlayCountdown == null) {
+            } else if (nextEpisodeInfo?.hasAired == true) {
                 if (!partyBlocksControl()) playNextEpisode()
             }
         }
@@ -1937,8 +2041,9 @@ private fun PlayerScreenRuntime.buildPlayerControlEpisodeItems(): List<PlayerCon
     val items = mutableListOf<PlayerControlEpisodeItem>()
     // byVideoId is a computed property that regroups every progress entry, so read it once.
     val progressByVideoId = watchProgressUiState.byVideoId
-    for ((index, video) in playerMetaVideos.withIndex()) {
-        if (video.season == null && video.episode == null) continue
+    // Addons can send a season's episodes out of order, so list them in viewing order. Each item
+    // keeps its index in playerMetaVideos, which "selectEpisode" uses to find the episode.
+    for ((index, video) in playerMetaVideos.numberedEpisodesInViewingOrder()) {
         val episodeVideoId = buildPlaybackVideoId(
             parentMetaId = parentMetaId,
             seasonNumber = video.season,
@@ -2083,7 +2188,7 @@ private fun BoxScope.RenderPlaybackOverlays(
             stillWatchingCountdown = stillWatchingCountdown,
             onContinueStillWatching = { if (!partyBlocksControl()) onStillWatchingContinue() },
             onExitStillWatching = { exitFromStillWatching() },
-            errorMessage = errorMessage,
+            errorMessage = errorMessage.takeIf { failedTvEndEpisode == null },
             onDismissError = { requestBack() },
         )
     }

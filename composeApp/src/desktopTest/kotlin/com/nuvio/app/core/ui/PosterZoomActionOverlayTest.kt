@@ -5,6 +5,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -22,11 +26,45 @@ import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import org.junit.Rule
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class PosterZoomActionOverlayTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun fiveActionsFitAtTvScale() = checkActions(900, 576, horizontal = true)
+
+    @Test
+    fun fiveActionsFitUltrawide() = checkActions(900, 377, horizontal = true)
+
+    @Test
+    fun narrowWindowKeepsVerticalLayout() = checkActions(450, 576, horizontal = false)
+
+    private fun checkActions(width: Int, height: Int, horizontal: Boolean) {
+        val anchor = PosterZoomAnchor(Rect(0f, 0f, 320f, 180f), null, 12.dp)
+        val actions = List(5) { PosterZoomOverlayAction(Icons.Default.Info, "Action $it") {} }
+        val haze = HazeState()
+        compose.setContent {
+            Box(Modifier.size(width.dp, height.dp).testTag("root")) {
+                NuvioPosterZoomActionOverlay(
+                    imageUrl = null,
+                    title = "Backrooms: Um Não-Lugar",
+                    subtitle = "Filme",
+                    anchor = anchor,
+                    actions = actions,
+                    hazeState = haze,
+                    onDismissed = {},
+                )
+            }
+        }
+        compose.waitForIdle()
+        val root = compose.onNodeWithTag("root").fetchSemanticsNode().boundsInRoot
+        val last = compose.onNodeWithText("Action 4").fetchSemanticsNode().boundsInRoot
+        assertEquals(horizontal, last.left > root.center.x, "Action placement: $last in $root")
+        assertTrue(last.height > 0 && last.bottom < root.bottom - 8f, "Last action $last in $root")
+    }
 
     @Test
     fun wideRowCardIsLiftedWithoutStretching() {

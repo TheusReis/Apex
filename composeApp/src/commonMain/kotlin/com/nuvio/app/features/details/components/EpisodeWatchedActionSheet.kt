@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.PlayArrow
@@ -67,6 +68,7 @@ fun EpisodeWatchedActionSheet(
     showPlayManually: Boolean = false,
     onPlayManually: (() -> Unit)? = null,
     ratingMedia: TrackingMediaReference? = null,
+    onGaps: (() -> Unit)? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val coroutineScope = rememberCoroutineScope()
@@ -123,6 +125,10 @@ fun EpisodeWatchedActionSheet(
                                 onToggleWatched()
                                 dismiss()
                             },
+                        )
+                        if (onGaps != null) NuvioBottomSheetActionRow(
+                            icon = Icons.Default.History, title = "Trechos sem registro",
+                            onClick = { dismiss(); onGaps() },
                         )
                         if (canMarkPreviousEpisodes) {
                             NuvioBottomSheetActionRow(

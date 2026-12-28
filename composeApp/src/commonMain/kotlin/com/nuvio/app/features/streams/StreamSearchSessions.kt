@@ -52,6 +52,7 @@ internal class StreamSearchTargets(
     val usenetSource: UsenetStreamSource? = null,
     /** The debrid account streams are checked with, as the checked streams are kept with the search. */
     val debridConfiguration: String = LocalDebridAvailabilityService.cacheCheckConfiguration(),
+    val preferredAddons: Set<String> = emptySet(),
 ) {
     val totalTasks: Int
         get() = streamAddons.size + serverSources.size + pluginProviderGroups.sumOf { it.scrapers.size } +
@@ -237,7 +238,8 @@ private fun CoroutineScope.launchStreamSearchTasks(
     onCompletion: (StreamLoadCompletion) -> Unit,
 ) {
     val log = Logger.withTag("StreamSearch")
-    targets.streamAddons.forEach { addon ->
+    // Start preferred requests first without changing display order or shared search identity.
+    targets.streamAddons.sortedByDescending { it.addonName in targets.preferredAddons }.forEach { addon ->
         launch {
             val url = buildAddonResourceUrl(
                 manifestUrl = addon.manifest.transportUrl,

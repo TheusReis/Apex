@@ -34,11 +34,40 @@ sealed interface SettingsDestinationRoute : AppRoute {
 data object TabsRoute : AppRoute
 
 @Serializable
+data object TvCalendarRoute : AppRoute
+
+@Serializable
+data object SocialRoute : AppRoute
+
+@Serializable
+data object HtpcProfileRoute : AppRoute
+
+@Serializable
+data object SocialOwnProfileRoute : AppRoute
+
+@Serializable
+data object CinemaRoute : AppRoute
+
+@Serializable
+data object TrophyRoomRoute : AppRoute
+
+@Serializable
+data class CinemaCollectionRoute(val profileId: Int, val collectionId: Int) : AppRoute
+
+@Serializable
 data class DetailRoute(
     val type: String,
     val id: String,
     override val title: String? = null,
+    val episodeFocus: DetailEpisodeFocus? = null,
 ) : AppRoute
+
+@Serializable
+data class DetailEpisodeFocus(
+    val videoId: String,
+    val seasonNumber: Int?,
+    val episodeNumber: Int?,
+)
 
 @Serializable
 data class PersonDetailRoute(

@@ -15,6 +15,13 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.nuvio.app.controller.LocalControllerGroupKey
+import com.nuvio.app.controller.isControllerNodeFocused
+import com.nuvio.app.controller.ControllerManager
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
@@ -43,6 +50,7 @@ fun HomeCollectionRowSection(
     modifier: Modifier = Modifier,
     sectionPadding: Dp? = null,
     animateGifs: Boolean = true,
+    onFolderFocused: ((CollectionFolder) -> Unit)? = null,
     onFolderClick: ((collectionId: String, folderId: String) -> Unit)? = null,
 ) {
     if (collection.folders.isEmpty()) return
@@ -53,6 +61,7 @@ fun HomeCollectionRowSection(
             modifier = modifier.fillMaxWidth(),
             sectionPadding = sectionPadding,
             animateGifs = animateGifs,
+            onFolderFocused = onFolderFocused,
             onFolderClick = onFolderClick,
         )
     } else {
@@ -62,6 +71,7 @@ fun HomeCollectionRowSection(
                 modifier = Modifier.fillMaxWidth(),
                 sectionPadding = homeSectionHorizontalPaddingForWidth(maxWidth.value),
                 animateGifs = animateGifs,
+                onFolderFocused = onFolderFocused,
                 onFolderClick = onFolderClick,
             )
         }
@@ -74,11 +84,13 @@ private fun HomeCollectionRowSectionContent(
     modifier: Modifier,
     sectionPadding: Dp,
     animateGifs: Boolean,
+    onFolderFocused: ((CollectionFolder) -> Unit)?,
     onFolderClick: ((collectionId: String, folderId: String) -> Unit)?,
 ) {
     NuvioShelfSection(
         title = collection.title,
         entries = collection.folders,
+        focusGroup = "home_collection_${collection.id}",
         modifier = modifier,
         headerHorizontalPadding = sectionPadding,
         rowContentPadding = PaddingValues(horizontal = sectionPadding),
@@ -86,6 +98,8 @@ private fun HomeCollectionRowSectionContent(
     ) { folder ->
         CollectionFolderCard(
             folder = folder,
+            focusId = "folder_${collection.id}_${folder.id}",
+            onFocused = onFolderFocused?.let { cb -> { cb(folder) } },
             animateGifs = animateGifs,
             onClick = onFolderClick?.let { { it(collection.id, folder.id) } },
         )
@@ -95,6 +109,8 @@ private fun HomeCollectionRowSectionContent(
 @Composable
 private fun CollectionFolderCard(
     folder: CollectionFolder,
+    focusId: String,
+    onFocused: (() -> Unit)?,
     modifier: Modifier = Modifier,
     animateGifs: Boolean = true,
     onClick: (() -> Unit)? = null,
@@ -108,24 +124,55 @@ private fun CollectionFolderCard(
 
     when (shape) {
         PosterShape.Poster -> {
-            cardWidth = basePosterWidthDp.dp
             aspectRatio = 0.675f
+            cardWidth = if (onFocused != null) continueWatchingLandscapeCardHeight(basePosterWidthDp) * aspectRatio
+                else basePosterWidthDp.dp
         }
         PosterShape.Landscape -> {
-            cardWidth = landscapePosterWidth(basePosterWidthDp)
+            cardWidth = if (onFocused != null) continueWatchingLandscapeCardWidth(basePosterWidthDp)
+                else landscapePosterWidth(basePosterWidthDp)
             aspectRatio = PosterLandscapeAspectRatio
         }
         PosterShape.Square -> {
-            cardWidth = basePosterWidthDp.dp
+            cardWidth = if (onFocused != null) continueWatchingLandscapeCardHeight(basePosterWidthDp)
+                else basePosterWidthDp.dp
             aspectRatio = 1f
         }
     }
 
+    val group = LocalControllerGroupKey.current
+    val focused = isControllerNodeFocused(if (group.isNullOrEmpty()) focusId else "$focusId@$group")
     val shapeCorner = RoundedCornerShape(posterCardStyle.cornerRadiusDp.dp)
+    val latestFocus = rememberUpdatedState(onFocused)
+    // A shelf can enter under a stationary cursor during scrolling.
+    val deliberateHover = if (onFocused == null) Modifier else Modifier.pointerInput(focusId) {
+        awaitPointerEventScope {
+            var selected = false
+            var previous: androidx.compose.ui.geometry.Offset? = null
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull() ?: continue
+                val last = previous
+                previous = change.position
+                if (event.type == PointerEventType.Exit || event.type == PointerEventType.Scroll) selected = false
+                if (selected || event.type != PointerEventType.Move) continue
+                if (change.type == PointerType.Mouse && !change.pressed && change.position != last) {
+                    latestFocus.value?.invoke()
+                    selected = true
+                }
+            }
+        }
+    }
     Column(
         modifier = Modifier
             .nuvioFocusBorder(shapeCorner)
-            .posterCardClickable(onClick = onClick, onLongClick = null)
+            .then(deliberateHover)
+            .posterCardClickable(
+                onClick = onClick, onLongClick = null, focusId = focusId,
+                onFocused = onFocused?.let { select ->
+                    { if (ControllerManager.isNavigationActive.value) select() }
+                },
+            )
             .then(modifier)
             .width(cardWidth),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -159,6 +206,7 @@ private fun CollectionFolderCard(
                             contentDescription = folder.title,
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop,
+                            controllerFocused = focused,
                             animateIfPossible = animateGifs &&
                                 isAnimatedCollectionFolderImage(folder, imageUrl) &&
                                 LocalScreenActive.current,

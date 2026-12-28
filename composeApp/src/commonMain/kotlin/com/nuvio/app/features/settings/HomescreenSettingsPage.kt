@@ -43,6 +43,12 @@ import com.nuvio.app.features.home.HomeCatalogSettingsItem
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.components.HomeEmptyStateCard
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.settings_meta_background_mode
+import nuvio.composeapp.generated.resources.tv_home_backdrop_description
+import androidx.compose.runtime.collectAsState
+import com.nuvio.app.features.details.MetaScreenBackgroundMode
+import com.nuvio.app.features.details.MetaScreenSettingsRepository
+import com.nuvio.app.core.ui.Chip
 import nuvio.composeapp.generated.resources.action_retry
 import nuvio.composeapp.generated.resources.action_reset
 import nuvio.composeapp.generated.resources.layout_hide_unreleased
@@ -99,6 +105,24 @@ internal fun LazyListScope.homescreenSettingsContent(
             isTablet = isTablet,
         ) {
             SettingsGroup(isTablet = isTablet) {
+                if (com.nuvio.app.LocalDesktopTvMode.current?.enabled == true) {
+                    androidx.compose.runtime.LaunchedEffect(Unit) { MetaScreenSettingsRepository.ensureLoaded() }
+                    val selected = MetaScreenSettingsRepository.uiState.collectAsState().value.tvHomeBackground
+                    SettingsChipRow(
+                        title = stringResource(Res.string.settings_meta_background_mode),
+                        description = stringResource(Res.string.tv_home_backdrop_description),
+                        isTablet = isTablet,
+                    ) {
+                        MetaScreenBackgroundMode.entries.forEach { mode ->
+                            Chip(
+                                label = stringResource(mode.labelRes),
+                                selected = selected == mode,
+                                onClick = { MetaScreenSettingsRepository.setTvHomeBackground(mode) },
+                            )
+                        }
+                    }
+                    SettingsGroupDivider(isTablet = isTablet)
+                }
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_homescreen_show_hero),
                     description = stringResource(Res.string.settings_homescreen_show_hero_description),

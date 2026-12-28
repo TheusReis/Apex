@@ -138,6 +138,7 @@ internal data class SeriesPrimaryAction(
     val episodeTitle: String?,
     val episodeThumbnail: String?,
     val resumePositionMs: Long?,
+    val isUpNext: Boolean = false,
 )
 
 internal fun MetaDetails.seriesPrimaryAction(
@@ -269,6 +270,7 @@ private fun WatchedItem.toDomainWatchedRecord(): WatchingWatchedRecord =
 private fun WatchingSeriesPrimaryAction.toLegacySeriesPrimaryAction(): SeriesPrimaryAction =
     SeriesPrimaryAction(
         label = label,
+        isUpNext = isUpNext,
         videoId = videoId,
         seasonNumber = seasonNumber,
         episodeNumber = episodeNumber,

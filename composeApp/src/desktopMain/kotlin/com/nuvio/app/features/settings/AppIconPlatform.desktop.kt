@@ -1,6 +1,7 @@
 package com.nuvio.app.features.settings
 
 import com.nuvio.app.core.storage.DesktopStorage
+import com.nuvio.app.ApexName
 import com.nuvio.app.features.player.desktop.DesktopHostOs
 import java.nio.file.Files
 import java.nio.file.Path
@@ -11,7 +12,7 @@ internal actual object AppIconPlatform {
     actual val isSupported: Boolean = true
     actual val requiresCloseConfirmation: Boolean = true
 
-    private val store = DesktopStorage.store("nuvio_app_icon")
+    private val store = DesktopStorage.store(if (DesktopHostOs.current == DesktopHostOs.WINDOWS) "apex_app_icon" else "nuvio_app_icon")
     private const val selectedIconKey = "selected_icon"
     private const val selectedIconKeyKey = "selected_icon_key"
 
@@ -44,7 +45,7 @@ internal actual object AppIconPlatform {
             runCatching {
                 Thread.sleep(900)
                 val appHome = System.getProperty("compose.application.home")?.let { Paths.get(it) }
-                val installedLauncher = appHome?.parent?.resolve("Nuvio.exe")
+                val installedLauncher = appHome?.parent?.resolve("$ApexName.exe")
                 val parentLauncher = ProcessHandle.current().parent().orElse(null)?.info()?.command()?.orElse(null)?.let { Paths.get(it) }
                 val currentLauncher = ProcessHandle.current().info().command().orElse(null)?.let { Paths.get(it) }
                 val launcher = sequenceOf(installedLauncher, parentLauncher, currentLauncher).filterNotNull().firstOrNull(Files::isRegularFile)

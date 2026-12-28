@@ -416,6 +416,10 @@ internal fun StreamAutoPlaySource.labelRes(pluginsEnabled: Boolean): StringResou
 internal val StreamAutoPlayMode.labelRes: StringResource
     get() = when (this) {
         StreamAutoPlayMode.MANUAL -> Res.string.settings_playback_stream_selection_mode_manual
+        StreamAutoPlayMode.SMART_BALANCED -> Res.string.smart_stream_balanced
+        StreamAutoPlayMode.SMART_QUALITY -> Res.string.smart_stream_quality
+        StreamAutoPlayMode.SMART_FAST -> Res.string.smart_stream_fast
+        StreamAutoPlayMode.SMART_PT_BR -> Res.string.smart_stream_pt_br
         StreamAutoPlayMode.FIRST_STREAM -> Res.string.settings_playback_stream_selection_mode_first_stream
         StreamAutoPlayMode.REGEX_MATCH -> Res.string.settings_playback_stream_selection_mode_regex
     }

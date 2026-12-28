@@ -1,6 +1,13 @@
 package com.nuvio.app
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
@@ -53,7 +60,11 @@ internal fun LaunchScreen(
         }
     }
     Box(modifier = modifier) {
-        AnimatedVisibility(
+        if (LocalApexBrand.current) {
+            Box(Modifier.fillMaxSize().background(Brush.radialGradient(
+                0f to Color(0xFF30201D), .43f to Color(0xFF171517), 1f to Color(0xFF090A0D)
+            )))
+        } else AnimatedVisibility(
             visible = backdropVisible,
             enter = fadeIn(tween(NuvioTokens.Motion.cinematicMillis)),
             exit = fadeOut(tween(NuvioTokens.Motion.slowMillis)),
@@ -83,6 +94,19 @@ internal fun LaunchScreen(
 
 @Composable
 private fun LoadingContent() {
+    if (LocalApexBrand.current) {
+        val pulse = rememberInfiniteTransition(label = "apex_loading").animateFloat(
+            initialValue = 0f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(920), RepeatMode.Reverse), label = "apex_pulse")
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            AppBrandWordmark(contentDescription = ApexName, modifier = Modifier.height(74.dp).graphicsLayer {
+                alpha = .65f + .35f * pulse.value
+                scaleX = .96f + .04f * pulse.value
+                scaleY = scaleX
+            })
+        }
+        return
+    }
     val indicatorState = remember { MutableTransitionState(false).apply { targetState = true } }
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -90,8 +114,8 @@ private fun LoadingContent() {
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             AppBrandWordmark(
-                contentDescription = stringResource(Res.string.app_brand_name),
-                modifier = Modifier.height(44.dp),
+                contentDescription = if (LocalApexBrand.current) ApexName else stringResource(Res.string.app_brand_name),
+                modifier = Modifier.height(if (LocalApexBrand.current) 74.dp else 44.dp),
             )
             Spacer(modifier = Modifier.height(MaterialTheme.nuvio.spacing.sectionGap))
             AnimatedVisibility(

@@ -22,6 +22,8 @@ import com.nuvio.app.core.poster.CustomPosterFallbackInterceptor
 import com.nuvio.app.core.ui.CardDepthStyleRepository
 import com.nuvio.app.core.ui.LocalCardDepthStyleUiState
 import com.nuvio.app.core.ui.LocalPosterCardStyleUiState
+import com.nuvio.app.core.ui.PosterCardStyleUiState
+import com.nuvio.app.core.ui.CardDepthStyleUiState
 import com.nuvio.app.core.ui.NativeProfileSwitcherController
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.core.ui.PosterCardStyleRepository
@@ -128,16 +130,27 @@ internal fun AppEnvironment(content: @Composable () -> Unit) {
     }.collectAsState()
     val isControllerNavigationActive by ControllerManager.isNavigationActive.collectAsState()
 
+    val tvEnabled = LocalDesktopTvMode.current?.enabled == true
     BoxWithConstraints(modifier = Modifier.fillMaxSize().nuvioTrackFocusPresence()) {
         NuvioTheme(
-            appTheme = selectedTheme,
-            amoled = amoledEnabled,
+            appTheme = if (tvEnabled) com.nuvio.app.core.ui.AppTheme.WHITE else selectedTheme,
+            amoled = !tvEnabled && amoledEnabled,
             customThemeColors = customThemeColors,
-            desktopUiScale = desktopUiScaleForWindow(maxWidth.value, maxHeight.value),
+            desktopUiScale = if (tvEnabled) {
+                val automaticScale = minOf(maxWidth.value / 910f, maxHeight.value / 560f).coerceIn(1f, 2.5f)
+                automaticScale * (LocalTvInterfaceScale.current.percent / 100f)
+            } else {
+                desktopUiScaleForWindow(maxWidth.value, maxHeight.value)
+            },
         ) {
             CompositionLocalProvider(
-                LocalPosterCardStyleUiState provides posterCardStyleUiState,
-                LocalCardDepthStyleUiState provides cardDepthStyleUiState,
+                LocalPosterCardStyleUiState provides if (tvEnabled) remember {
+                    PosterCardStyleUiState(hideLabelsEnabled = true, hoverPreviewTrailerSoundEnabled = true,
+                        hoverPreviewTrailerStartSeconds = 2)
+                } else posterCardStyleUiState,
+                LocalCardDepthStyleUiState provides if (tvEnabled) remember {
+                    CardDepthStyleUiState(enabled = true, edgeStrength = 12, sheenStrength = 7, edgeCoverage = 0)
+                } else cardDepthStyleUiState,
                 LocalIsControllerNavigationActive provides isControllerNavigationActive,
             ) {
                 PlatformKeyboardNavigationHost()

@@ -1,4 +1,5 @@
 const partyButton = document.getElementById("partyButton");
+const tvPartyButton = document.getElementById("tvPartyButton");
 const partyPill = document.getElementById("partyPill");
 const partyPillStack = document.getElementById("partyPillStack");
 const partyPillText = document.getElementById("partyPillText");
@@ -42,6 +43,8 @@ const partySwitchSettleMs = 1500;
 
 let partyPillKey = "";
 let partyPanelKey = "";
+let partyPanelWasActive = false;
+let partyStartPending = false;
 let partyKnownMemberIds = null;
 let partyCopiedUntil = 0;
 let partyCopiedTimer = 0;
@@ -192,10 +195,12 @@ const updatePartyBadge = (badge, count) => {
 const renderPartyChrome = () => {
   const party = currentParty();
   const title = partyLabel("title", "Watch party");
-  partyButton.hidden = !party.available;
-  partyButton.classList.toggle("party-active", Boolean(party.active));
-  partyButton.setAttribute("aria-label", title);
-  partyButton.setAttribute("title", title);
+  for (const button of [partyButton, tvPartyButton]) {
+    button.hidden = !party.available;
+    button.classList.toggle("party-active", Boolean(party.active));
+    button.setAttribute("aria-label", title);
+    button.setAttribute("title", title);
+  }
 
   const members = partyMembers();
   const message = String(party.pillMessage || "").trim();
@@ -280,8 +285,15 @@ const buildPartyStart = party => {
   if (note) {
     content.appendChild(partyElement("p", "party-note", note));
   } else {
-    const start = partyButtonElement(partyLabel("startAction"), "primary party-start-action", "start", () => send("partyStart", 0));
-    if (party.busy) {
+    const start = partyButtonElement(partyLabel("startAction"), "primary party-start-action", "start", () => {
+      if (state.tvLayout) {
+        if (partyStartPending) return;
+        partyStartPending = true;
+        renderPartyModal();
+      }
+      send("partyStart", 0);
+    });
+    if (party.busy || partyStartPending) {
       start.disabled = true;
       start.prepend(partyElement("span", "party-spinner"));
     }
@@ -303,13 +315,10 @@ const buildPartyCode = party => {
     header.appendChild(status);
   }
   const copied = partyCopiedUntil > Date.now();
-  header.appendChild(partyIconButton(
-    copied ? "icon-check" : "icon-copy",
-    partyLabel("copyInvite"),
-    copied ? "done" : "",
-    "copy",
-    copyPartyInvite,
-  ));
+  const copyLabel = partyLabel("copyInvite", "Copy invite");
+  header.appendChild(state.tvLayout
+    ? partyButtonElement(copyLabel, "", "copy", copyPartyInvite)
+    : partyIconButton(copied ? "icon-check" : "icon-copy", copyLabel, copied ? "done" : "", "copy", copyPartyInvite));
   section.appendChild(header);
   const slots = partyElement("div", "party-code-slots");
   const code = String(party.code || "");
@@ -702,6 +711,8 @@ const onPartyModalOpened = () => {
 
 const partyPanelSignature = party => JSON.stringify({
   ...party,
+  tvLayout: Boolean(state.tvLayout),
+  startPending: partyStartPending,
   chat: null,
   pillMessage: "",
   pillPinned: false,
@@ -724,6 +735,8 @@ const renderPartyModal = () => {
   const key = partyPanelSignature(party);
   if (key === partyPanelKey) return;
   partyPanelKey = key;
+  const roomOpened = Boolean(party.active) && !partyPanelWasActive;
+  partyPanelWasActive = Boolean(party.active);
   const focusKey = document.activeElement && partyBody.contains(document.activeElement)
     ? document.activeElement.dataset.partyFocus
     : "";
@@ -734,7 +747,15 @@ const renderPartyModal = () => {
   if (focusKey) {
     const target = Array.from(partyBody.querySelectorAll("[data-party-focus]"))
       .find(element => element.dataset.partyFocus === focusKey);
-    if (target) target.focus({ preventScroll: true });
+    if (target && !target.disabled) {
+      target.focus({ preventScroll: true });
+      return;
+    }
+  }
+  if (state.tvLayout && !partyModal.hidden && !chatTab &&
+      (roomOpened || !partyModal.contains(document.activeElement)) && !isPartyConfirmOpen()) {
+    const target = partyBody.querySelector('[data-party-focus="copy"], [data-party-focus="start"]');
+    if (target && !target.disabled) tvFocus(target);
   }
 };
 
@@ -746,6 +767,7 @@ const onPartyModalClosed = () => {
   resetPartyChatList();
   closePartyConfirm();
   partyPanelKey = "";
+  partyPanelWasActive = false;
   partyKnownMemberIds = null;
 };
 
@@ -753,7 +775,9 @@ const applyPartyControls = previous => {
   const party = currentParty();
   const before = previous && typeof previous === "object" ? previous : {};
   const message = String(party.message || "").trim();
-  if ((Number(party.messageToken) || 0) !== (Number(before.messageToken) || 0) && message) {
+  const newMessage = (Number(party.messageToken) || 0) !== (Number(before.messageToken) || 0);
+  if (party.active || (before.busy && !party.busy) || newMessage) partyStartPending = false;
+  if (newMessage && message) {
     showPlayerToast(message, { icon: "icon-party", durationMs: partyMessageDurationMs });
   }
   if ((Number(party.panelToken) || 0) !== (Number(before.panelToken) || 0) && activeModal !== "party" && !state.isInPip) {
@@ -815,11 +839,13 @@ if (window.ResizeObserver) {
   }).observe(partyChatViewport);
 }
 
-partyButton.addEventListener("click", event => {
-  event.stopPropagation();
-  noteChromeActivity(true);
-  openPlayerModal("party");
-});
+for (const button of [partyButton, tvPartyButton]) {
+  button.addEventListener("click", event => {
+    event.stopPropagation();
+    noteChromeActivity(true);
+    openPlayerModal("party");
+  });
+}
 
 partyPill.addEventListener("click", event => {
   event.stopPropagation();

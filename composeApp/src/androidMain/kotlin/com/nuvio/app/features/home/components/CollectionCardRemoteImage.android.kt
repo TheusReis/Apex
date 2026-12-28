@@ -16,6 +16,7 @@ internal actual fun CollectionCardRemoteImage(
     modifier: Modifier,
     contentScale: ContentScale,
     animateIfPossible: Boolean,
+    controllerFocused: Boolean,
 ) {
     val context = LocalContext.current
     val request: ImageRequest = remember(context, imageUrl) {

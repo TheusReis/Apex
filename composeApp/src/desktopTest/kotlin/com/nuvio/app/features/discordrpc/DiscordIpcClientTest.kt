@@ -3,6 +3,7 @@ package com.nuvio.app.features.discordrpc
 import com.nuvio.app.AppScreenTab
 import com.nuvio.app.core.ui.PresenceSnapshot
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -40,7 +41,7 @@ class DiscordIpcClientTest {
                     positionMs = 600_000L,
                     durationMs = 3_600_000L,
                 ),
-            ),
+            ).map { it.toDiscordActivity() },
         ) { published += it }
 
         assertEquals(1, opened)
@@ -48,7 +49,9 @@ class DiscordIpcClientTest {
         val sent = pipe.setActivityRequests.map { it["args"]!!.jsonObject["activity"]!!.jsonObject }
         assertEquals(3, sent.size)
         assertEquals("Browsing Home", sent[0].text("details"))
-        assertEquals("Dune: Prophecy", sent[1].text("name"))
+        if (com.nuvio.app.isWindows) assertEquals("Apex", sent[0].text("name"))
+        assertEquals(if (com.nuvio.app.isWindows) "Apex" else "Dune: Prophecy", sent[1].text("name"))
+        assertEquals("Dune: Prophecy", sent[1].text("details"))
         assertTrue("assets" in sent[1])
         val retry = sent[2]
         assertFalse("name" in retry)

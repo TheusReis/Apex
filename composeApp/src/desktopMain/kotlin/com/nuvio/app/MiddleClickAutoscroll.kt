@@ -3,6 +3,10 @@ package com.nuvio.app
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import com.nuvio.app.controller.ControllerManager
+import com.nuvio.app.controller.DesktopPadRouter
+import com.nuvio.app.core.ui.blankCursor
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -75,12 +79,15 @@ internal fun MiddleClickAutoscroll(content: @Composable () -> Unit) {
     }
     var active by remember { mutableStateOf<Autoscroll?>(null) }
     val windowInfo = LocalWindowInfo.current
+    val navigating by ControllerManager.isNavigationActive.collectAsState()
+    val hidePointer = navigating && !DesktopPadRouter.pointerActive
+    val icon = if (hidePointer) remember { PointerIcon(blankCursor) } else active?.icon ?: PointerIcon.Default
 
     Box(
         propagateMinConstraints = true,
         modifier = Modifier
             .fillMaxSize()
-            .pointerHoverIcon(active?.icon ?: PointerIcon.Default, overrideDescendants = active != null)
+            .pointerHoverIcon(icon, overrideDescendants = hidePointer || active != null)
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {

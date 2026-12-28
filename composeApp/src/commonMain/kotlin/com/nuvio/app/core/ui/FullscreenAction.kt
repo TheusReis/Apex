@@ -1,5 +1,7 @@
 package com.nuvio.app.core.ui
 
+import com.nuvio.app.LocalDesktopTvMode
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -46,7 +48,7 @@ internal fun FullscreenActionButton(
     containerColor: Color = Color.Transparent,
     contentColor: Color = MaterialTheme.colorScheme.onBackground,
 ) {
-    if (!isFullscreenActionSupported) return
+    if (!isFullscreenActionSupported || LocalDesktopTvMode.current?.enabled == true) return
 
     val isActive = isFullscreenActionActive()
     val label = stringResource(

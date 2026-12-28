@@ -1,5 +1,6 @@
 package com.nuvio.app.features.settings
 
+import com.nuvio.app.core.ui.tvPadAction
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -82,7 +83,7 @@ internal fun AppearanceThemePicker(
         Column(verticalArrangement = Arrangement.spacedBy(themeSpacing)) {
             themes.chunked(themeColumns).forEach { rowThemes ->
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().tvChoiceRow(),
                     horizontalArrangement = Arrangement.spacedBy(themeSpacing),
                 ) {
                     rowThemes.forEach { theme ->
@@ -124,6 +125,7 @@ private fun ThemeChip(
     Column(
         modifier = modifier
             .clip(tokens.shapes.compactCard)
+            .tvPadAction(onSelect = onClick)
             .selectable(selected = isSelected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = NuvioTokens.Space.s4, vertical = NuvioTokens.Space.s8),
         horizontalAlignment = Alignment.CenterHorizontally,

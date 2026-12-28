@@ -199,6 +199,7 @@ internal fun LazyListScope.advancedSettingsContent(
                 isTablet = isTablet,
             ) {
                 SettingsGroup(isTablet = isTablet) {
+                    if (!com.nuvio.app.isDesktop) PadSettingsRow(isTablet)
                     SettingsSwitchRow(
                         title = stringResource(Res.string.settings_advanced_controller_sounds),
                         description = stringResource(Res.string.settings_advanced_controller_sounds_description),

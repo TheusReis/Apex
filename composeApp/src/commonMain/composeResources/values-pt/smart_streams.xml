@@ -1,0 +1,10 @@
+<resources>
+    <string name="smart_stream_balanced">Equilibrada</string>
+    <string name="smart_stream_balanced_description">Prioriza português, boa resolução e arquivos de tamanho moderado.</string>
+    <string name="smart_stream_quality">Máxima qualidade</string>
+    <string name="smart_stream_quality_description">Prioriza 4K, remux e HDR. Pode consumir mais internet.</string>
+    <string name="smart_stream_fast">Início rápido</string>
+    <string name="smart_stream_fast_description">Prefere fontes prontas e arquivos menores, até mesmo em resolução inferior.</string>
+    <string name="smart_stream_pt_br">Dublado em português</string>
+    <string name="smart_stream_pt_br_description">Prioriza áudio identificado como português. Se não encontrar, usa a melhor alternativa.</string>
+</resources>

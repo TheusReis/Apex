@@ -5,6 +5,9 @@ import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.StringResource
 
+internal fun brandedIconResource(icon: AppIconOption, apex: Boolean): DrawableResource =
+    if (apex && icon == AppIconOption.ORIGINAL) Res.drawable.apex_app_icon else icon.transparentPreviewResource
+
 internal val AppIconOption.labelResource: StringResource
     get() = when (this) {
         AppIconOption.ORIGINAL -> Res.string.settings_appearance_app_icon_original

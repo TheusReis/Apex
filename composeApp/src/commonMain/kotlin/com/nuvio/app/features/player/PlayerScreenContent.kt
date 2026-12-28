@@ -94,14 +94,53 @@ internal fun PlayerScreenContent(args: PlayerScreenArgs) {
     val runtime = remember { PlayerScreenRuntime(args) }
     runtime.args = args
     val controllerScope = rememberCoroutineScope()
+    val tvLayout = com.nuvio.app.LocalDesktopTvMode.current?.enabled == true
+    runtime.useTvControls = tvLayout
+    val routeActive = LocalPlayerRouteActive.current
+    val isRouteActive = routeActive()
 
     // While the player is on screen, keyboard arrows and the gamepad drive playback (seek, volume,
     // play/pause, modals) instead of moving focus around the hidden app shell behind it.
-    DisposableEffect(runtime, controllerScope) {
-        PlayerControllerBridge.register(controllerScope) { command ->
+    DisposableEffect(runtime, controllerScope, tvLayout, routeActive, isRouteActive) {
+        if (!isRouteActive) return@DisposableEffect onDispose {}
+        val unregisterCommands = PlayerControllerBridge.register(controllerScope, routeActive) { command ->
             runtime.handlePlayerControllerCommand(command)
         }
-        ControllerFocusEngine.setPlayerEventHandler { event ->
+        val stickShortcut = TvPlayerRightStickShortcut()
+        val unregisterEvents = ControllerFocusEngine.registerPlayerEventHandler(routeActive) controllerInput@{ event ->
+            if (runtime.openingNextEpisode != null) {
+                if (event is ControllerEvent.ButtonPressed && event.button == XboxButton.B) {
+                    runtime.dismissNextEpisodeOpening()
+                }
+                return@controllerInput true
+            }
+            if (tvLayout && event is ControllerEvent.ButtonPressed && event.button == XboxButton.B) {
+                return@controllerInput runtime.dispatchTvBack() || PlayerControllerBridge.dispatch(PlayerCommand.Back)
+            }
+            if (tvLayout && event is ControllerEvent.AnalogScroll) {
+                if (!runtime.isPanelOpen) {
+                    val input = stickShortcut.update(event)
+                    if (input != null && runtime.playerController?.dispatchTvPlaybackInput(input) != true) {
+                        when (input) {
+                            TvPlaybackInput.VolumeUp -> PlayerControllerBridge.dispatch(PlayerCommand.VolumeUp)
+                            TvPlaybackInput.VolumeDown -> PlayerControllerBridge.dispatch(PlayerCommand.VolumeDown)
+                            else -> Unit
+                        }
+                    }
+                } else {
+                    stickShortcut.reset()
+                }
+                return@controllerInput true
+            }
+            if (tvLayout && event is ControllerEvent.ButtonPressed && event.button in
+                setOf(XboxButton.X, XboxButton.Y, XboxButton.Menu, XboxButton.View)
+            ) return@controllerInput true
+            if (tvLayout && !runtime.isPanelOpen) {
+                val input = event.toTvPlaybackInput()
+                if (input != null && runtime.playerController?.dispatchTvPlaybackInput(input) == true) {
+                    return@controllerInput true
+                }
+            }
             when (event) {
                 is ControllerEvent.Navigate -> {
                     val handled = when (event.direction) {
@@ -122,14 +161,18 @@ internal fun PlayerScreenContent(args: PlayerScreenArgs) {
                     XboxButton.RB, XboxButton.RT -> PlayerControllerBridge.dispatch(PlayerCommand.SeekForward)
                     XboxButton.Menu -> PlayerControllerBridge.dispatch(PlayerCommand.Episodes)
                     XboxButton.View -> PlayerControllerBridge.dispatch(PlayerCommand.Sources)
+                    XboxButton.RS -> if (runtime.nextEpisodeInfo?.hasAired == true && !runtime.partyBlocksControl()) {
+                        runtime.playNextEpisode()
+                        true
+                    } else false
                     else -> false
                 }
                 else -> false
             }
         }
         onDispose {
-            ControllerFocusEngine.setPlayerEventHandler(null)
-            PlayerControllerBridge.register(null, null)
+            unregisterEvents()
+            unregisterCommands()
         }
     }
 
@@ -266,4 +309,59 @@ internal fun PlayerScreenContent(args: PlayerScreenArgs) {
             dockPartyPanel = dockPartyPanel,
         )
     }
+}
+
+internal class TvPlayerRightStickShortcut {
+    private val clock = kotlin.time.TimeSource.Monotonic.markNow()
+    private var lastInput: TvPlaybackInput? = null
+    private var nextRepeatMs = 0L
+
+    fun update(
+        event: ControllerEvent.AnalogScroll,
+        nowMs: Long = clock.elapsedNow().inWholeMilliseconds,
+    ): TvPlaybackInput? {
+        val vertical = kotlin.math.abs(event.dy)
+        val horizontal = kotlin.math.abs(event.dx)
+        if (maxOf(vertical, horizontal) < 0.55f || vertical == horizontal) {
+            reset()
+            return null
+        }
+        val input = if (horizontal > vertical) {
+            if (event.dx < 0f) TvPlaybackInput.BrightnessDown else TvPlaybackInput.BrightnessUp
+        } else {
+            if (event.dy < 0f) TvPlaybackInput.VolumeUp else TvPlaybackInput.VolumeDown
+        }
+        if (input == lastInput && nowMs < nextRepeatMs) return null
+        lastInput = input
+        nextRepeatMs = nowMs + 240L
+        return input
+    }
+
+    fun reset() {
+        lastInput = null
+    }
+}
+
+internal fun ControllerEvent.toTvPlaybackInput(): TvPlaybackInput? = when (this) {
+    is ControllerEvent.Navigate -> when (direction) {
+        ControllerDirection.Left -> if (isRepeat) TvPlaybackInput.HoldLeft else TvPlaybackInput.Left
+        ControllerDirection.Right -> if (isRepeat) TvPlaybackInput.HoldRight else TvPlaybackInput.Right
+        ControllerDirection.Up -> TvPlaybackInput.Up
+        ControllerDirection.Down -> TvPlaybackInput.Down
+    }
+    is ControllerEvent.ButtonPressed -> when (button) {
+        XboxButton.A -> TvPlaybackInput.Select
+        XboxButton.B -> TvPlaybackInput.Back
+        XboxButton.LB -> TvPlaybackInput.SeekBack
+        XboxButton.RB -> TvPlaybackInput.SeekForward
+        XboxButton.LT -> TvPlaybackInput.PreviewBack
+        XboxButton.RT -> TvPlaybackInput.PreviewForward
+        else -> null
+    }
+    is ControllerEvent.ButtonReleased -> when (button) {
+        XboxButton.LT -> TvPlaybackInput.ReleasePreviewBack
+        XboxButton.RT -> TvPlaybackInput.ReleasePreviewForward
+        else -> null
+    }
+    else -> null
 }

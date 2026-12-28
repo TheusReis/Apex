@@ -36,6 +36,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
+import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import nuvio.composeapp.generated.resources.*
@@ -55,9 +60,79 @@ object MetaDetailsRepository {
     private var activeRequestKey: String? = null
     private val cachedMetaByRequestKey = mutableMapOf<String, CachedMetaEntry>()
 
+    private class WarmRequest(val key: String, val profile: Int, val work: Deferred<Pair<String, String>?>)
+    private var warm: WarmRequest? = null
+    private var detailJob: Job? = null
+
+    private var ahead: WarmRequest? = null
+
+    // Look ahead by one card. The same request can be claimed by the focused card.
+    internal suspend fun preloadHero(type: String, id: String): MetaDetails? {
+        if (ServerItemRef.isServerId(id) || type !in setOf("movie", "series")) return null
+        val key = "$type:$id"
+        val profile = ProfileRepository.activeProfileId
+        if (warm?.key == key) return null
+        ahead?.work?.cancel()
+        val request = startWarm(key, type, id)
+        ahead = request
+        val payload = request.work.await()?.second ?: return null
+        if (ahead !== request || profile != ProfileRepository.activeProfileId) return null
+        return withContext(Dispatchers.Default) { runCatching { MetaDetailsParser.parse(payload) }.getOrNull() }
+    }
+
+    internal fun stopHeroPreload() {
+        ahead?.work?.cancel()
+        ahead = null
+    }
+
+    private fun startWarm(key: String, type: String, id: String) = WarmRequest(key, ProfileRepository.activeProfileId, scope.async(Dispatchers.Default) {
+            try {
+                withTimeoutOrNull(FETCH_TIMEOUT_MS) {
+                    val lookup = resolveMetaLookupId(id, type)
+                    val provider = findMetaManifests(AddonRepository.uiState.value, type, lookup)
+                        .firstOrNull() ?: return@withTimeoutOrNull null
+                    val url = buildAddonResourceUrl(
+                        manifestUrl = provider.transportUrl, resource = "meta", type = type, id = lookup,
+                    )
+                    url to fetchAddonResponseText(url)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        })
+    // Only warm the first enabled provider. Opening the title takes over the same HTTP call.
+    internal suspend fun warmDetails(type: String, id: String, onPreview: (MetaDetails) -> Unit) {
+        val key = "$type:$id"
+        if (key in cachedMetaByRequestKey || ServerItemRef.isServerId(id) || type !in setOf("movie", "series")) return
+        val request = ahead?.takeIf { it.key == key && it.profile == ProfileRepository.activeProfileId }
+            ?.also { ahead = null } ?: startWarm(key, type, id)
+        warm?.work?.cancel()
+        warm = request
+        try {
+            val payload = request.work.await()?.second
+            if (payload != null && warm === request) {
+                val preview = withContext(Dispatchers.Default) {
+                    runCatching { MetaDetailsParser.parse(payload) }.getOrNull()
+                }
+                if (preview != null && warm === request && request.profile == ProfileRepository.activeProfileId) {
+                    onPreview(preview)
+                }
+            }
+            awaitCancellation()
+        } finally {
+            if (warm === request) {
+                warm = null
+                request.work.cancel()
+            }
+        }
+    }
+
     fun load(type: String, id: String) {
         log.d { "load() called — type=$type id=$id" }
         val requestKey = "$type:$id"
+        if (activeRequestKey != requestKey) detailJob?.cancel()
         ServerItemRef.parse(id)?.let { ref ->
             loadServerMeta(requestKey, ref)
             return
@@ -93,7 +168,7 @@ object MetaDetailsRepository {
                 meta = cachedBaseMeta,
             )
 
-            scope.launch {
+            detailJob = scope.launch {
                 val enrichedMeta = withContext(Dispatchers.Default) {
                     enrichForMetaScreen(
                         requestKey = requestKey,
@@ -104,6 +179,7 @@ object MetaDetailsRepository {
                         settingsFingerprint = metaScreenSettingsFingerprint,
                     )
                 }
+                if (activeRequestKey != requestKey) return@launch
                 _uiState.value = MetaDetailsUiState(meta = enrichedMeta.withUnreleasedFilter())
                 activeRequestKey = requestKey
             }
@@ -124,12 +200,16 @@ object MetaDetailsRepository {
         activeRequestKey = requestKey
         _uiState.value = MetaDetailsUiState(isLoading = true)
 
-        scope.launch {
+        val pending = warm?.takeIf { it.key == requestKey && it.profile == ProfileRepository.activeProfileId }
+        if (pending != null) warm = null
+        detailJob = scope.launch {
             val metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
             val manifests = findReadyMetaManifests(type = type, id = metaLookupId)
+            if (activeRequestKey != requestKey) return@launch
 
             if (manifests.isEmpty()) {
                 val tmdbMeta = tryFetchTmdbFallbackMeta(type = type, id = id)
+                if (activeRequestKey != requestKey) return@launch
                 if (tmdbMeta != null) {
                     publishLoadedMeta(
                         requestKey = requestKey,
@@ -150,10 +230,28 @@ object MetaDetailsRepository {
                 return@launch
             }
 
-            for (manifest in manifests) {
+            for ((index, manifest) in manifests.withIndex()) {
                 val result = withContext(Dispatchers.Default) {
-                    tryFetchMeta(manifest, type, metaLookupId, includeMdbList = false)
+                    tryFetchMeta(
+                        manifest,
+                        type,
+                        metaLookupId,
+                        includeMdbList = false,
+                        hasNextProvider = index < manifests.lastIndex,
+                        prefetched = if (index == 0) pending?.work else null,
+                    ) { base ->
+                        // Render the addon's details while optional TMDB data is in flight.
+                        withContext(Dispatchers.Main) {
+                            if (activeRequestKey == requestKey) {
+                                _uiState.value = MetaDetailsUiState(
+                                    isLoading = true,
+                                    meta = base.withUnreleasedFilter(),
+                                )
+                            }
+                        }
+                    }
                 }
+                if (activeRequestKey != requestKey) return@launch
                 if (result != null) {
                     publishLoadedMeta(
                         requestKey = requestKey,
@@ -168,6 +266,7 @@ object MetaDetailsRepository {
             }
 
             val tmdbMeta = tryFetchTmdbFallbackMeta(type = type, id = id)
+            if (activeRequestKey != requestKey) return@launch
             if (tmdbMeta != null) {
                 publishLoadedMeta(
                     requestKey = requestKey,
@@ -201,6 +300,11 @@ object MetaDetailsRepository {
     }
 
     fun clear() {
+        stopHeroPreload()
+        detailJob?.cancel()
+        warm?.work?.cancel()
+        warm = null
+        DetailPreviews.selected = null
         activeRequestKey = null
         cachedMetaByRequestKey.clear()
         _uiState.value = MetaDetailsUiState()
@@ -245,7 +349,7 @@ object MetaDetailsRepository {
             isLoading = true,
             meta = cachedMetaByRequestKey[requestKey]?.baseMeta,
         )
-        scope.launch {
+        detailJob = scope.launch {
             val result = runCatching { ServerCatalog.details(ref) }
             if (activeRequestKey != requestKey) return@launch
             result.fold(
@@ -279,6 +383,9 @@ object MetaDetailsRepository {
         type: String,
         id: String,
         includeMdbList: Boolean,
+        hasNextProvider: Boolean = false,
+        prefetched: Deferred<Pair<String, String>?>? = null,
+        onBaseMeta: (suspend (MetaDetails) -> Unit)? = null,
     ): MetaDetails? {
         val url = buildAddonResourceUrl(
             manifestUrl = manifest.transportUrl,
@@ -290,9 +397,14 @@ object MetaDetailsRepository {
         return try {
             TmdbSettingsRepository.ensureLoaded()
             log.d { "Fetching meta from: $url" }
-            val payload = fetchAddonResponseText(url)
+            val payload = prefetched?.await()?.takeIf { it.first == url }?.second ?: if (hasNextProvider) {
+                withTimeoutOrNull(FETCH_TIMEOUT_MS) { fetchAddonResponseText(url) } ?: return null
+            } else {
+                fetchAddonResponseText(url)
+            }
             log.d { "Raw payload length=${payload.length}, first 500 chars: ${payload.take(500)}" }
             val result = MetaDetailsParser.parse(payload)
+            onBaseMeta?.invoke(result)
             val tmdbEnriched = withTimeoutOrNull(TMDB_ENRICH_TIMEOUT_MS) {
                 TmdbMetadataService.enrichMeta(
                     meta = result,
@@ -385,6 +497,7 @@ object MetaDetailsRepository {
         mdbListSettings: com.nuvio.app.features.mdblist.MdbListSettings,
         metaScreenSettingsFingerprint: String,
     ) {
+        DetailPreviews.save(requestKey, meta)
         val cachedEntry = CachedMetaEntry(baseMeta = meta)
         cachedMetaByRequestKey[requestKey] = cachedEntry
 
@@ -412,6 +525,7 @@ object MetaDetailsRepository {
             metaScreenMeta = enrichedMeta,
             metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
         )
+        if (activeRequestKey != requestKey) return
         _uiState.value = MetaDetailsUiState(meta = enrichedMeta.withUnreleasedFilter())
         activeRequestKey = requestKey
     }

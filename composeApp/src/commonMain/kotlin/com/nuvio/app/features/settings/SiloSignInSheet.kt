@@ -94,15 +94,24 @@ internal fun SiloSignInSheet(
         })
     }
     val state by flow.state.collectAsStateWithLifecycle()
+    val tvMode = com.nuvio.app.LocalDesktopTvMode.current?.enabled == true
+    val dismiss: () -> Unit = {
+        if (!state.busy) {
+            flow.close()
+            onDismiss()
+        }
+    }
 
     LaunchedEffect(flow) { flow.start() }
     DisposableEffect(flow) { onDispose { flow.stop() } }
 
     NuvioModalBottomSheet(
-        onDismissRequest = {
-            if (!state.busy) {
-                flow.close()
-                onDismiss()
+        onDismissRequest = dismiss,
+        onBack = {
+            if (!state.busy) when {
+                tvMode && state.step == SiloSignInStep.PIN && state.profiles.size > 1 -> flow.backToProfiles()
+                tvMode && state.step != SiloSignInStep.ADDRESS && state.step != SiloSignInStep.FINDING -> flow.backToAddress()
+                else -> dismiss()
             }
         },
         sheetState = sheetState,
@@ -225,7 +234,9 @@ private fun CodeStep(state: SiloSignInState, flow: SiloSignInFlow) {
     if (server.passwordSignIn) {
         SignInTextButton(stringResource(Res.string.silo_use_password), enabled = !state.busy) { flow.usePassword() }
     }
-    SignInTextButton(stringResource(Res.string.action_back), enabled = !state.busy) { flow.backToAddress() }
+    if (com.nuvio.app.LocalDesktopTvMode.current?.enabled != true) {
+        SignInTextButton(stringResource(Res.string.action_back), enabled = !state.busy) { flow.backToAddress() }
+    }
 }
 
 @Composable
@@ -281,7 +292,9 @@ private fun PasswordStep(state: SiloSignInState, flow: SiloSignInFlow) {
     if (server.codeSignIn) {
         SignInTextButton(stringResource(Res.string.silo_use_code), enabled = !state.busy) { flow.useCode() }
     }
-    SignInTextButton(stringResource(Res.string.action_back), enabled = !state.busy) { flow.backToAddress() }
+    if (com.nuvio.app.LocalDesktopTvMode.current?.enabled != true) {
+        SignInTextButton(stringResource(Res.string.action_back), enabled = !state.busy) { flow.backToAddress() }
+    }
 }
 
 @Composable

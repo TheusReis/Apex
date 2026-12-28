@@ -13,6 +13,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import com.nuvio.app.core.ui.tvFocusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -84,6 +85,7 @@ internal fun ProviderFilterRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .tvFocusGroup(horizontal = true)
             .nuvioDesktopDragScroll(scrollState)
             .horizontalScroll(scrollState)
             .padding(contentPadding),
@@ -183,9 +185,8 @@ private fun FilterChip(
             }
             .height(36.dp)
             .clip(chipShape)
-            .nuvioFocusBorder(chipShape)
             .background(containerColor)
-            .nuvioFocusBorder(RoundedCornerShape(16.dp))
+            .nuvioFocusBorder(chipShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,

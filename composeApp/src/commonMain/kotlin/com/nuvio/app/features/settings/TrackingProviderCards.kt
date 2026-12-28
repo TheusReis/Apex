@@ -1,5 +1,6 @@
 package com.nuvio.app.features.settings
 
+import com.nuvio.app.core.ui.tvPadAction
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -76,6 +77,7 @@ import com.nuvio.app.features.trakt.traktBrandPainter
 import com.nuvio.app.features.watchprogress.WatchProgressSourceCoordinator
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.apex_device_help
 import nuvio.composeapp.generated.resources.action_cancel
 import nuvio.composeapp.generated.resources.settings_simkl_authorization_expired
 import nuvio.composeapp.generated.resources.settings_simkl_authorization_revoked
@@ -209,13 +211,15 @@ internal fun TrackingProviderCards(
 }
 
 @Composable
-private fun TraktProviderCard(
+internal fun TraktProviderCard(
     uiState: TraktAuthUiState,
     modifier: Modifier,
+    setup: Boolean = false,
 ) {
     val usesDeviceCodeFlow = uiState.usesDeviceCodeFlow
     TrackingProviderCard(
         brand = TrackingBrand.TRAKT,
+        setup = setup,
         mode = uiState.mode.toTrackingConnectionCardMode(),
         credentialsConfigured = uiState.credentialsConfigured,
         isLoading = uiState.isLoading,
@@ -234,7 +238,7 @@ private fun TraktProviderCard(
         ),
         approvalDescription = stringResource(
             if (usesDeviceCodeFlow) {
-                Res.string.settings_trakt_device_instructions
+                if (com.nuvio.app.LocalApexBrand.current) Res.string.apex_device_help else Res.string.settings_trakt_device_instructions
             } else {
                 Res.string.settings_trakt_approval_redirect
             },
@@ -367,6 +371,7 @@ internal fun TrackingProviderCard(
     onSyncRequested: (() -> Unit)? = null,
     onInfoRequested: (() -> Unit)? = null,
     onDisconnect: () -> Unit,
+    setup: Boolean = false,
 ) {
     val tokens = MaterialTheme.nuvio
     val clipboardManager = LocalClipboardManager.current
@@ -388,7 +393,7 @@ internal fun TrackingProviderCard(
     Box(
         modifier = modifier
             .clip(tokens.shapes.card)
-            .background(brand.cardBrush(), tokens.shapes.card)
+            .background(if (setup) Brush.linearGradient(listOf(Color(0xFF27282D), Color(0xFF191A1E))) else brand.cardBrush(), tokens.shapes.card)
             .border(
                 width = tokens.borders.hairline,
                 color = Color.White.copy(alpha = 0.2f),
@@ -602,6 +607,7 @@ private fun TrackingApprovalCode(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .tvPadAction(onSelect = onCopy)
             .clickable(onClick = onCopy),
         shape = RoundedCornerShape(NuvioTokens.Radius.md),
         color = Color.White.copy(alpha = 0.12f),

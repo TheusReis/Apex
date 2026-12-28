@@ -12,6 +12,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.LocalApexBrand
+import com.nuvio.app.ProfileWhite
+import com.nuvio.app.ProfileMuted
+import com.nuvio.app.htpcText
 import com.nuvio.app.core.build.AppVersionPolicy
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_about_based_on_version_format
@@ -37,11 +41,14 @@ internal fun SettingsAttribution(
             modifier = Modifier.height(if (isTablet) 10.dp else 8.dp),
         )
 
+        val apex = LocalApexBrand.current
+        val secondary = if (apex) ProfileMuted else MaterialTheme.colorScheme.onSurfaceVariant
+        val originalCredit = stringResource(Res.string.compose_about_made_with)
         Text(
-            text = stringResource(Res.string.compose_about_made_with),
+            text = if (apex) htpcText("Desenvolvido por TheusReis", "Developed by TheusReis") else originalCredit,
             modifier = Modifier.fillMaxWidth(),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = if (apex) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodySmall,
+            color = if (apex) ProfileWhite else secondary,
             textAlign = TextAlign.Center,
         )
         Text(
@@ -52,18 +59,33 @@ internal fun SettingsAttribution(
             ),
             modifier = Modifier.fillMaxWidth(),
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = secondary,
             textAlign = TextAlign.Center,
         )
-        AppVersionPolicy.basedOnVersionName?.let { basedOnVersionName ->
+        val baseVersion = AppVersionPolicy.basedOnVersionName
+        if (apex) {
+            Spacer(Modifier.height(18.dp))
+            val versionSuffix = baseVersion?.let { " $it" }.orEmpty()
             Text(
-                text = stringResource(
-                    Res.string.compose_about_based_on_version_format,
-                    basedOnVersionName,
-                ),
+                text = htpcText("Baseado no Nuvio", "Based on Nuvio") + versionSuffix,
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.titleSmall,
+                color = ProfileWhite,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = originalCredit,
                 modifier = Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = secondary,
+                textAlign = TextAlign.Center,
+            )
+        } else if (baseVersion != null) {
+            Text(
+                text = stringResource(Res.string.compose_about_based_on_version_format, baseVersion),
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.bodySmall,
+                color = secondary,
                 textAlign = TextAlign.Center,
             )
         }

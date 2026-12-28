@@ -39,13 +39,15 @@ import org.jetbrains.compose.resources.getString
 
 object TraktAuthRepository : TrackingAuthProvider {
     private const val BASE_URL = "https://api.trakt.tv"
-    private const val AUTHORIZE_URL = "https://trakt.tv/oauth/authorize"
-    private const val DEVICE_ACTIVATE_URL = "https://trakt.tv/activate"
+    private const val AUTH_URL = "https://auth.trakt.tv"
+    private const val AUTHORIZE_URL = "$AUTH_URL/oauth/authorize"
+    private const val DEVICE_ACTIVATE_URL = "$AUTH_URL/activate"
     private const val API_VERSION = "2"
 
     private val log = Logger.withTag("TraktAuth")
     private val json = Json {
         ignoreUnknownKeys = true
+        explicitNulls = false
         encodeDefaults = true
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -121,8 +123,14 @@ object TraktAuthRepository : TrackingAuthProvider {
         return _uiState.value
     }
 
+    internal fun storedAuthenticatedUsername(profileId: Int): String? =
+        TraktAuthStorage.loadPayload(profileId)?.let { payload ->
+            runCatching { json.decodeFromString<TraktAuthState>(payload) }.getOrNull()
+                ?.takeIf { it.isAuthenticated }?.username?.takeIf { it.isNotBlank() }
+        }
+
     fun hasRequiredCredentials(): Boolean =
-        TraktConfig.CLIENT_ID.isNotBlank() && TraktConfig.CLIENT_SECRET.isNotBlank()
+        TraktConfig.CLIENT_ID.isNotBlank() && (isDesktop || TraktConfig.CLIENT_SECRET.isNotBlank())
 
     fun onConnectRequested(profileId: Int = ProfileRepository.activeProfileId): String? {
         ensureLoaded(profileId)
@@ -284,7 +292,7 @@ object TraktAuthRepository : TrackingAuthProvider {
         )
         val response = runCatching {
             postTraktJson<TraktDeviceCodeResponse>(
-                url = "$BASE_URL/oauth/device/code",
+                url = "$AUTH_URL/oauth/device/code",
                 body = body,
             )
         }.onFailure { error ->
@@ -454,11 +462,11 @@ object TraktAuthRepository : TrackingAuthProvider {
             TraktDeviceTokenRequest(
                 code = deviceCode,
                 clientId = TraktConfig.CLIENT_ID,
-                clientSecret = TraktConfig.CLIENT_SECRET,
+                clientSecret = TraktConfig.CLIENT_SECRET.takeIf { it.isNotBlank() },
             ),
         )
         val response = postTraktJson<TraktTokenResponse>(
-            url = "$BASE_URL/oauth/device/token",
+            url = "$AUTH_URL/oauth/device/token",
             body = body,
         )
         response.body?.takeIf { response.isSuccessful }?.let { token ->
@@ -549,14 +557,14 @@ object TraktAuthRepository : TrackingAuthProvider {
             TraktAuthorizationCodeRequest(
                 code = code,
                 clientId = TraktConfig.CLIENT_ID,
-                clientSecret = TraktConfig.CLIENT_SECRET,
+                clientSecret = TraktConfig.CLIENT_SECRET.takeIf { it.isNotBlank() },
                 redirectUri = TraktConfig.REDIRECT_URI,
             ),
         )
 
         val response = runCatching {
             httpPostJsonWithHeaders(
-                url = "$BASE_URL/oauth/token",
+                url = "$AUTH_URL/oauth/token",
                 body = body,
                 headers = emptyMap(),
             )
@@ -618,12 +626,12 @@ object TraktAuthRepository : TrackingAuthProvider {
                 TraktRevokeRequest(
                     token = token,
                     clientId = TraktConfig.CLIENT_ID,
-                    clientSecret = TraktConfig.CLIENT_SECRET,
+                    clientSecret = TraktConfig.CLIENT_SECRET.takeIf { it.isNotBlank() },
                 ),
             )
             runCatching {
                 httpPostJsonWithHeaders(
-                    url = "$BASE_URL/oauth/revoke",
+                    url = "$AUTH_URL/oauth/revoke",
                     body = body,
                     headers = emptyMap(),
                 )
@@ -658,7 +666,7 @@ object TraktAuthRepository : TrackingAuthProvider {
             TraktRefreshTokenRequest(
                 refreshToken = refreshToken,
                 clientId = TraktConfig.CLIENT_ID,
-                clientSecret = TraktConfig.CLIENT_SECRET,
+                clientSecret = TraktConfig.CLIENT_SECRET.takeIf { it.isNotBlank() },
                 redirectUri = TraktConfig.REDIRECT_URI,
             ),
         )
@@ -666,7 +674,7 @@ object TraktAuthRepository : TrackingAuthProvider {
         val response = runCatching {
             httpRequestRaw(
                 method = "POST",
-                url = "$BASE_URL/oauth/token",
+                url = "$AUTH_URL/oauth/token",
                 body = body,
                 headers = mapOf(
                     "Accept" to "application/json",
@@ -889,7 +897,7 @@ private sealed interface TraktDeviceTokenResult {
 private data class TraktAuthorizationCodeRequest(
     @SerialName("code") val code: String,
     @SerialName("client_id") val clientId: String,
-    @SerialName("client_secret") val clientSecret: String,
+    @SerialName("client_secret") val clientSecret: String?,
     @SerialName("redirect_uri") val redirectUri: String,
     @SerialName("grant_type") val grantType: String = "authorization_code",
 )
@@ -913,7 +921,7 @@ private data class TraktDeviceCodeResponse(
 private data class TraktDeviceTokenRequest(
     val code: String,
     @SerialName("client_id") val clientId: String,
-    @SerialName("client_secret") val clientSecret: String,
+    @SerialName("client_secret") val clientSecret: String?,
 )
 
 @Serializable
@@ -926,7 +934,7 @@ private data class TraktOAuthErrorResponse(
 private data class TraktRefreshTokenRequest(
     @SerialName("refresh_token") val refreshToken: String,
     @SerialName("client_id") val clientId: String,
-    @SerialName("client_secret") val clientSecret: String,
+    @SerialName("client_secret") val clientSecret: String?,
     @SerialName("redirect_uri") val redirectUri: String,
     @SerialName("grant_type") val grantType: String = "refresh_token",
 )
@@ -935,7 +943,7 @@ private data class TraktRefreshTokenRequest(
 private data class TraktRevokeRequest(
     @SerialName("token") val token: String,
     @SerialName("client_id") val clientId: String,
-    @SerialName("client_secret") val clientSecret: String,
+    @SerialName("client_secret") val clientSecret: String?,
 )
 
 @Serializable

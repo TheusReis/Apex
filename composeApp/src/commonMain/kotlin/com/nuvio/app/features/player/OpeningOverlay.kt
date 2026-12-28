@@ -117,7 +117,12 @@ internal fun OpeningOverlay(
             )
         }
 
-        NuvioBackButton(
+        if (com.nuvio.app.LocalDesktopTvMode.current?.enabled == true) {
+            com.nuvio.app.controller.TvControllerBackHint(
+                label = stringResource(Res.string.compose_player_close),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(horizontal = 20.dp, vertical = 12.dp),
+            )
+        } else NuvioBackButton(
             onClick = onBack,
             modifier = Modifier
                 .align(Alignment.TopEnd)

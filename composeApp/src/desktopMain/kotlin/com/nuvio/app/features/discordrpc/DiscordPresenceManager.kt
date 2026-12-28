@@ -1,9 +1,15 @@
 package com.nuvio.app.features.discordrpc
 
+import com.nuvio.app.ApexName
+import com.nuvio.app.isWindows
+
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.ui.AppPresenceState
 import com.nuvio.app.core.ui.PresenceSnapshot
 import com.nuvio.app.features.settings.DiscordRichPresenceRepository
+import com.nuvio.app.features.settings.AppLanguage
+import com.nuvio.app.features.settings.ThemeSettingsRepository
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -19,13 +25,18 @@ import kotlinx.coroutines.runBlocking
 internal class DiscordDisconnected : Exception()
 
 // Publishes each distinct presence update. Throws DiscordDisconnected when the connection drops.
+internal fun localizedActivities(snapshots: Flow<PresenceSnapshot?>, languages: Flow<AppLanguage>) =
+    combine(snapshots, languages) { snapshot, language ->
+        val strings = presenceStrings(language)
+        snapshot?.toDiscordActivity(strings) ?: idleActivity(strings)
+    }
+
 internal suspend fun DiscordIpcClient.publishPresence(
-    snapshots: Flow<PresenceSnapshot?>,
+    activities: Flow<DiscordActivity>,
     onPublished: (DiscordActivity) -> Unit,
 ) {
     var last: DiscordActivity? = null
-    snapshots.collect { snapshot ->
-        val activity = snapshot?.toDiscordActivity() ?: IdleActivity
+    activities.collect { activity ->
         if (activity == last) return@collect
         val result = publishActivity(activity)
         if (result == SetActivityResult.Disconnected) throw DiscordDisconnected()
@@ -38,19 +49,23 @@ internal suspend fun DiscordIpcClient.publishPresence(
 private const val ReconnectDelayMs = 15_000L
 
 // Discord activity type: 0 = Playing, 2 = Listening, 3 = Watching, 5 = Competing.
-// Nuvio is a media app, so every presence it publishes is a Watching one -- including the menus,
-// where Discord renders "Watching Nuvio" instead of the default "Playing Nuvio" (a game).
 private const val WatchingActivityType = 3
+private val presenceBrand = if (isWindows) ApexName else null
+private const val ApexApplicationId = "1586848629610774623"
+
+internal fun discordApplicationId(apex: Boolean): String =
+    if (apex) ApexApplicationId else DiscordConfig.CLIENT_ID
 
 internal object DiscordPresenceManager {
     private val log = Logger.withTag("DiscordPresenceManager")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val client = DiscordIpcClient(DiscordConfig.CLIENT_ID)
+    private val clientId = discordApplicationId(isWindows)
+    private val client = DiscordIpcClient(clientId)
     private var syncJob: Job? = null
     private var lastActivity: DiscordActivity? = null
 
     fun start() {
-        if (DiscordConfig.CLIENT_ID.isBlank()) return
+        if (clientId.isBlank()) return
         DiscordRichPresenceRepository.ensureLoaded()
         scope.launch {
             DiscordRichPresenceRepository.enabled.collectLatest { enabled ->
@@ -71,7 +86,8 @@ internal object DiscordPresenceManager {
                 if (connected) {
                     lastActivity = null
                     try {
-                        client.publishPresence(AppPresenceState.current) { lastActivity = it }
+                        val activities = localizedActivities(AppPresenceState.current, ThemeSettingsRepository.selectedAppLanguage)
+                        client.publishPresence(activities) { lastActivity = it }
                     } catch (e: DiscordDisconnected) {
                         log.d { "Discord IPC disconnected, retrying" }
                     }
@@ -91,19 +107,20 @@ internal object DiscordPresenceManager {
     }
 }
 
-// Shown when nothing has been published yet, so the profile still reads "Watching Nuvio".
-private val IdleActivity = DiscordActivity(
+private fun idleActivity(strings: PresenceStrings) = DiscordActivity(
     type = WatchingActivityType,
-    details = "Browsing Nuvio",
+    name = presenceBrand,
+    details = "${strings.browsing} ${presenceBrand ?: "Nuvio"}",
 )
 
-private fun String.toDiscordEpisodeLabel(): String {
+private fun String.toDiscordEpisodeLabel(strings: PresenceStrings): String {
     val match = Regex("""S(\d+)E(\d+)(?:\s*-\s*(.*))?""").matchEntire(trim())
         ?: return this
     val season = match.groupValues[1]
     val episode = match.groupValues[2]
     val title = match.groupValues.getOrNull(3).orEmpty().trim()
-    return if (title.isBlank()) "S$season, E$episode" else "S$season, E$episode: $title"
+    val label = strings.episodeLabel(season, episode)
+    return if (title.isBlank()) label else "$label: $title"
 }
 
 
@@ -111,7 +128,6 @@ private fun String.toDiscordEpisodeLabel(): String {
 // or an image key/URL is longer than 300 characters (SET_ACTIVITY schema of discord/embedded-app-sdk).
 private const val MaxActivityTextLength = 128
 private const val MaxActivityImageLength = 300
-private const val PausedSuffix = " • Paused"
 
 internal fun String?.toDiscordActivityText(maxLength: Int = MaxActivityTextLength): String? {
     val text = this?.trim().orEmpty()
@@ -142,24 +158,25 @@ internal suspend fun DiscordIpcClient.publishActivity(activity: DiscordActivity)
     return setActivity(activity.withoutOptionalFields())
 }
 
-internal fun PresenceSnapshot.toDiscordActivity(): DiscordActivity = when (this) {
-    is PresenceSnapshot.Tab -> DiscordActivity(type = WatchingActivityType, details = "Browsing ${tab.name}")
-    is PresenceSnapshot.Details -> DiscordActivity(type = WatchingActivityType, details = "Viewing $title".toDiscordActivityText())
+internal fun PresenceSnapshot.toDiscordActivity(strings: PresenceStrings = presenceStrings(AppLanguage.ENGLISH)): DiscordActivity = when (this) {
+    is PresenceSnapshot.Tab -> DiscordActivity(type = WatchingActivityType, name = presenceBrand, details = strings.tab(tab))
+    is PresenceSnapshot.Details -> DiscordActivity(type = WatchingActivityType, name = presenceBrand, details = "${strings.viewing} $title".toDiscordActivityText())
     is PresenceSnapshot.Player -> {
-        val episode = episodeLabel?.toDiscordEpisodeLabel()
+        val episode = episodeLabel?.toDiscordEpisodeLabel(strings)
         val displayTitle = title.toDiscordActivityText()
         // Discord expects Unix timestamps in seconds, not milliseconds.
         val startSecs = (System.currentTimeMillis() - positionMs) / 1_000L
         DiscordActivity(
             type = WatchingActivityType,
-            name = displayTitle, // Show the media title under the pseudo when the client honors it.
+            name = presenceBrand ?: displayTitle,
             details = displayTitle, // Always keep the title here as a fallback for clients that ignore `name`.
             state = if (isPlaying) {
                 episode.toDiscordActivityText()
             } else {
                 // Shorten the episode first so a long label cannot cut the suffix and look like playback.
-                episode.toDiscordActivityText(MaxActivityTextLength - PausedSuffix.length)
-                    ?.let { "${it.trimEnd()}$PausedSuffix" } ?: "Paused"
+                val suffix = " • ${strings.paused}"
+                episode.toDiscordActivityText(MaxActivityTextLength - suffix.length)
+                    ?.let { "${it.trimEnd()}$suffix" } ?: strings.paused
             },
             timestamps = if (isPlaying) {
                 // start + end -> Discord renders a live progress bar with time remaining.

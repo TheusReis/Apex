@@ -14,6 +14,8 @@ object PlatformVirtualKeyboard {
         fun show(fromAutoFocus: Boolean)
         fun hide()
         val isKeyboardActive: Boolean
+        val hasActiveTextInput: Boolean get() = false
+        fun handleEvent(event: ControllerEvent): Boolean
     }
 
     @Volatile
@@ -23,9 +25,13 @@ object PlatformVirtualKeyboard {
         get() = delegate?.isKeyboardActive ?: false
         set(value) { /* state is owned by the delegate */ }
 
+    val hasActiveTextInput: Boolean get() = delegate?.hasActiveTextInput == true
+
     fun show(fromAutoFocus: Boolean = false) {
         delegate?.show(fromAutoFocus)
     }
+
+    fun handleEvent(event: ControllerEvent): Boolean = delegate?.handleEvent(event) == true
 
     fun hide() {
         delegate?.hide()

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_controller_tabs">Tabs</string>
+    <string name="tv_controller_navigation">Navigation</string>
+    <string name="tv_controller_select">Select</string>
+    <string name="tv_controller_content">Content</string>
+</resources>

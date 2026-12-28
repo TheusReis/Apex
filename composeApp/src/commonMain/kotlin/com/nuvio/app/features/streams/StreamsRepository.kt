@@ -9,6 +9,7 @@ import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.debrid.DebridStreamPresentation
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.player.PlayerSettingsRepository
+import com.nuvio.app.features.player.streamAutoPlayFallbackActive
 import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.plugins.PluginsUiState
@@ -234,6 +235,7 @@ object StreamsRepository {
             season = season,
             episode = episode,
             streamAddons = streamAddons,
+            preferredAddons = if (isDirectAutoPlayFlow) playerSettings.streamAutoPlaySelectedAddons else emptySet(),
             serverSources = serverSources,
             pluginProviderGroups = pluginProviderGroups,
             usenetSource = usenetSource,
@@ -316,7 +318,10 @@ object StreamsRepository {
                     } else {
                         current.copy(
                             autoPlayStream = evaluation.stream,
-                            autoPlayCandidates = evaluation.readyStreams,
+                            autoPlayCandidates = if (playerSettings.streamAutoPlayFallbackActive) {
+                                evaluation.readyStreams.distinctBy<StreamItem, Any> { it.playableDirectUrl ?: it }
+                                    .take(playerSettings.streamAutoPlayFallbackMaxSources + 1)
+                            } else evaluation.readyStreams,
                         )
                     }
                 }

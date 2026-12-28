@@ -52,10 +52,10 @@ internal fun RootTabHost(
                 displayedTabs.forEach { tab ->
                     key(tab) {
                         RootTabPane(
-                            tab = tab,
+                            stateKey = tab.name,
                             active = hostActive && tab == selectedTab,
                             stateHolder = tabStateHolder,
-                            content = content,
+                            content = { content(tab) },
                         )
                     }
                 }
@@ -70,11 +70,11 @@ internal fun RootTabHost(
 }
 
 @Composable
-private fun RootTabPane(
-    tab: AppScreenTab,
+internal fun RootTabPane(
+    stateKey: String,
     active: Boolean,
     stateHolder: SaveableStateHolder,
-    content: @Composable (AppScreenTab) -> Unit,
+    content: @Composable () -> Unit,
 ) {
     val lifecycleOwner = rememberLifecycleOwner(
         maxLifecycle = if (active) Lifecycle.State.RESUMED else Lifecycle.State.CREATED,
@@ -83,7 +83,7 @@ private fun RootTabPane(
         LocalLifecycleOwner provides lifecycleOwner,
         LocalScreenActive provides active,
     ) {
-        stateHolder.SaveableStateProvider(tab.name) {
+        stateHolder.SaveableStateProvider(stateKey) {
             Box(
                 Modifier.fillMaxSize()
                     .graphicsLayer()
@@ -99,7 +99,7 @@ private fun RootTabPane(
                     }
                     .then(if (active) Modifier else Modifier.clearAndSetSemantics {}),
             ) {
-                content(tab)
+                content()
             }
         }
     }

@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.nuvio.app.core.ui.tvFocusGroup
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -29,18 +30,29 @@ import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import coil3.compose.AsyncImage
 import com.nuvio.app.core.ui.NuvioAsyncImage
+import com.nuvio.app.core.ui.LocalInlinePosterHighlight
 import com.nuvio.app.core.ui.NuvioCardDepthSurface
 import com.nuvio.app.core.ui.NuvioDesktopImageScaling
 import com.nuvio.app.core.ui.NuvioPosterWatchedOverlay
+import com.nuvio.app.core.ui.TvLibraryBadge
 import com.nuvio.app.core.ui.SkeletonPoster
 import com.nuvio.app.core.ui.desktopPosterHoverScale
 import com.nuvio.app.core.ui.nuvioCardDepth
 import com.nuvio.app.core.ui.posterCardClickable
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
+import com.nuvio.app.core.ui.rememberPosterCardFocusId
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.watching.application.WatchingState
 import com.nuvio.app.isDesktop
+
+internal fun discoverGridInset(width: Dp) = 24.dp.coerceAtMost(width / 16)
+
+internal fun discoverGridColumns(width: Dp, height: Dp): Int {
+    val available = (width - discoverGridInset(width) * 2).value
+    val maxTile = ((height.value - 155f) / 1.5f).coerceIn(105f, 180f)
+    return kotlin.math.ceil((available + 12f) / (maxTile + 12f)).toInt().coerceIn(2, 12)
+}
 
 internal fun posterGridColumnCountForWidth(screenWidth: Dp): Int =
     com.nuvio.app.core.ui.posterGridColumnCountForWidth(screenWidth)
@@ -54,19 +66,24 @@ internal fun PosterGridRow(
     fullyWatchedSeriesKeys: Set<String> = emptySet(),
     onPosterClick: ((MetaPreview) -> Unit)? = null,
     onPosterLongClick: ((MetaPreview) -> Unit)? = null,
+    focusId: ((MetaPreview) -> String)? = null,
+    onVerticalMove: ((Int, Int) -> Boolean)? = null,
+    simplifiedCards: Boolean = false,
 ) {
     val posterCardStyle = rememberPosterCardStyleUiState()
 
     Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier.fillMaxWidth().tvFocusGroup(),
+        horizontalArrangement = Arrangement.spacedBy(if (simplifiedCards) 20.dp else 12.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        items.forEach { item ->
+        items.forEachIndexed { column, item ->
             PosterGridTile(
                 item = item,
+                focusId = focusId?.invoke(item),
                 cornerRadiusDp = posterCardStyle.cornerRadiusDp,
                 hideLabels = posterCardStyle.hideLabelsEnabled,
+                simplifiedCard = simplifiedCards,
                 modifier = Modifier.weight(1f),
                 isWatched = WatchingState.isPosterWatched(
                     watchedKeys = watchedKeys,
@@ -75,6 +92,8 @@ internal fun PosterGridRow(
                 ),
                 onClick = onPosterClick?.let { { it(item) } },
                 onLongClick = onPosterLongClick?.let { { it(item) } },
+                onMoveUp = onVerticalMove?.let { { it(column, -1) } },
+                onMoveDown = onVerticalMove?.let { { it(column, 1) } },
             )
         }
         repeat(columns - items.size) {
@@ -87,18 +106,19 @@ internal fun PosterGridRow(
 internal fun PosterGridSkeletonRow(
     columns: Int,
     modifier: Modifier = Modifier,
+    simplifiedCards: Boolean = false,
 ) {
     val posterCardStyle = rememberPosterCardStyleUiState()
 
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (simplifiedCards) 20.dp else 12.dp),
     ) {
         repeat(columns) {
             SkeletonPoster(
                 modifier = Modifier.weight(1f),
                 cornerRadius = posterCardStyle.cornerRadiusDp.dp,
-                showLabels = !posterCardStyle.hideLabelsEnabled,
+                showLabels = !simplifiedCards && !posterCardStyle.hideLabelsEnabled,
             )
         }
     }
@@ -106,25 +126,33 @@ internal fun PosterGridSkeletonRow(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PosterGridTile(
+internal fun PosterGridTile(
+    focusId: String?,
     item: MetaPreview,
     cornerRadiusDp: Int,
     hideLabels: Boolean,
+    simplifiedCard: Boolean,
     modifier: Modifier = Modifier,
     isWatched: Boolean = false,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
+    onMoveUp: (() -> Boolean)? = null,
+    onMoveDown: (() -> Boolean)? = null,
 ) {
+    val highlightId = if (LocalInlinePosterHighlight.current && onClick != null) {
+        rememberPosterCardFocusId(focusId, item.poster)
+    } else null
     HomePosterHoverPreview(
         item = item,
         isWatched = isWatched,
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = modifier,
+        enabled = !simplifiedCard,
     ) {
         Column(
             modifier = Modifier
-                .desktopPosterHoverScale()
+                .desktopPosterHoverScale(focusId = highlightId)
                 .fillMaxWidth()
                 .then(it),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -136,11 +164,14 @@ private fun PosterGridTile(
                     // Compose focus border must be outside the clickable focus target.
                     .nuvioFocusBorder(RoundedCornerShape(cornerRadiusDp.dp))
                     .posterCardClickable(
+                        focusId = highlightId ?: focusId,
                         onClick = onClick,
                         onLongClick = onLongClick,
                         zoomImageUrl = item.poster,
                         zoomCornerRadius = cornerRadiusDp.dp,
                         hoverScaleEnabled = false,
+                        onMoveUp = onMoveUp,
+                        onMoveDown = onMoveDown,
                     )
                     .clip(RoundedCornerShape(cornerRadiusDp.dp))
                     .background(MaterialTheme.colorScheme.surface)
@@ -183,27 +214,30 @@ private fun PosterGridTile(
                         )
                     }
                 }
-                NuvioPosterWatchedOverlay(isWatched = isWatched)
+                TvLibraryBadge(item)
+                NuvioPosterWatchedOverlay(isWatched = isWatched, media = item)
             }
             if (!hideLabels) {
                 Text(
                     text = item.name,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 2,
+                    maxLines = if (simplifiedCard) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val detail = item.releaseInfo?.let { formatReleaseDateForDisplay(it) }
-                if (detail != null) {
-                    Text(
-                        text = detail,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                } else {
-                    Spacer(modifier = Modifier.height(8.dp))
+                if (!simplifiedCard) {
+                    val detail = item.releaseInfo?.let { formatReleaseDateForDisplay(it) }
+                    if (detail != null) {
+                        Text(
+                            text = detail,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
                 }
             }
         }

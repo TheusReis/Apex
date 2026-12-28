@@ -21,6 +21,11 @@ internal enum class PlaybackSection(
     P2p(SettingsPage.PlaybackP2p, Res.string.settings_playback_page_p2p_description),
 }
 
+internal val apexPlaybackSections = listOf(
+    PlaybackSection.SkipSegments, PlaybackSection.Audio, PlaybackSection.Subtitles,
+    PlaybackSection.Video, PlaybackSection.P2p,
+)
+
 internal fun visiblePlaybackSections(
     ios: Boolean,
     engine: AndroidPlaybackEngine,

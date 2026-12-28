@@ -27,6 +27,13 @@ internal val navigationSavedStateConfiguration = SavedStateConfiguration {
     serializersModule = SerializersModule {
         polymorphic(NavKey::class) {
             subclass(TabsRoute::class, TabsRoute.serializer())
+            subclass(TvCalendarRoute::class, TvCalendarRoute.serializer())
+            subclass(SocialRoute::class, SocialRoute.serializer())
+            subclass(HtpcProfileRoute::class, HtpcProfileRoute.serializer())
+            subclass(SocialOwnProfileRoute::class, SocialOwnProfileRoute.serializer())
+            subclass(CinemaRoute::class, CinemaRoute.serializer())
+            subclass(TrophyRoomRoute::class, TrophyRoomRoute.serializer())
+            subclass(CinemaCollectionRoute::class, CinemaCollectionRoute.serializer())
             subclass(DetailRoute::class, DetailRoute.serializer())
             subclass(PersonDetailRoute::class, PersonDetailRoute.serializer())
             subclass(EntityBrowseRoute::class, EntityBrowseRoute.serializer())

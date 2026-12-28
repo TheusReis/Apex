@@ -1,5 +1,6 @@
 package com.nuvio.app.features.settings
 
+import com.nuvio.app.core.ui.tvPadAction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -66,14 +67,15 @@ internal fun UpdateChannelSettingsRow(isTablet: Boolean) {
                 modifier = Modifier.selectableGroup().verticalScroll(rememberScrollState()),
             ) {
                 UpdateChannel.entries.filter { it != UpdateChannel.ALL_RELEASES }.forEach { option ->
+                    val select = {
+                        UpdatePreferences.shared.setChannel(option)
+                        showDialog = false
+                    }
                     Row(
-                        modifier = Modifier.fillMaxWidth().selectable(
+                        modifier = Modifier.fillMaxWidth().tvPadAction(onSelect = select).selectable(
                             selected = option == channel,
                             role = Role.RadioButton,
-                            onClick = {
-                                UpdatePreferences.shared.setChannel(option)
-                                showDialog = false
-                            },
+                            onClick = select,
                         ).padding(vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(tokens.spacing.controlGap),

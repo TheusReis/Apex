@@ -45,7 +45,8 @@ class SeriesContinuityTest {
 
         assertNotNull(action)
         assertEquals("show:1:1", action.videoId)
-        assertEquals("Play S1 E1", action.label)
+        assertEquals(playLabel(1, 1), action.label)
+        assertEquals(false, action.isUpNext)
         assertNull(action.resumePositionMs)
     }
 
@@ -232,7 +233,8 @@ class SeriesContinuityTest {
         )
 
         assertNotNull(action)
-        assertEquals("Next Up • S1 E3", action.label)
+        assertEquals(upNextLabel(1, 3), action.label)
+        assertEquals(true, action.isUpNext)
         assertEquals("show:1:3", action.videoId)
         assertEquals(3, action.episodeNumber)
     }
@@ -265,7 +267,8 @@ class SeriesContinuityTest {
         )
 
         assertNotNull(action)
-        assertEquals("Resume S1 E2", action.label)
+        assertEquals(resumeLabel(1, 2), action.label)
+        assertEquals(false, action.isUpNext)
         assertEquals("show:1:2", action.videoId)
         assertEquals(1_500L, action.resumePositionMs)
     }
@@ -287,7 +290,8 @@ class SeriesContinuityTest {
         )
 
         assertNotNull(action)
-        assertEquals("Play S1 E1", action.label)
+        assertEquals(playLabel(1, 1), action.label)
+        assertEquals(false, action.isUpNext)
         assertEquals("show:1:1", action.videoId)
     }
 
@@ -389,7 +393,8 @@ class SeriesContinuityTest {
         )
 
         assertNotNull(action)
-        assertEquals("Play S0 E1", action.label)
+        assertEquals(playLabel(0, 1), action.label)
+        assertEquals(false, action.isUpNext)
     }
 
     @Test
@@ -419,7 +424,8 @@ class SeriesContinuityTest {
         )
 
         assertNotNull(action)
-        assertEquals("Next Up • S2 E2", action.label)
+        assertEquals(upNextLabel(2, 2), action.label)
+        assertEquals(true, action.isUpNext)
         assertEquals("show:2:2", action.videoId)
     }
 }

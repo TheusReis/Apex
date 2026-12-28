@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import com.nuvio.app.features.tmdb.TmdbSettings
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
 import com.nuvio.app.features.tmdb.normalizeLanguage
+import com.nuvio.app.LocalApexBrand
+import nuvio.composeapp.generated.resources.apex_key_help
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_save
 import nuvio.composeapp.generated.resources.settings_tmdb_api_key_label
@@ -236,7 +238,7 @@ private fun TmdbApiKeyRow(
                 fontWeight = FontWeight.Medium,
             )
             Text(
-                text = stringResource(Res.string.settings_tmdb_api_key_override_description),
+                text = stringResource(if (LocalApexBrand.current) Res.string.apex_key_help else Res.string.settings_tmdb_api_key_override_description),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

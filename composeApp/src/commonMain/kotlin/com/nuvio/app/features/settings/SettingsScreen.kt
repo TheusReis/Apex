@@ -1,7 +1,14 @@
 package com.nuvio.app.features.settings
 
+import com.nuvio.app.core.ui.tvOptionsFocusRing
+import com.nuvio.app.core.ui.listTopFade
+import com.nuvio.app.ProfileBackground
 import androidx.compose.runtime.key
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.focusGroup
+import com.nuvio.app.controller.RegisterControllerHandler
 import androidx.compose.ui.platform.LocalFocusManager
 import com.nuvio.app.controller.ControllerFocusEngine
 import com.nuvio.app.controller.ControllerManager
@@ -42,12 +49,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.Modifier
@@ -62,9 +71,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.ContentEntry
+import com.nuvio.app.LocalDesktopTvMode
 import com.nuvio.app.core.ui.LocalScreenActive
 import com.nuvio.app.core.ui.ScreenActivityEffect
 import com.nuvio.app.core.ui.nuvioContentEntry
+import com.nuvio.app.core.ui.tvFocusGroup
 import com.nuvio.app.core.ui.AppTheme
 import com.nuvio.app.core.ui.LocalNuvioBottomNavigationOverlayPadding
 import com.nuvio.app.core.ui.NuvioDesktopVerticalScrollbar
@@ -132,7 +143,7 @@ private fun watchPartyRow(onClick: () -> Unit): (() -> Unit)? {
     return onClick.takeIf { available }
 }
 
-private fun SettingsPage.isEnabledByPolicy(): Boolean =
+internal fun SettingsPage.isEnabledByPolicy(): Boolean =
     when (this) {
         SettingsPage.SupportersContributors -> AppFeaturePolicy.supportersContributorsPageEnabled
         SettingsPage.PlaybackP2p -> P2pSettingsRepository.isVisible
@@ -178,6 +189,7 @@ fun SettingsScreen(
     onTestUpdateBannerClick: (() -> Unit)? = null,
     onCollectionsClick: () -> Unit = {},
     onWatchPartyClick: () -> Unit = {},
+    onBackFromRoot: (() -> Unit)? = null,
 ) {
     BoxWithConstraints(
         modifier = modifier.fillMaxSize(),
@@ -285,27 +297,40 @@ fun SettingsScreen(
             HomeCatalogSettingsRepository.syncCollections(collections)
         }
 
-        val initialPage = remember(initialPageName) {
+        val tvSettings = LocalDesktopTvMode.current?.enabled == true
+        val initialPage = remember(initialPageName, tvSettings) {
             runCatching { SettingsPage.valueOf(initialPageName) }
                 .getOrDefault(SettingsPage.Root)
-                .takeIf { it.isEnabledByPolicy() }
+                .takeIf { it.isEnabledByPolicy() && (!tvSettings || !it.isFixedApexLayout()) }
                 ?: SettingsPage.Root
         }
         var currentPage by rememberSaveable(initialPageName) { mutableStateOf(initialPage.name) }
+        var tvBackStack by rememberSaveable(initialPageName) { mutableStateOf(arrayListOf<String>()) }
         val scrollToTopRequests = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
         val pageTitles = if (onNavigatePage != null) settingsPageTitles() else emptyMap()
-        val page = remember(currentPage) {
+        val page = remember(currentPage, tvSettings) {
             runCatching { SettingsPage.valueOf(currentPage) }
                 .getOrDefault(SettingsPage.Root)
-                .takeIf { it.isEnabledByPolicy() }
+                .takeIf { it.isEnabledByPolicy() && (!tvSettings || !it.isFixedApexLayout()) }
                 ?: SettingsPage.Root
         }
-        val previousPage = page.previousPage()
+        val previousPage = tvBackStack.lastOrNull()?.let(SettingsPage::valueOf) ?: page.previousPage()
 
         // Settings sub-pages are Compose-driven; seed a focus target so arrows/Return work right
         // after opening a page (previously there was no ring and Return did nothing).
         val focusManager = LocalFocusManager.current
+        if (tvSettings && screenActive && isSelectedTab) {
+            DisposableEffect(Unit) {
+                com.nuvio.app.core.ui.TvPad.settings = focusManager
+                ControllerFocusEngine.tvSettingsActive = true
+                onDispose {
+                    com.nuvio.app.core.ui.TvPad.settings = null
+                    ControllerFocusEngine.tvSettingsActive = false
+                }
+            }
+        }
         LaunchedEffect(page) {
+            if (tvSettings) return@LaunchedEffect
             if (ControllerFocusEngine.hasInteractiveContent) return@LaunchedEffect
             if (!ControllerManager.isNavigationActive.value) return@LaunchedEffect
             delay(200)
@@ -315,9 +340,13 @@ fun SettingsScreen(
         }
 
         fun openPage(targetPage: SettingsPage) {
-            if (!targetPage.isEnabledByPolicy()) return
+            if (!targetPage.isEnabledByPolicy() || (tvSettings && targetPage.isFixedApexLayout())) return
             val externalNavigator = onNavigatePage
             if (externalNavigator == null) {
+                if (tvSettings && page != targetPage) {
+                    tvBackStack = if (targetPage == SettingsPage.Root) arrayListOf()
+                    else ArrayList(tvBackStack + page.name)
+                }
                 currentPage = targetPage.name
                 return
             }
@@ -336,6 +365,7 @@ fun SettingsScreen(
             if (onNavigatePage != null && onExternalBack != null) {
                 onExternalBack()
             } else {
+                if (tvBackStack.isNotEmpty()) tvBackStack = ArrayList(tvBackStack.dropLast(1))
                 currentPage = parentPage.name
             }
         }
@@ -422,9 +452,10 @@ fun SettingsScreen(
 
         if (isSelectedTab || page == SettingsPage.Root) {
             pageStateHolder.SaveableStateProvider("content") {
-                if (maxWidth >= 960.dp) {
+                if (tvSettings || maxWidth >= 960.dp) {
                     TabletSettingsScreen(
                         page = page,
+                        onBackFromRoot = onBackFromRoot,
                         topChromePadding = topChromePadding,
                         scrollToTopRequests = scrollToTopRequests,
                         onPageChange = ::openPage,
@@ -907,6 +938,7 @@ private fun rememberSettingsRootSearchRevealConnection(
 @Composable
 private fun TabletSettingsScreen(
     page: SettingsPage,
+    onBackFromRoot: (() -> Unit)?,
     topChromePadding: Dp? = null,
     scrollToTopRequests: Flow<Unit>,
     onPageChange: (SettingsPage) -> Unit,
@@ -951,7 +983,11 @@ private fun TabletSettingsScreen(
     onCollectionsClick: () -> Unit = {},
     onWatchPartyClick: () -> Unit = {},
 ) {
+    val tvSettings = LocalDesktopTvMode.current?.enabled == true
     var selectedCategory by rememberSaveable { mutableStateOf(SettingsCategory.Look.name) }
+    var selectedTvCategory by rememberSaveable { mutableStateOf(TvSettingsCategory.Appearance.name) }
+    val tvCategories = TvSettingsCategory.entries
+    val tvCategory = tvCategories.firstOrNull { it.name == selectedTvCategory } ?: TvSettingsCategory.Appearance
     val activeCategory = settingsCategoryForName(selectedCategory)
     val statusBarPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val topOffset = topChromePadding ?: (max(statusBarPadding + 24.dp, 48.dp) + 64.dp)
@@ -959,29 +995,101 @@ private fun TabletSettingsScreen(
     LaunchedEffect(page) {
         if (page.opensInlineOnTablet) {
             selectedCategory = page.category.name
+            selectedTvCategory = TvSettingsCategory.forPage(page).name
         }
     }
 
+    var showLanguage by remember { mutableStateOf(false) }
+    if (tvSettings && showLanguage) {
+        AppearanceLanguageBottomSheet(
+            selectedLanguage = selectedAppLanguage,
+            onLanguageSelected = {
+                onAppLanguageSelected(it)
+                showLanguage = false
+            },
+            onDismiss = { showLanguage = false },
+        )
+    }
+
     fun openInlinePage(page: SettingsPage) {
+        if (tvSettings && page == SettingsPage.Appearance) {
+            showLanguage = true
+            return
+        }
+        if (tvSettings && page.isFixedApexLayout()) return
         selectedCategory = page.category.name
         onPageChange(page)
     }
 
     val saveableStateHolder = rememberSaveableStateHolder()
     val categoryEntryRequester = remember { FocusRequester() }
+    val optionsEntryRequester = remember { FocusRequester() }
+    val rootBackRequester = remember { FocusRequester() }
 
-    Row(modifier = Modifier.fillMaxSize()) {
+    var categoryFocused by remember { mutableStateOf(false) }
+    var optionsFocused by remember { mutableStateOf(false) }
+    val screenActive = LocalScreenActive.current
+    if (tvSettings && screenActive) {
+        RegisterControllerHandler(onBack = {
+            when {
+                page != SettingsPage.Root -> { onNavigateBack(); true }
+                optionsFocused -> categoryEntryRequester.requestFocus()
+                else -> false
+            }
+        })
+        LaunchedEffect(page) {
+            if (!ControllerManager.isNavigationActive.value) return@LaunchedEffect
+            withFrameNanos { }
+            if (page == SettingsPage.Root && categoryFocused) return@LaunchedEffect
+            if (page == SettingsPage.Root && !optionsFocused) {
+                categoryEntryRequester.requestFocus()
+            } else if (!optionsEntryRequester.requestFocus()) categoryEntryRequester.requestFocus()
+        }
+    }
+
+    val rootBack = if (page == SettingsPage.Root) onBackFromRoot else onNavigateBack
+    SettingsWorkspace(tvSettings, topOffset, rootBack,
+        backButtonModifier = Modifier.focusRequester(rootBackRequester).focusProperties { down = categoryEntryRequester },
+    ) {
         Surface(
             modifier = Modifier
-                .width(280.dp)
+                .then(if (tvSettings) Modifier.fillMaxWidth(.28f) else Modifier.width(280.dp))
                 .fillMaxSize(),
-            color = MaterialTheme.colorScheme.surface,
+            color = if (tvSettings) ProfileBackground else MaterialTheme.colorScheme.surface,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(top = topOffset),
+                    .then(if (tvSettings) Modifier.onFocusChanged { categoryFocused = it.hasFocus } else Modifier)
+                    .tvFocusGroup()
+                    .tvCategoryRail(tvSettings)
+                    .padding(top = if (tvSettings) 0.dp else topOffset),
             ) {
+                if (tvSettings) {
+                    tvCategories.forEachIndexed { index, category ->
+                        val selectCategory = {
+                            selectedTvCategory = category.name
+                            if (page != SettingsPage.Root) onPageChange(SettingsPage.Root)
+                        }
+                        SettingsSidebarItem(
+                            label = category.label(), icon = category.icon, selected = category == tvCategory,
+                            onClick = {
+                                selectCategory()
+                                if (category == tvCategory && page == SettingsPage.Root) optionsEntryRequester.requestFocus()
+                            },
+                            modifier = Modifier
+                                .focusProperties {
+                                    if (index == 0) up = if (rootBack != null) rootBackRequester else FocusRequester.Cancel
+                                    if (index == tvCategories.lastIndex) down = FocusRequester.Cancel
+                                    right = optionsEntryRequester
+                                }
+                                .then(if (category == tvCategory) Modifier.focusRequester(categoryEntryRequester) else Modifier)
+                                .onFocusChanged { state ->
+                                    if (state.isFocused && category != tvCategory) selectCategory()
+                                },
+                        )
+                    }
+                } else {
                 Text(
                     text = stringResource(Res.string.compose_settings_page_root),
                     modifier = Modifier
@@ -993,19 +1101,17 @@ private fun TabletSettingsScreen(
                     fontWeight = FontWeight.Bold,
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
                 Spacer(modifier = Modifier.height(10.dp))
                 SettingsCategory.entries.forEach { category ->
+                    val selectCategory = {
+                        selectedCategory = category.name
+                        if (page != SettingsPage.Root) onPageChange(SettingsPage.Root)
+                    }
                     SettingsSidebarItem(
                         label = stringResource(category.labelRes),
                         icon = category.icon,
                         selected = category == activeCategory,
-                        onClick = {
-                            selectedCategory = category.name
-                            if (page != SettingsPage.Root) {
-                                onPageChange(SettingsPage.Root)
-                            }
-                        },
+                        onClick = selectCategory,
                         modifier = Modifier
                             .focusProperties {
                                 if (category == SettingsCategory.entries.first()) {
@@ -1022,8 +1128,9 @@ private fun TabletSettingsScreen(
                                 } else {
                                     Modifier
                                 },
-                            ),
+                            )
                     )
+                }
                 }
             }
         }
@@ -1048,6 +1155,11 @@ private fun TabletSettingsScreen(
             }
 
             val listState = rememberLazyListState()
+            LaunchedEffect(tvCategory) {
+                if (tvSettings && page == SettingsPage.Root &&
+                    (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0)
+                ) listState.requestScrollToItem(0)
+            }
             ScreenActivityEffect(listState) { screenActive ->
                 if (!screenActive) listState.stopScroll()
             }
@@ -1077,24 +1189,47 @@ private fun TabletSettingsScreen(
                 }
             }
             val watchPartyRowClick = watchPartyRow(onWatchPartyClick)
-            Box(modifier = Modifier.fillMaxSize().nuvioContentEntry()) {
+            val optionsFocus = if (tvSettings) {
+                Modifier
+                    .tvOptionsFocusRing(listState)
+                    .onFocusChanged { optionsFocused = it.hasFocus }
+                    .focusRequester(optionsEntryRequester)
+                    .focusProperties {
+                        onExit = {
+                            when (requestedFocusDirection) {
+                                FocusDirection.Left -> categoryEntryRequester.requestFocus()
+                                FocusDirection.Up, FocusDirection.Down -> cancelFocusChange()
+                            }
+                        }
+                    }
+                    .focusGroup()
+            } else Modifier
+            Column(modifier = Modifier.weight(1f).then(if (tvSettings) Modifier.padding(start = 24.dp) else Modifier)) {
+            if (tvSettings) {
+                TvSettingsPaneHeader(
+                    title = if (page == SettingsPage.Root) tvCategory.label() else stringResource(page.titleRes),
+                )
+            }
+            Box(modifier = Modifier.fillMaxSize().then(if (tvSettings) Modifier else Modifier.nuvioContentEntry())) {
                 NuvioReorderableLazyColumn(
                     state = listState,
                     onReorder = ::moveSettingsListRow,
-                    itemSpacing = 18.dp,
+                    itemSpacing = if (tvSettings) 10.dp else 18.dp,
                     modifier = Modifier
                         .fillMaxSize()
+                        .then(if (tvSettings) Modifier.listTopFade(listState, ProfileBackground) else Modifier)
+                        .then(optionsFocus)
                         .nestedScroll(rootSearchRevealConnection)
                         .nuvioDesktopDragScroll(listState, Orientation.Vertical),
                     contentPadding = PaddingValues(
-                        start = 40.dp,
-                        top = topOffset,
-                        end = 40.dp,
-                        bottom = 40.dp + bottomOverlayPadding,
+                        start = if (tvSettings) 2.dp else 40.dp,
+                        top = if (tvSettings) 4.dp else topOffset,
+                        end = if (tvSettings) 2.dp else 40.dp,
+                        bottom = (if (tvSettings) 16.dp else 40.dp) + bottomOverlayPadding,
                     ),
                     scrollThresholdPadding = PaddingValues(top = topOffset, bottom = bottomOverlayPadding),
                 ) {
-                    if (showInternalHeader) {
+                    if (showInternalHeader && !tvSettings) {
                         item {
                             val previousPage = page.previousPage()
                             TabletPageHeader(
@@ -1128,7 +1263,7 @@ private fun TabletSettingsScreen(
                                         liquidGlassNativeTabBarSupported = liquidGlassNativeTabBarSupported,
                                         switchProfileAvailable = onSwitchProfile != null,
                                         checkForUpdatesAvailable = onCheckForUpdatesClick != null,
-                                    )
+                                    ).filter { !tvSettings || it.isApexSearchResult() }
                                 },
                                 isTablet = true,
                                 showSearchField = rootSearchVisible,
@@ -1137,7 +1272,13 @@ private fun TabletSettingsScreen(
                                 onTargetClick = { openSearchTarget(it) },
                             )
                             if (settingsSearchQuery.isBlank()) {
-                                settingsRootContent(
+                                if (tvSettings) tvSettingsRoot(
+                                    category = tvCategory,
+                                    language = selectedAppLanguage,
+                                    onLanguageClick = { showLanguage = true },
+                                    onPageClick = ::openInlinePage,
+                                    onSwitchProfile = onSwitchProfile,
+                                ) else settingsRootContent(
                                     isTablet = true,
                                     onPageClick = ::openInlinePage,
                                     onSwitchProfileClick = onSwitchProfile,
@@ -1198,6 +1339,7 @@ private fun TabletSettingsScreen(
                             onContinueWatchingClick = { openInlinePage(SettingsPage.ContinueWatching) },
                             onPosterCustomizationClick = { openInlinePage(SettingsPage.PosterCustomization) },
                             onHoverPreviewClick = { openInlinePage(SettingsPage.HoverPreview) },
+                            htpcOnly = tvSettings,
                         )
                         SettingsPage.HoverPreview -> hoverPreviewSettingsContent(
                             isTablet = true,
@@ -1305,15 +1447,16 @@ private fun TabletSettingsScreen(
                         )
                     }
                 }
-                if (isDesktop) {
+                if (isDesktop && !tvSettings) {
                     NuvioDesktopVerticalScrollbar(
                         state = listState,
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .fillMaxHeight()
-                            .padding(top = topOffset, bottom = 8.dp, end = 4.dp),
+                            .padding(top = if (tvSettings) 0.dp else topOffset, bottom = 8.dp, end = 4.dp),
                     )
                 }
+            }
             }
         }
     }

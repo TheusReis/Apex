@@ -12,6 +12,7 @@ import com.nuvio.app.controller.ControllerFocusEngine
 import com.nuvio.app.controller.ControllerManager
 import com.nuvio.app.controller.ControllerScreenType
 import com.nuvio.app.controller.DesktopControllerInput
+import com.nuvio.app.controller.PlatformVirtualKeyboard
 import com.nuvio.app.controller.XboxButton
 import com.nuvio.app.controller.audio.ControllerSoundPlayer
 import com.nuvio.app.controller.audio.DesktopControllerSound
@@ -78,14 +79,16 @@ private fun replayEnterAsKeyEvent() {
     val target = resolveComposeInputComponent() ?: return
     target.requestFocusInWindow()
     val timestamp = System.currentTimeMillis()
-    focusManager.redispatchEvent(
-        target,
-        KeyEvent(target, KeyEvent.KEY_PRESSED, timestamp, 0, KeyEvent.VK_ENTER, KeyEvent.CHAR_UNDEFINED),
-    )
-    focusManager.redispatchEvent(
-        target,
-        KeyEvent(target, KeyEvent.KEY_RELEASED, timestamp, 0, KeyEvent.VK_ENTER, KeyEvent.CHAR_UNDEFINED),
-    )
+    javax.swing.SwingUtilities.invokeLater {
+        focusManager.redispatchEvent(
+            target,
+            KeyEvent(target, KeyEvent.KEY_PRESSED, timestamp, 0, KeyEvent.VK_ENTER, KeyEvent.CHAR_UNDEFINED),
+        )
+        focusManager.redispatchEvent(
+            target,
+            KeyEvent(target, KeyEvent.KEY_RELEASED, timestamp, 0, KeyEvent.VK_ENTER, KeyEvent.CHAR_UNDEFINED),
+        )
+    }
 }
 
 /**
@@ -106,6 +109,11 @@ private fun FocusManager.moveSpatialFocus(direction: ControllerDirection): Boole
         ControllerDirection.Down -> FocusDirection.Down
     }
     if (moveFocus(composeDirection)) return true
+    // A failed move at the edge must not scroll the focused control out of view.
+    if (ControllerFocusEngine.useSettingsFocus) {
+        if (!FocusPresence.hasAnyFocus) moveFocus(FocusDirection.Next)
+        return false
+    }
 
     // Nothing holds Compose focus (e.g. the spatial ring was cleared when a Compose-driven route
     // opened): seed a target immediately, even if this route was already seeded once.
@@ -124,18 +132,19 @@ private fun FocusManager.moveSpatialFocus(direction: ControllerDirection): Boole
     return false
 }
 
-private val blankCursor: java.awt.Cursor by lazy {
+internal val blankCursor: java.awt.Cursor by lazy {
     val transparent = java.awt.image.BufferedImage(1, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB)
     java.awt.Toolkit.getDefaultToolkit().createCustomCursor(transparent, java.awt.Point(0, 0), "nuvio-blank")
 }
 
 /** Hides the pointer while the user navigates with a controller/keyboard; mouse input restores it. */
-private fun applyNavigationCursor(hidden: Boolean) {
+internal fun applyNavigationCursor(hidden: Boolean) {
     val windows = java.awt.Window.getWindows().filter { it.isShowing && it.isFocusableWindow }
     if (windows.isEmpty()) return
     val cursor = if (hidden) blankCursor else java.awt.Cursor.getDefaultCursor()
     windows.forEach { window ->
         window.cursor = cursor
+        deepestMouseTarget(window)?.cursor = cursor
         resolveComposeInputComponent()?.cursor = cursor
     }
     if (hidden) releasePointerHover()
@@ -175,9 +184,11 @@ actual fun PlatformKeyboardNavigationHost() {
     // (Windows) and SDL2 (Linux/macOS) into the same spatial-engine events.
     DisposableEffect(Unit) {
         DesktopControllerSound.install()
+        com.nuvio.app.controller.DesktopPadRouter.install()
         DesktopControllerInput.start()
         onDispose {
             DesktopControllerInput.stop()
+            com.nuvio.app.controller.DesktopPadRouter.uninstall()
             DesktopControllerSound.uninstall()
         }
     }
@@ -185,8 +196,14 @@ actual fun PlatformKeyboardNavigationHost() {
     // A real mouse move or click means the user is no longer navigating with a controller or the
     // keyboard: hide focus rings and the controller hint toolbar.
     DisposableEffect(Unit) {
+        var lastPosition: java.awt.Point? = runCatching { java.awt.MouseInfo.getPointerInfo()?.location }.getOrNull()
         val listener = AWTEventListener { event: AWTEvent ->
             if (event is MouseEvent) {
+                // Re-layout can produce motion events at the exact same screen coordinates.
+                if (event.id == MouseEvent.MOUSE_MOVED) {
+                    if (event.locationOnScreen == lastPosition) return@AWTEventListener
+                    lastPosition = event.locationOnScreen
+                }
                 when (event.id) {
                     MouseEvent.MOUSE_MOVED,
                     MouseEvent.MOUSE_DRAGGED,
@@ -208,6 +225,8 @@ actual fun PlatformKeyboardNavigationHost() {
     LaunchedEffect(Unit) {
         ControllerFocusEngine.routeGeneration.collect {
             delay(180)
+            // The settings rail and popups own their initial focus, even during layout.
+            if (ControllerFocusEngine.tvSettingsActive || ComposePopupFocus.active != null) return@collect
             if (ControllerFocusEngine.hasInteractiveContent) return@collect
             if (FocusPresence.hasAnyFocus) return@collect
             focusManager.clearFocus(force = true)
@@ -219,7 +238,7 @@ actual fun PlatformKeyboardNavigationHost() {
     // real mouse movement switches navigation off again and restores it.
     LaunchedEffect(Unit) {
         ControllerManager.isNavigationActive.collect { active ->
-            applyNavigationCursor(active)
+            applyNavigationCursor(active && !com.nuvio.app.controller.DesktopPadRouter.pointerActive)
         }
     }
 
@@ -234,7 +253,7 @@ actual fun PlatformKeyboardNavigationHost() {
                     if (padMoved) {
                         ControllerSoundPlayer.playNavigate()
                     } else if (event.direction == ControllerDirection.Up || event.direction == ControllerDirection.Down) {
-                        ControllerFocusEngine.scrollActivePage(down = event.direction == ControllerDirection.Down)
+                        if (!ControllerFocusEngine.useSettingsFocus) ControllerFocusEngine.scrollActivePage(down = event.direction == ControllerDirection.Down)
                     }
                 }
                 is ControllerEvent.ButtonPressed -> when (event.button) {
@@ -263,12 +282,26 @@ actual fun PlatformKeyboardNavigationHost() {
                 ControllerScreenType.Player
 
             // Inside the player the arrows are playback controls, not focus movement.
-            if (isPlayerActive) {
+            if (isPlayerActive && !ComposePopupFocus.capturesController) {
                 if (event.keyCode == KeyEvent.VK_SPACE || event.keyCode == KeyEvent.VK_ENTER) {
                     if (PlayerControllerBridge.dispatch(PlayerCommand.TogglePlayback)) {
                         return@KeyEventDispatcher true
                     }
                 }
+            }
+
+            val editingSearch = ControllerManager.screenContext.value.screenType == ControllerScreenType.Search &&
+                PlatformVirtualKeyboard.hasActiveTextInput && !PlatformVirtualKeyboard.isKeyboardActive
+            if (editingSearch && (event.keyCode == KeyEvent.VK_ENTER ||
+                    event.keyCode == KeyEvent.VK_LEFT || event.keyCode == KeyEvent.VK_RIGHT)
+            ) return@KeyEventDispatcher false
+
+            if (!isPlayerActive && !ComposePopupFocus.capturesController &&
+                event.isControlDown && event.keyCode == KeyEvent.VK_K &&
+                ControllerFocusEngine.requestSearchFromKeyboard()
+            ) {
+                ControllerManager.forceDeactivateController()
+                return@KeyEventDispatcher true
             }
 
             // Keyboard equivalents of the controller hint-bar actions. They mirror the gamepad
@@ -310,7 +343,7 @@ actual fun PlatformKeyboardNavigationHost() {
                 else -> return@KeyEventDispatcher false
             }
 
-            if (isPlayerActive) {
+            if (isPlayerActive && !ComposePopupFocus.capturesController) {
                 val command = when (direction) {
                     ControllerDirection.Left -> PlayerCommand.SeekBack
                     ControllerDirection.Right -> PlayerCommand.SeekForward
@@ -336,7 +369,7 @@ actual fun PlatformKeyboardNavigationHost() {
             if (activeFocusManager().moveSpatialFocus(direction)) {
                 ControllerSoundPlayer.playNavigate()
             } else if (direction == ControllerDirection.Up || direction == ControllerDirection.Down) {
-                ControllerFocusEngine.scrollActivePage(down = direction == ControllerDirection.Down)
+                if (!ControllerFocusEngine.useSettingsFocus) ControllerFocusEngine.scrollActivePage(down = direction == ControllerDirection.Down)
             }
             true
         }

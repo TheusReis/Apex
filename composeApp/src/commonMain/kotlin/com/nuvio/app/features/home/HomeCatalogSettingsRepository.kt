@@ -441,9 +441,9 @@ object HomeCatalogSettingsRepository {
     private fun publish() {
         val effectiveOrder = effectiveOrderIndex()
         snapshotRef.value = HomeCatalogSettingsSnapshot(
-            heroEnabled = heroEnabled,
-            showCatalogType = showCatalogType,
-            hideUnreleasedContent = hideUnreleasedContent,
+            heroEnabled = com.nuvio.app.isDesktop || heroEnabled,
+            showCatalogType = com.nuvio.app.isDesktop || showCatalogType,
+            hideUnreleasedContent = com.nuvio.app.isDesktop || hideUnreleasedContent,
             preferences = preferences.mapValues { (key, value) ->
                 HomeCatalogPreference(
                     customTitle = value.customTitle,

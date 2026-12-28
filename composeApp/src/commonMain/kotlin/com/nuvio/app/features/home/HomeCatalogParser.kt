@@ -61,6 +61,9 @@ internal object HomeCatalogParser {
                     },
                     landscapePoster = landscapePoster,
                     runtime = meta.string("runtime")?.trim()?.takeIf { it.isNotBlank() },
+                    previewCast = meta.previewCast(),
+                    previewAwards = meta.string("awards"),
+                    ageRating = meta.string("ageRating"),
                     status = meta.string("status")?.trim()?.takeIf { it.isNotBlank() },
                 )
                 if (seenKeys.add(item.stableKey())) {
@@ -72,6 +75,15 @@ internal object HomeCatalogParser {
             items = parsedItems,
             rawItemCount = metas.size,
         )
+    }
+
+    private fun JsonObject.previewCast(): List<String> {
+        val extras = (this["app_extras"] as? JsonObject)?.array("cast").orEmpty()
+        val names = (array("cast") + extras).mapNotNull {
+            (it as? JsonObject)?.string("name") ?: (it as? JsonPrimitive)?.contentOrNull
+        }
+        return names.ifEmpty { string("cast")?.split(',').orEmpty() }
+            .map(String::trim).filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.take(3)
     }
 
     private fun JsonObject.string(name: String): String? =

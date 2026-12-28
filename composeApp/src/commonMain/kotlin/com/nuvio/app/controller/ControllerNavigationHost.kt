@@ -6,14 +6,18 @@ package com.nuvio.app.controller
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.nuvio.app.AppScreenTab
+import com.nuvio.app.HtpcTab
+import com.nuvio.app.LocalDesktopTvMode
 import com.nuvio.app.navigation.AppRoute
 import com.nuvio.app.navigation.CatalogRoute
+import com.nuvio.app.navigation.CinemaCollectionRoute
 import com.nuvio.app.navigation.DetailRoute
 import com.nuvio.app.navigation.EntityBrowseRoute
 import com.nuvio.app.navigation.FolderDetailRoute
@@ -29,16 +33,20 @@ import com.nuvio.app.navigation.TabsRoute
  * available.
  */
 @Composable
-fun ControllerNavigationHost(
+internal fun ControllerNavigationHost(
     currentRoute: AppRoute?,
     selectedTab: AppScreenTab,
     onBack: () -> Boolean,
     onBumperLeft: (() -> Boolean)? = null,
     onBumperRight: (() -> Boolean)? = null,
     onSearch: (() -> Boolean)? = null,
+    onOpenSettings: (() -> Boolean)? = null,
     onOpenNavigation: (() -> Boolean)? = null,
+    htpcTab: HtpcTab? = null,
 ) {
+    val navigationScope = rememberCoroutineScope()
     val routeIdentity = when (currentRoute) {
+        is CinemaCollectionRoute -> "CinemaCollection:${currentRoute.profileId}:${currentRoute.collectionId}"
         is DetailRoute -> "DetailRoute:${currentRoute.type}:${currentRoute.id}"
         is CatalogRoute -> "CatalogRoute:${currentRoute.launchId}"
         is PersonDetailRoute -> "PersonDetailRoute:${currentRoute.personId}"
@@ -48,18 +56,22 @@ fun ControllerNavigationHost(
         else -> currentRoute::class.simpleName ?: ""
     }
 
-    LaunchedEffect(currentRoute, selectedTab) {
+    // Switch focus history before the incoming tab registers its cards during layout.
+    DisposableEffect(currentRoute, selectedTab, htpcTab) {
         ControllerFocusEngine.isHomeTabActive =
-            currentRoute is TabsRoute && selectedTab == AppScreenTab.Home
+            currentRoute is TabsRoute && selectedTab == AppScreenTab.Home && (htpcTab == null || htpcTab == HtpcTab.Home)
         val deferToCompose = when (currentRoute) {
             // Screens instrumented with controllerFocusable are driven by the spatial engine.
-            is TabsRoute, is CatalogRoute, is FolderDetailRoute, is EntityBrowseRoute -> false
+            is TabsRoute, is com.nuvio.app.navigation.SocialRoute, is com.nuvio.app.navigation.TvCalendarRoute, is com.nuvio.app.navigation.CinemaRoute,
+            is CinemaCollectionRoute, is com.nuvio.app.navigation.TrophyRoomRoute, is com.nuvio.app.navigation.HtpcProfileRoute, is com.nuvio.app.navigation.SocialOwnProfileRoute,
+            is CatalogRoute, is FolderDetailRoute, is EntityBrowseRoute -> false
             // Details, streams, player and settings leaves rely on Compose focus instead.
             null -> false
             else -> true
         }
         ControllerFocusEngine.deferNavigationToCompose = deferToCompose
-        ControllerFocusEngine.onRouteOrTabChanged("$routeIdentity:$selectedTab")
+        val screenIdentity = if (currentRoute is TabsRoute && htpcTab != null) htpcTab.name else selectedTab.name
+        ControllerFocusEngine.onRouteOrTabChanged("$routeIdentity:$screenIdentity", navigationScope)
         if (deferToCompose) {
             // Compose owns focus on these routes; drop any spatial selection so the engine ring
             // does not stay frozen on a node while Compose focus moves (details rails looked
@@ -93,8 +105,15 @@ fun ControllerNavigationHost(
                     )
                 currentRoute != null && currentRoute !is TabsRoute -> ControllerScreenContext(
                     screenType = ControllerScreenType.Settings,
+                    canNavigateBack = true,
                     selectLabel = "Select",
                     backLabel = "Back",
+                    rightStickLabel = "Scroll",
+                )
+                currentRoute is TabsRoute && htpcTab in setOf(HtpcTab.Achievements, HtpcTab.Social, HtpcTab.Profile) -> ControllerScreenContext(
+                    screenType = ControllerScreenType.Catalog,
+                    selectLabel = "Open",
+                    backLabel = "Home",
                     rightStickLabel = "Scroll",
                 )
                 selectedTab == AppScreenTab.Home -> ControllerScreenContext(
@@ -117,6 +136,7 @@ fun ControllerNavigationHost(
                 )
                 selectedTab == AppScreenTab.Settings -> ControllerScreenContext(
                     screenType = ControllerScreenType.Settings,
+                    hasSeasonsOrTabs = true,
                     selectLabel = "Select",
                     backLabel = "Home",
                     rightStickLabel = "Scroll",
@@ -124,6 +144,7 @@ fun ControllerNavigationHost(
                 else -> ControllerScreenContext()
             },
         )
+        onDispose {}
     }
 
     RegisterControllerHandler(
@@ -132,18 +153,25 @@ fun ControllerNavigationHost(
         onBumperLeft = onBumperLeft,
         onBumperRight = onBumperRight,
         onActionY = onSearch,
+        onViewButton = onOpenSettings,
         onMenuButton = onOpenNavigation,
     )
 }
 
-/** Bottom-right controller hint toolbar; hidden inside the native player. */
+/** Bottom-right controller hints for screens that show them. */
 @Composable
-fun BoxScope.ControllerMainOverlay(currentRoute: AppRoute?) {
-    if (currentRoute !is PlayerRoute) {
+internal fun BoxScope.ControllerMainOverlay(currentRoute: AppRoute?, htpcTab: HtpcTab? = null) {
+    val tvMode = LocalDesktopTvMode.current?.enabled == true
+    val home = tvMode && currentRoute is TabsRoute && htpcTab == HtpcTab.Home
+    val tvKeyboardOpen = tvMode && PlatformVirtualKeyboard.isKeyboardActive
+    if (currentRoute !is PlayerRoute && !home && !tvKeyboardOpen) {
         ControllerHintToolbar(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 24.dp, bottom = 20.dp)
+                .padding(
+                    end = if (tvMode) 20.dp else 24.dp,
+                    bottom = if (tvMode) 12.dp else 20.dp,
+                )
                 .zIndex(100f),
         )
     }

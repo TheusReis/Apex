@@ -31,8 +31,18 @@ import com.nuvio.app.controller.controllerFocusable
 import com.nuvio.app.isDesktop
 
 internal val LocalPosterClickAnchor = staticCompositionLocalOf<((PosterZoomAnchor) -> Unit)?> { null }
+internal val LocalInlinePosterHighlight = staticCompositionLocalOf { false }
 
 private var nextPosterCardFocusId = 1L
+
+@Composable
+internal fun rememberPosterCardFocusId(focusId: String?, imageUrl: String?): String {
+    val stableId = focusId ?: LocalShelfPosterKey.current
+    return remember(stableId, imageUrl) {
+        stableId ?: imageUrl?.takeIf { it.isNotBlank() }?.let { "poster_${it.hashCode()}" }
+            ?: "poster_card_${nextPosterCardFocusId++}"
+    }
+}
 
 internal class PosterLiftSource(
     private val graphicsContext: GraphicsContext,
@@ -161,6 +171,9 @@ internal fun Modifier.posterCardClickable(
     zoomCornerRadius: Dp = NuvioTokens.Radius.poster,
     hoverScaleEnabled: Boolean = true,
     focusId: String? = null,
+    onFocused: (() -> Unit)? = null,
+    onMoveUp: (() -> Boolean)? = null,
+    onMoveDown: (() -> Boolean)? = null,
 ): Modifier {
     val graphicsContext = LocalGraphicsContext.current
     val onPosterClickAnchor = LocalPosterClickAnchor.current
@@ -168,10 +181,8 @@ internal fun Modifier.posterCardClickable(
     val source = remember(graphicsContext, zoomImageUrl, eagerLayerRecording) {
         PosterLiftSource(graphicsContext, eagerLayerRecording = eagerLayerRecording)
     }
-    val controllerFocusId = remember(focusId, zoomImageUrl) {
-        focusId ?: zoomImageUrl?.takeIf { it.isNotBlank() }?.let { "poster_${it.hashCode()}" }
-            ?: "poster_card_${nextPosterCardFocusId++}"
-    }
+    val controllerFocusId = rememberPosterCardFocusId(focusId, zoomImageUrl)
+    val inlineHighlight = LocalInlinePosterHighlight.current
     val posterModifier = Modifier
         .then(
             if (eagerLayerRecording || onLongClick != null) {
@@ -224,6 +235,8 @@ internal fun Modifier.posterCardClickable(
             enabled = hoverScaleEnabled,
             interactionSource = interactionSource,
             attachHoverable = false,
+            focusId = controllerFocusId.takeIf { inlineHighlight && onClick != null },
+            onHover = onFocused.takeIf { inlineHighlight },
         )
         .then(posterModifier)
         .then(
@@ -232,10 +245,14 @@ internal fun Modifier.posterCardClickable(
                     id = controllerFocusId,
                     enabled = onClick != null,
                     cornerRadius = zoomCornerRadius,
-                    focusScale = 1.07f,
+                    focusScale = if (inlineHighlight) 1f else 1.022f,
+                    posterFocus = true,
                     selectLabel = "Open",
                     secondaryActionLabel = if (handleLongClick != null) "Options" else null,
                     onSecondaryAction = handleLongClick,
+                    onFocused = onFocused,
+                    onMoveUp = onMoveUp,
+                    onMoveDown = onMoveDown,
                     // The same title can appear in several shelves; keep one focus node per shelf
                     // so the ring never lights up in two rows at once.
                     dedupeByGroup = true,

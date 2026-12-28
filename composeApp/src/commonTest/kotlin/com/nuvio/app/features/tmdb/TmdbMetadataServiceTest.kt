@@ -15,6 +15,7 @@ class TmdbMetadataServiceTest {
     fun `buildStandaloneMeta maps tmdb enrichment without addon meta`() {
         val enrichment = TmdbEnrichment(
             localizedTitle = "TMDB Movie",
+            collectionId = 456,
             description = "TMDB description",
             genres = listOf("Adventure"),
             backdrop = "backdrop",
@@ -44,6 +45,7 @@ class TmdbMetadataServiceTest {
         assertEquals("tmdb:123", result.id)
         assertEquals("movie", result.type)
         assertEquals("TMDB Movie", result.name)
+        assertEquals(456, result.tmdbCollectionId)
         assertEquals("TMDB description", result.description)
         assertEquals("8.4", result.imdbRating)
         assertEquals("105m", result.runtime)

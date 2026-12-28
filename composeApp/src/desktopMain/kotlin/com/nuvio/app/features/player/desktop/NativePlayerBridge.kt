@@ -70,6 +70,7 @@ internal object NativePlayerBridge {
 
     external fun dispose(handle: Long)
     external fun updateControls(handle: Long, controlsJson: String)
+    external fun dispatchTvPlaybackInput(handle: Long, command: Int): Boolean
 
     /** macOS only: title, episode line, and poster for the system now-playing widget (Control Center). */
     external fun setNowPlayingMetadata(handle: Long, title: String, subtitle: String, artworkUrl: String)
@@ -88,6 +89,7 @@ internal object NativePlayerBridge {
     external fun setSpeed(handle: Long, speed: Float)
     external fun adjustVolume(handle: Long, delta: Float)
     external fun setVolume(handle: Long, level: Float)
+    external fun setVideoBrightness(handle: Long, level: Int): Boolean
     external fun volume(handle: Long): Float
     external fun setResizeMode(handle: Long, mode: Int)
     external fun durationMs(handle: Long): Long
@@ -121,6 +123,7 @@ internal object NativePlayerBridge {
         width: Int,
         height: Int,
     )
+    external fun requestWindowActivation(windowHwnd: Long)
     external fun setMacosWindowFullscreen(windowViewPtr: Long, fullscreen: Boolean)
 
     external fun setSubtitleVisible(handle: Long, visible: Boolean)

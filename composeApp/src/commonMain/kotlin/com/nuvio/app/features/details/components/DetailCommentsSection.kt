@@ -1,6 +1,10 @@
 package com.nuvio.app.features.details.components
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material3.Icon
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -195,7 +199,7 @@ private fun CommentCard(
                 .height(cardHeight)
                 .clickable(onClick = onClick),
             shape = RoundedCornerShape(16.dp),
-            color = if (isAmoled) Color(0xFF121212) else colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            color = if (isAmoled) Color(0xFF121212) else colorScheme.surfaceVariant.copy(alpha = 0.9f),
             tonalElevation = 1.dp,
         ) {
             Column(
@@ -213,10 +217,6 @@ private fun CommentCard(
                     fontWeight = FontWeight.SemiBold,
                 )
 
-                if (review.review) {
-                    CommentChip(text = stringResource(Res.string.detail_comments_badge_review))
-                }
-
                 Text(
                     text = bodyText,
                     style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
@@ -227,47 +227,36 @@ private fun CommentCard(
                     },
                     maxLines = 5,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier.weight(1f),
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     review.rating?.let { rating ->
                         Text(
                             text = stringResource(Res.string.detail_comments_badge_rating, rating),
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            color = colorScheme.onSurface,
                             maxLines = 1,
                         )
                     }
+                    Spacer(Modifier.weight(1f))
+                    Icon(
+                        Icons.Filled.Favorite,
+                        contentDescription = stringResource(Res.string.detail_comments_likes, review.likes),
+                        modifier = Modifier.size(14.dp),
+                        tint = colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.width(5.dp))
                     Text(
-                        text = stringResource(Res.string.detail_comments_likes, review.likes),
+                        text = review.likes.toString(),
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        color = colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun CommentChip(text: String) {
-    Box(
-        modifier = Modifier
-            .background(
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = RoundedCornerShape(999.dp),
-            )
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-        )
     }
 }
 

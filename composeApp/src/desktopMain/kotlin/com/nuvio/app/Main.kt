@@ -6,12 +6,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.awt.SwingWindow
 import androidx.compose.ui.configureSwingGlobalsForCompose
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import org.jetbrains.compose.resources.painterResource
@@ -21,7 +24,9 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.deeplink.handleAppUrl
+import com.nuvio.app.controller.DesktopVirtualKeyboardHost
 import com.nuvio.app.core.diagnostics.SentryInitializer
+import com.nuvio.app.core.storage.DesktopJnaBootstrap
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.core.ui.ProvideDesktopWindowInsets
 import com.nuvio.app.core.ui.platformTouchScroll
@@ -41,27 +46,40 @@ import com.nuvio.app.features.player.desktop.macosTitleBarDoubleClick
 import com.nuvio.app.features.player.desktop.MacosAppMenuBar
 import com.nuvio.app.features.player.desktop.preloadNativePlayerBridgeAsync
 import com.nuvio.app.features.player.desktop.registerDesktopAppFullscreenToggle
+import com.nuvio.app.features.player.desktop.requestWindowsStartupFocus
 import com.nuvio.app.features.player.desktop.trackMaximizedBoundsForCurrentScreen
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.settings.AppIconRepository
 import com.nuvio.app.features.settings.applyDesktopRendererPreference
-import com.nuvio.app.features.settings.transparentPreviewResource
+import com.nuvio.app.features.settings.brandedIconResource
+import com.nuvio.app.features.settings.AppIconOption
 import java.awt.Desktop
 import javax.imageio.ImageIO
 import java.awt.Color as AwtColor
 import javax.swing.JComponent
+import kotlinx.coroutines.delay
 
 private val NuvioDesktopNativeBackground = AwtColor(0x0D, 0x0D, 0x0D)
 private const val MacosDarkAquaAppearance = "NSAppearanceNameDarkAqua"
 
 @OptIn(ExperimentalComposeUiApi::class)
 fun main(args: Array<String>) {
+    if (DesktopHostOs.current == DesktopHostOs.WINDOWS) {
+        val socialStore = com.nuvio.app.core.storage.DesktopStorage.store("nuvio_social")
+        SocialSync.configure(
+            "nihqzetdwhygkggitivy",
+            if (System.getenv("NUVIO_SOCIAL_DISABLED") == "1") "" else "sb_publishable_ZDR6vsHWf7nDjVgPMsQDmg_ab4h0LO1",
+            socialStore::getString,
+            { key, value -> socialStore.putString(key, value) },
+        )
+    }
     // On Linux, initialize GTK BEFORE AWT/Compose/Skia to prevent GdkDisplayManager
     // type registration conflict (Skiko partially loads GDK without full GTK init).
     if (System.getProperty("os.name", "").lowercase().contains("linux")) {
         runCatching { NativePlayerBridge.initGtkEarly() }
     }
     applyDesktopRendererPreference()
+    DesktopJnaBootstrap.configure()
     SentryInitializer.start()
     configureDesktopQuickJsLibrary()
     configureDesktopChrome()
@@ -71,18 +89,31 @@ fun main(args: Array<String>) {
     preloadNativePlayerBridgeAsync()
     // Load cached profile data synchronously so the profile color is available
     // on the very first Compose frame (matching Android's SharedPreferences behavior).
-    ProfileRepository.loadCachedProfiles()
+    val hadProfiles = ProfileRepository.loadCachedProfiles()
     AppIconRepository.ensureLoaded()
     AutoSyncPreferencesDesktop.initialize()
     DiscordPresenceManager.start()
 
     application {
+        remember { DesktopPreviewStore().also { com.nuvio.app.features.details.DetailPreviews.store = it } }
         val appIconState by AppIconRepository.state.collectAsState()
         val smokePlayerUrl = (
             System.getProperty("nuvio.desktop.smokePlayerUrl")
                 ?: System.getenv("NUVIO_DESKTOP_SMOKE_PLAYER_URL")
             )
             ?.takeIf { it.isNotBlank() }
+        // The desktop distribution always uses the HTPC shell; the isolated player smoke test is the only exception.
+        val supportsTvMode = smokePlayerUrl == null
+        val apexBrand = DesktopHostOs.current == DesktopHostOs.WINDOWS
+        val finishSetup = remember {
+            if (!apexBrand || smokePlayerUrl != null) return@remember null
+            val store = com.nuvio.app.core.storage.DesktopStorage.store("apex_setup")
+            val complete = store.getBoolean("complete") ?: hadProfiles.also {
+                store.putBoolean("complete", it)
+            }
+            if (complete) null else ({ store.putBoolean("complete", true) })
+        }
+        val brandName = if (apexBrand) ApexName else "Nuvio"
         val wasFullscreenOnLastExit = remember { DesktopWindowModeStorage.loadWasFullscreen() }
         val wasMaximizedOnLastExit = remember { DesktopWindowModeStorage.loadWasMaximized() }
         val savedGeometry = remember { DesktopWindowModeStorage.loadWindowedGeometry() }
@@ -135,11 +166,12 @@ fun main(args: Array<String>) {
 
         SwingWindow(
             onCloseRequest = closeApplication,
-            title = if (smokePlayerUrl == null) "Nuvio" else "Nuvio Player Smoke",
+            title = if (smokePlayerUrl == null) brandName else "$brandName Player Smoke",
             state = windowState,
-            icon = painterResource(appIconState.selected.transparentPreviewResource),
+            icon = painterResource(brandedIconResource(appIconState.selected, apexBrand)),
             init = ::configureMacosWindowBeforePeer,
         ) {
+            var startupFocusRequested by remember(window) { mutableStateOf(false) }
             MacosAppMenuBar(
                 onCloseRequest = closeApplication,
                 onMinimizeRequest = { windowState.isMinimized = true },
@@ -151,6 +183,7 @@ fun main(args: Array<String>) {
                 (window.contentPane as? JComponent)?.isOpaque = true
             }
             LaunchedEffect(window, appIconState.selected) {
+                if (apexBrand && appIconState.selected == AppIconOption.ORIGINAL) return@LaunchedEffect
                 val backgroundSuffix = "-transparent"
                 val iconPath = "icons/app-icon-${appIconState.selected.key}$backgroundSuffix.png"
                 runCatching {
@@ -168,7 +201,24 @@ fun main(args: Array<String>) {
                 installWindowsTouchScroll()
                 // Windows fullscreen is emulated natively and isn't reflected by
                 // WindowPlacement, so it must be re-applied once the window peer exists.
-                fullscreenController.applyRestoredFullscreenState(window, windowState, wasFullscreenOnLastExit)
+                if (!supportsTvMode) {
+                    fullscreenController.applyRestoredFullscreenState(window, windowState, wasFullscreenOnLastExit)
+                }
+            }
+            LaunchedEffect(window, supportsTvMode) {
+                if (supportsTvMode) {
+                    // The Compose effect can run before Swing shows the peer. Applying fullscreen
+                    // and requesting activation after that point lets Windows give it input focus.
+                    while (!window.isShowing) delay(16)
+                    val fullscreen = wasFullscreenOnLastExit
+                    if (fullscreenController.isFullscreen(window, windowState) != fullscreen) {
+                        fullscreenController.toggle(window, windowState)
+                    }
+                    if (DesktopHostOs.current == DesktopHostOs.WINDOWS && !startupFocusRequested && !windowState.isMinimized) {
+                        startupFocusRequested = true
+                        requestWindowsStartupFocus(window)
+                    }
+                }
             }
             LaunchedEffect(windowState) {
                 // Covers OS-driven placement changes too (e.g. the native macOS
@@ -228,6 +278,24 @@ fun main(args: Array<String>) {
             }
 
             if (smokePlayerUrl == null) {
+                var scalePercent by remember { mutableStateOf(if (supportsTvMode) DesktopTvDockStorage.loadInterfaceScale() else 100) }
+                fun updateScale(percent: Int) {
+                    val next = percent.coerceIn(TvInterfaceScaleRange)
+                    if (next != scalePercent) {
+                        DesktopTvDockStorage.saveInterfaceScale(next)
+                        scalePercent = next
+                    }
+                }
+                if (supportsTvMode) DisposableEffect(window) {
+                    val uninstall = installTvScaleShortcuts(window) { delta -> updateScale(scalePercent + delta) }
+                    onDispose(uninstall)
+                }
+                val dock = remember {
+                    TvDockConfiguration(TvDockPreferences(
+                        size = TvDockSize.Small,
+                        idleBehavior = TvDockIdleBehavior.AlwaysVisible,
+                    ))
+                }
                 ClickableHandCursor(window)
                 Box(
                     modifier = Modifier
@@ -238,7 +306,20 @@ fun main(args: Array<String>) {
                     ProvideDesktopWindowInsets(
                         isFullscreen = windowState.placement == WindowPlacement.Fullscreen,
                     ) {
-                        MiddleClickAutoscroll { App() }
+                        CompositionLocalProvider(
+                            LocalDesktopTvMode provides if (supportsTvMode) DesktopTvMode(true) {} else null,
+                            LocalApexBrand provides apexBrand,
+                            LocalFinishApexSetup provides finishSetup,
+                            LocalFriendshipDemo provides friendshipDemoContent(),
+                            LocalTvInterfaceScale provides TvInterfaceScale(scalePercent, ::updateScale),
+                            LocalTvDockConfiguration provides dock,
+                        ) {
+                            if (supportsTvMode) {
+                                DesktopVirtualKeyboardHost { MiddleClickAutoscroll { App() } }
+                            } else {
+                                MiddleClickAutoscroll { App() }
+                            }
+                        }
                     }
                 }
             } else {

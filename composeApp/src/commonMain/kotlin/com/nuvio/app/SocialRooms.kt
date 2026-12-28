@@ -1,0 +1,249 @@
+package com.nuvio.app
+
+import androidx.compose.runtime.*
+import com.nuvio.app.features.party.*
+import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.trakt.TraktAuthRepository
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.*
+import kotlin.time.TimeSource
+
+internal val LocalSocialRooms = staticCompositionLocalOf<SocialRooms?> { null }
+
+internal fun JsonObject.roomRows(key: String) =
+    (get(key) as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+
+internal fun roomFailure(code: String) = when (code) {
+    "expired" -> "A sala ou o convite expirou."
+    "busy" -> "Você já está em uma sala."
+    "slow" -> "Aguarde um pouco antes de tentar novamente."
+    "full" -> "A sala está cheia."
+    "friend" -> "Só é possível convidar amigos mútuos."
+    "host" -> "Só o anfitrião pode fazer isso."
+    else -> "Não foi possível atualizar a sala. Tente novamente."
+}
+
+internal interface RoomServices {
+    val state: kotlinx.coroutines.flow.StateFlow<PartyUiState>
+    val canUse: Boolean
+    fun current(profile: Int, user: String): Boolean
+    suspend fun session(profile: Int, user: String): JsonObject
+    suspend fun request(ticket: String, action: String, data: JsonObject): JsonObject
+    suspend fun join(code: String): PartyError?
+}
+
+private object AppRoomServices : RoomServices {
+    override val state get() = PartyRepository.state
+    override val canUse get() = PartyRepository.canUse
+    override fun current(profile: Int, user: String) = profile == ProfileRepository.activeProfileId &&
+        TraktAuthRepository.snapshot(profile).username == user
+    override suspend fun session(profile: Int, user: String) = SocialSync.call("room_session", profile, user)
+    override suspend fun request(ticket: String, action: String, data: JsonObject) = SocialSync.room(ticket, action, data)
+    override suspend fun join(code: String) = PartyRepository.join(code)
+}
+
+@Stable
+internal class SocialRooms(
+    private val profile: Int, private val user: String, private val scope: CoroutineScope,
+    initial: JsonObject = JsonObject(emptyMap()),
+    internal val services: RoomServices = AppRoomServices,
+) {
+    private val mutex = Mutex()
+    private var ticket = ""
+    private var issued = TimeSource.Monotonic.markNow()
+    private var linked = ""
+    private var publishedKey = ""
+    private var directoryUsers = 0
+    var snapshot by mutableStateOf(initial)
+        private set
+    var friends by mutableStateOf(emptyList<SocialPerson>())
+        private set
+    var watching = false
+    var busy by mutableStateOf(false)
+        private set
+    var problem by mutableStateOf("")
+    var offline by mutableStateOf(false)
+        private set
+    var expanded by mutableStateOf(false)
+    var showOnNextVisit by mutableStateOf(false)
+    var dismissed by mutableStateOf(setOf<String>())
+    var chooseFor by mutableStateOf("")
+    var readyMedia by mutableStateOf<PartyMedia?>(null)
+    val room get() = snapshot.str("room")
+    val host get() = snapshot.str("host") == "true"
+    val waiting get() = room.isNotEmpty() && snapshot.str("playback").isEmpty()
+    val incoming get() = snapshot.roomRows("incoming")
+    private val current get() = scope.isActive && services.current(profile, user)
+
+    fun directory(open: Boolean) {
+        directoryUsers += if (open) 1 else -1
+        if (open) scope.launch { guarded { request("poll") } }
+    }
+
+    private suspend fun request(action: String, fields: Map<String, String> = emptyMap()): Boolean {
+        if (!current) return false
+        if (ticket.isEmpty() || issued.elapsedNow().inWholeSeconds >= 480) {
+            val session = services.session(profile, user)
+            ticket = session.str("ticket").also { check(it.isNotBlank()) }
+            issued = TimeSource.Monotonic.markNow()
+            val names = session.obj("directory")
+            friends = names.keys.map { SocialPerson(it, names.str(it), "") }.sortedBy { it.displayName.lowercase() }
+        }
+        if (!current) return false
+        val result = services.request(ticket, action, buildJsonObject {
+            put("watching", watching)
+            put("party", services.state.value.party != null)
+            put("directory", directoryUsers > 0)
+            put("room", room)
+            fields.forEach { (key, value) -> put(key, value) }
+        })
+        if (!current) return false
+        offline = false
+        val error = result.str("error")
+        if (error.isNotEmpty()) {
+            if (error == "session") ticket = ""
+            problem = roomFailure(error)
+            return false
+        }
+        if (result.str("room") != room) {
+            if (room.isNotBlank()) {
+                expanded = false
+                showOnNextVisit = false
+            }
+            linked = ""
+            publishedKey = ""
+            chooseFor = ""
+            readyMedia = null
+        }
+        snapshot = result
+        dismissed = dismissed.intersect(incoming.map { it.str("id") }.toSet())
+        return true
+    }
+
+    private suspend fun guarded(block: suspend () -> Unit) {
+        mutex.withLock {
+            try { block() }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { offline = true }
+        }
+    }
+
+    fun startSelectedTitle(loaded: Boolean, state: PartyUiState, start: () -> Unit) {
+        if (loaded && waiting && host && chooseFor == room && state.party == null && !state.busy) {
+            chooseFor = ""
+            start()
+        }
+    }
+
+    suspend fun monitor() {
+        while (currentCoroutineContext().isActive) {
+            guarded { request("poll") }
+            delay(when {
+                offline -> 20_000L
+                room.isNotBlank() -> 3_000L
+                directoryUsers > 0 -> 6_000L
+                else -> 15_000L
+            })
+        }
+    }
+
+    private fun publishFields(party: ActiveParty) = mapOf(
+        "playback" to party.code, "title" to party.media.title, "poster" to party.media.poster.orEmpty()
+    )
+
+    // A lobby never replaces an existing player session. Only bridge the accepted room once.
+    suspend fun reconcile(onWatch: (PartyMedia) -> Unit) = guarded {
+        if (!current || room.isEmpty()) return@guarded
+        val state = services.state.value
+        if (state.busy) return@guarded
+        val party = state.party
+        val code = snapshot.str("playback")
+        when {
+            linked.isNotEmpty() && linked != party?.id -> request("leave")
+            party != null && party.isHost && host && (code != party.code || publishedKey != party.media.key) -> {
+                linked = party.id
+                if (request("publish", publishFields(party))) publishedKey = party.media.key
+            }
+            party != null && code == party.code -> linked = party.id
+            party != null -> request("leave")
+            code.isNotEmpty() && host -> request("leave")
+            code.isNotEmpty() && !host -> {
+                if (!services.canUse || !isValidPartyCode(code)) return@guarded
+                val failure = services.join(code)
+                val joined = services.state.value.party
+                if (!current) return@guarded
+                if (failure == null && joined?.code == code) {
+                    linked = joined.id
+                    expanded = false
+                    if (watching) readyMedia = joined.media else onWatch(joined.media)
+                } else {
+                    problem = "Não foi possível entrar na reprodução. Peça outro convite."
+                    expanded = true
+                    request("leave")
+                }
+            }
+        }
+    }
+
+    fun act(action: String, key: String = "", value: String = "", done: () -> Unit = {}) {
+        if (busy) return
+        busy = true
+        val expected = room
+        scope.launch {
+            try {
+                guarded {
+                    problem = ""
+                    if (expected != room || !current) return@guarded
+                    val party = services.state.value.party
+                    if (action in listOf("accept", "join", "create") && (party != null || !services.canUse)) {
+                        problem = if (party != null) roomFailure("busy") else "Entre na sua conta do Nuvio para participar."
+                        return@guarded
+                    }
+                    if (action == "invite" && room.isEmpty()) {
+                        if (party?.isHost != true || !request("create")) return@guarded
+                        linked = party.id
+                        if (!request("publish", publishFields(party))) return@guarded
+                        publishedKey = party.media.key
+                    }
+                    if (request(action, if (key.isEmpty()) emptyMap() else mapOf(key to value))) {
+                        if (action == "accept") {
+                            expanded = true
+                            showOnNextVisit = true
+                        }
+                        done()
+                    }
+                }
+            } finally { busy = false }
+        }
+    }
+}
+
+@Composable
+internal fun rememberRooms(
+    enabled: Boolean, profile: Int?, user: String?, watching: Boolean, onWatch: (PartyMedia) -> Unit,
+    services: RoomServices = AppRoomServices,
+): SocialRooms? {
+    if (!enabled || profile == null || user.isNullOrBlank()) return null
+    return key(profile, user, services) {
+        val scope = rememberCoroutineScope()
+        val rooms = remember { SocialRooms(profile, user, scope, services = services) }
+        val state by services.state.collectAsState()
+        val open by rememberUpdatedState(onWatch)
+        var previousPlayer by remember { mutableStateOf(watching) }
+        LaunchedEffect(watching) {
+            if (previousPlayer && !watching && rooms.room.isNotBlank() && state.party != null) {
+                rooms.expanded = true
+            }
+            previousPlayer = watching
+        }
+        SideEffect { rooms.watching = watching }
+        LaunchedEffect(rooms) { rooms.monitor() }
+        LaunchedEffect(rooms.room, rooms.snapshot.str("playback"), state.party?.id, state.party?.media?.key,
+            state.busy, rooms.offline) {
+            if (rooms.room.isNotEmpty() && !rooms.offline) scope.launch { rooms.reconcile(open) }
+        }
+        rooms
+    }
+}

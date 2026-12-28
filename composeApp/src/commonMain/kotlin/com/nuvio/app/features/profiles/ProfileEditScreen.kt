@@ -1,5 +1,12 @@
 package com.nuvio.app.features.profiles
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.TextButton
+import com.nuvio.app.ApexSetupFrame
+import com.nuvio.app.LocalApexBrand
+import nuvio.composeapp.generated.resources.apex_back
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -112,6 +119,47 @@ fun ProfileEditScreen(
     val visibleAvatarItem = if (customAvatarUrl == null) selectedAvatarItem else null
     val previewAccent = remember(visibleAvatarItem, fallbackColorHex) {
         parseHexColor(visibleAvatarItem?.bgColor ?: fallbackColorHex)
+    }
+
+    if (LocalApexBrand.current && isNew && profileState.profiles.isEmpty()) {
+        ApexSetupFrame(0) {
+            Text(stringResource(Res.string.profile_edit_add_title),
+                style = MaterialTheme.typography.headlineLarge, color = Color.White)
+            NuvioInputField(
+                value = name, onValueChange = { name = it },
+                placeholder = stringResource(Res.string.profile_name_placeholder),
+            )
+            if (avatars.isNotEmpty()) {
+                Text(stringResource(Res.string.profile_choose_avatar),
+                    style = MaterialTheme.typography.titleMedium, color = Color.White)
+                Box(Modifier.heightIn(max = 188.dp).verticalScroll(rememberScrollState())) {
+                    AvatarPicker(avatars, selectedAvatarId, onAvatarSelected = { selectedAvatarId = it.id })
+                }
+            }
+            NuvioPrimaryButton(
+                text = stringResource(if (isSaving) Res.string.profile_saving else Res.string.profile_create_profile),
+                enabled = name.isNotBlank() && !isSaving,
+                onClick = {
+                    isSaving = true
+                    scope.launch {
+                        try {
+                            ProfileRepository.createProfile(
+                                name = name.trim(),
+                                avatarColorHex = visibleAvatarItem?.bgColor ?: fallbackColorHex,
+                                avatarId = selectedAvatarId,
+                            )
+                            onSaved()
+                        } finally {
+                            isSaving = false
+                        }
+                    }
+                },
+            )
+            TextButton(onClick = onBack, enabled = !isSaving, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                Text(stringResource(Res.string.apex_back))
+            }
+        }
+        return
     }
 
     NuvioScreen(modifier = modifier) {

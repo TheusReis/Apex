@@ -156,6 +156,7 @@ internal class PlayerScreenRuntime(
     var gestureController: PlayerGestureController? = null
 
     var controlsVisible by mutableStateOf(false)
+    var choosingTvScene by mutableStateOf(false)
     var controlsActivityTick by mutableStateOf(0)
     var showRemainingTime by mutableStateOf(false)
     var playerControlsLocked by mutableStateOf(false)
@@ -273,6 +274,14 @@ internal class PlayerScreenRuntime(
     var showNextEpisodeCard by mutableStateOf(false)
     var nextEpisodeCardDismissed by mutableStateOf(false)
     var nextEpisodeAutoPlaySearching by mutableStateOf(false)
+    var openingNextEpisode by mutableStateOf<NextEpisodeInfo?>(null)
+    var nextEpisodeOpeningHandoff by mutableStateOf<NextEpisodeInfo?>(null)
+    var nextEpisodeRequestGeneration = 0L
+    var tvEndCountdown by mutableStateOf<Int?>(null)
+    var tvEndAutoplayHandled by mutableStateOf<PlaybackKey?>(null)
+    var tvCreditsRestoredFor by mutableStateOf<PlaybackKey?>(null)
+    var tvEndTransitionEpisode by mutableStateOf<NextEpisodeInfo?>(null)
+    var useTvControls = false
     var nextEpisodeAutoPlaySourceName by mutableStateOf<String?>(null)
     var nextEpisodeAutoPlayCountdown by mutableStateOf<Int?>(null)
     var nextEpisodeAutoPlayJob by mutableStateOf<Job?>(null)
@@ -290,8 +299,8 @@ internal class PlayerScreenRuntime(
     var linkCacheSourceUrl: String? = args.sourceUrl.takeIf { args.sourceFromLinkCache && it.isNotBlank() }
     /** URL picked by auto source selection; only this source falls back to the next match on failure. */
     var autoSelectedSourceUrl: String? = args.sourceUrl.takeIf { args.sourceAutoSelected && it.isNotBlank() }
-    var sourceFallbackAttempts = 0
-    val sourceFallbackTriedKeys = mutableSetOf<String>()
+    var sourceFallbackAttempts = args.failedSourceKeys.size
+    val sourceFallbackTriedKeys = args.failedSourceKeys.toMutableSet()
     var sourceFallbackJob: Job? = null
     /** Automatic Usenet fallback of the release playing now, from the stream screen or a source switch. */
     var usenetFallbackSession: UsenetFallbackSession? = null

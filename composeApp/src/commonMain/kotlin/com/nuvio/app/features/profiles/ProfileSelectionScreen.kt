@@ -60,6 +60,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.isDesktop
+import com.nuvio.app.LocalDesktopTvMode
+import com.nuvio.app.rememberSocialProfilePhoto
 import com.nuvio.app.core.ui.NuvioDesktopAnimation
 import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
 import com.nuvio.app.core.ui.NuvioBackButton
@@ -89,6 +91,7 @@ fun ProfileSelectionScreen(
     var pinDialogProfile by remember { mutableStateOf<NuvioProfile?>(null) }
     var isEditMode by remember { mutableStateOf(false) }
     var hoveredProfileIndex by remember { mutableStateOf<Int?>(null) }
+    val tvProfiles = LocalDesktopTvMode.current?.enabled == true
 
     val titleAlpha = remember { Animatable(0f) }
     val titleOffset = remember { Animatable(20f) }
@@ -156,6 +159,20 @@ fun ProfileSelectionScreen(
         modifier = modifier
             .fillMaxSize(),
     ) {
+        if (tvProfiles) {
+            TvProfilePicker(
+                profiles = profileState.profiles,
+                editMode = isEditMode,
+                enabled = interactionEnabled,
+                pinVisible = pinDialogProfile != null,
+                onProfileClick = onProfileClick,
+                onAdd = onAddProfile,
+                onManage = { isEditMode = !isEditMode },
+                onBack = if (isEditMode) ({ isEditMode = false }) else onBack,
+            )
+            NuvioToastHost(modifier = Modifier.align(Alignment.TopCenter))
+            return@BoxWithConstraints
+        }
         val isTabletLayout = maxWidth >= 768.dp
         Column(
             modifier = Modifier
@@ -363,9 +380,10 @@ private fun ProfileAvatarCard(
     val avatarItem = remember(profile.avatarId, avatars) {
         profile.avatarId?.let { id -> avatars.find { it.id == id } }
     }
-    val avatarImageUrl = remember(profile.avatarUrl, avatarItem) {
-        profileAvatarImageUrl(profile, avatarItem)
-    }
+    val socialPhoto = if (LocalDesktopTvMode.current?.enabled == true) {
+        rememberSocialProfilePhoto(profile.profileIndex, avatars)
+    } else null
+    val avatarImageUrl = socialPhoto ?: profileAvatarImageUrl(profile, avatarItem)
 
     val animAlpha = remember { Animatable(0f) }
     val animScale = remember { Animatable(0.85f) }

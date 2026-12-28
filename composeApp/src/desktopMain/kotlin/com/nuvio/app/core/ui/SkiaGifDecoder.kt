@@ -159,7 +159,9 @@ class SkiaGifDecoder(
             if (!isGif) {
                 // Only animated WebP is claimed, so the many static WebP posters keep using Coil's decoder
                 // without being read or parsed here.
-                if (!animate || !isWebp || !result.source.isAnimatedWebp()) return null
+                // A cropped avatar preview comes from a byte array without a file name or MIME type.
+                val unknown = mimeType.isNullOrBlank() || mimeType == "application/octet-stream"
+                if (!animate || (!isWebp && !unknown) || !result.source.isAnimatedWebp()) return null
             }
             return SkiaGifDecoder(result.source, animate = animate, isGif = isGif)
         }

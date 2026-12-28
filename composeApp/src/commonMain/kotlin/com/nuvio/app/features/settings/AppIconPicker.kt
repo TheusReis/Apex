@@ -1,5 +1,6 @@
 package com.nuvio.app.features.settings
 
+import com.nuvio.app.core.ui.tvPadAction
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
@@ -22,7 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.BasicAlertDialog
+import com.nuvio.app.core.ui.ControllerAlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -51,7 +52,6 @@ import com.nuvio.app.core.ui.NuvioModalBottomSheet
 import com.nuvio.app.core.ui.NuvioStatusModal
 import com.nuvio.app.core.ui.dismissNuvioBottomSheet
 import com.nuvio.app.core.ui.nuvio
-import com.nuvio.app.core.ui.platformTouchScroll
 import com.nuvio.app.core.ui.SurfaceEdge
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.features.membership.MemberAccessRepository
@@ -154,7 +154,7 @@ private fun AppIconPickerDialog(
     onDismiss: () -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
-    BasicAlertDialog(onDismissRequest = onDismiss, modifier = Modifier.platformTouchScroll()) {
+    ControllerAlertDialog(onDismissRequest = onDismiss) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -165,7 +165,7 @@ private fun AppIconPickerDialog(
         ) {
             AppIconPickerContent(
                 state = state,
-                    columns = 3,
+                columns = 3,
                 onSelected = onSelected,
             )
         }
@@ -257,7 +257,7 @@ private fun AppIconChoice(
     val label = stringResource(icon.labelResource)
     Surface(
         onClick = onClick,
-        modifier = modifier.semantics { this.selected = selected },
+        modifier = modifier.tvPadAction(enabled, onClick).semantics { this.selected = selected },
         enabled = enabled,
         shape = tokens.shapes.compactCard,
         color = if (selected) tokens.colors.overlaySelected else tokens.colors.surfaceCard,
@@ -326,7 +326,7 @@ internal fun AppIconThumbnail(
 ) {
     val tokens = MaterialTheme.nuvio
     Image(
-        painter = painterResource(icon.transparentPreviewResource),
+        painter = painterResource(brandedIconResource(icon, com.nuvio.app.LocalApexBrand.current)),
         contentDescription = contentDescription,
         modifier = modifier
             .aspectRatio(1f)

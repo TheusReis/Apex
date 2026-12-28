@@ -28,6 +28,11 @@ import com.nuvio.app.features.watching.application.WatchingState
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 @Composable
@@ -41,6 +46,8 @@ fun HomeCatalogRowSection(
     onViewAllClick: (() -> Unit)? = null,
     onPosterClick: ((MetaPreview) -> Unit)? = null,
     onPosterLongClick: ((MetaPreview) -> Unit)? = null,
+    onPosterFocused: ((MetaPreview) -> Unit)? = null,
+    focusGroup: String? = null,
 ) {
     if (sectionPadding != null) {
         HomeCatalogRowSectionContent(
@@ -53,6 +60,7 @@ fun HomeCatalogRowSection(
             onViewAllClick = onViewAllClick,
             onPosterClick = onPosterClick,
             onPosterLongClick = onPosterLongClick,
+            focusGroup = focusGroup, onPosterFocused = onPosterFocused,
         )
     } else {
         BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
@@ -66,6 +74,7 @@ fun HomeCatalogRowSection(
                 onViewAllClick = onViewAllClick,
                 onPosterClick = onPosterClick,
                 onPosterLongClick = onPosterLongClick,
+                focusGroup = focusGroup, onPosterFocused = onPosterFocused,
             )
         }
     }
@@ -82,10 +91,12 @@ private fun HomeCatalogRowSectionContent(
     onViewAllClick: (() -> Unit)?,
     onPosterClick: ((MetaPreview) -> Unit)?,
     onPosterLongClick: ((MetaPreview) -> Unit)?,
+    focusGroup: String?,
+    onPosterFocused: ((MetaPreview) -> Unit)?,
 ) {
     val posterCardStyle = rememberPosterCardStyleUiState()
     val rowState = rememberLazyListState()
-    if (isDesktop && entries.isNotEmpty()) {
+    if (isDesktop && entries.isNotEmpty() && com.nuvio.app.core.ui.LocalScreenActive.current) {
         val platformContext = LocalPlatformContext.current
         val isLandscapeMode = posterCardStyle.catalogLandscapeModeEnabled
         val alwaysShowLandscapeClearlogo = posterCardStyle.alwaysShowLandscapeClearlogo
@@ -97,8 +108,9 @@ private fun HomeCatalogRowSectionContent(
                 rowState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
             }
                 .distinctUntilChanged()
-                .collect { lastVisible ->
-                    if (lastVisible == null) return@collect
+                .collectLatest { lastVisible ->
+                    if (lastVisible == null) return@collectLatest
+                    delay(120L)
                     prefetchDesktopPosterItems(
                         platformContext = platformContext,
                         items = entries,
@@ -122,11 +134,13 @@ private fun HomeCatalogRowSectionContent(
         onTitleClick = onViewAllClick?.takeIf { isDesktop },
         viewAllPillSize = NuvioViewAllPillSize.Compact,
         key = { item -> item.stableKey() },
+        focusGroup = focusGroup,
         state = rowState,
     ) { item ->
         val itemOnClick = remember(onPosterClick, item) { onPosterClick?.let { cb -> { cb(item) } } }
         val itemOnLongClick = remember(onPosterLongClick, item) { onPosterLongClick?.let { cb -> { cb(item) } } }
         HomePosterCard(
+            matchWatchingHeight = isDesktop && onPosterFocused != null,
             item = item,
             useLandscapeBackdropMode = posterCardStyle.catalogLandscapeModeEnabled,
             isWatched = WatchingState.isPosterWatched(
@@ -136,6 +150,7 @@ private fun HomeCatalogRowSectionContent(
             ),
             onClick = itemOnClick,
             onLongClick = itemOnLongClick,
+            onFocused = onPosterFocused?.let { onFocus -> { onFocus(item) } },
         )
     }
 }
@@ -149,7 +164,10 @@ private const val DesktopPrefetchedKeyCapacity = 200
 private val DesktopPrefetchedKeysLock = SynchronizedObject()
 private val DesktopPrefetchedKeys = LinkedHashSet<String>(DesktopPrefetchedKeyCapacity)
 
-internal fun prefetchDesktopPosterItems(
+// Leave network and decoder capacity for the focused backdrop and visible cards.
+private val posterPrefetchSlots = Semaphore(3)
+
+internal suspend fun prefetchDesktopPosterItems(
     platformContext: PlatformContext,
     items: List<MetaPreview>,
     startIndex: Int,
@@ -164,32 +182,41 @@ internal fun prefetchDesktopPosterItems(
     if (start >= end) return
 
     val imageLoader = SingletonImageLoader.get(platformContext)
-    for (index in start until end) {
-        val item = items[index]
-        val effectiveLandscapePoster = if (alwaysShowLandscapeClearlogo) null else item.landscapePoster
-        val imageUrl = if (isLandscapeMode) {
-            effectiveLandscapePoster ?: item.banner ?: item.poster
-        } else {
-            item.poster
-        } ?: continue
-        val cacheTrackingKey = if (animated) "$imageUrl#anim" else imageUrl
-        if (!recordDesktopPrefetchedKey(cacheTrackingKey)) continue
-        val fallbackUrl = if (isLandscapeMode && !effectiveLandscapePoster.isNullOrBlank()) {
-            item.banner ?: item.rawPosterUrl
-        } else {
-            item.rawPosterUrl
-        }
-        val hasFallback = !fallbackUrl.isNullOrBlank() && fallbackUrl != imageUrl
-        val request = ImageRequest.Builder(platformContext)
-            .data(imageUrl)
-            .applyDesktopCardPrefetchOptions(animated = animated)
-            .apply {
-                if (hasFallback) {
-                    memoryCacheKeyExtra(CustomPosterFallbackInterceptor.FALLBACK_URL_KEY, fallbackUrl!!)
+    coroutineScope {
+        for (index in start until end) {
+            val item = items[index]
+            val effectiveLandscapePoster = if (alwaysShowLandscapeClearlogo) null else item.landscapePoster
+            val imageUrl = if (isLandscapeMode) {
+                effectiveLandscapePoster ?: item.banner ?: item.poster
+            } else {
+                item.poster
+            } ?: continue
+            val cacheTrackingKey = if (animated) "$imageUrl#anim" else imageUrl
+            if (synchronized(DesktopPrefetchedKeysLock) { cacheTrackingKey in DesktopPrefetchedKeys }) continue
+            val fallbackUrl = if (isLandscapeMode && !effectiveLandscapePoster.isNullOrBlank()) {
+                item.banner ?: item.rawPosterUrl
+            } else {
+                item.rawPosterUrl
+            }
+            val hasFallback = !fallbackUrl.isNullOrBlank() && fallbackUrl != imageUrl
+            val request = ImageRequest.Builder(platformContext)
+                .data(imageUrl)
+                .applyDesktopCardPrefetchOptions(animated = animated)
+                .apply {
+                    if (hasFallback) {
+                        memoryCacheKeyExtra(CustomPosterFallbackInterceptor.FALLBACK_URL_KEY, fallbackUrl!!)
+                    }
+                }
+                .build()
+            launch {
+                posterPrefetchSlots.withPermit {
+                    if (synchronized(DesktopPrefetchedKeysLock) { cacheTrackingKey in DesktopPrefetchedKeys }) return@withPermit
+                    if (imageLoader.execute(request) is coil3.request.SuccessResult) {
+                        recordDesktopPrefetchedKey(cacheTrackingKey)
+                    }
                 }
             }
-            .build()
-        imageLoader.enqueue(request)
+        }
     }
 }
 

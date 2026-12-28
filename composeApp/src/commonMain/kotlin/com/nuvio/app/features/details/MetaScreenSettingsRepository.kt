@@ -78,6 +78,7 @@ enum class MetaScreenBackgroundMode {
 data class MetaScreenSettingsUiState(
     val items: List<MetaScreenSectionItem> = emptyList(),
     val backgroundMode: MetaScreenBackgroundMode = MetaScreenBackgroundMode.Default,
+    val tvHomeBackground: MetaScreenBackgroundMode = MetaScreenBackgroundMode.Cinematic,
     val cinematicBackground: Boolean = MetaScreenBackgroundMode.Default.usesBackdropBackground,
     val heroTrailerPlayback: Boolean = false,
     val tabLayout: Boolean = false,
@@ -130,6 +131,7 @@ private data class StoredMetaScreenSettingsPayload(
     val items: List<StoredMetaScreenSectionPreference> = emptyList(),
     @SerialName("background_mode")
     val backgroundMode: String? = null,
+    val tvHomeBackground: String? = null,
     val cinematicBackground: Boolean = false,
     @SerialName("hero_trailer_playback")
     val heroTrailerPlayback: Boolean = false,
@@ -175,6 +177,11 @@ object MetaScreenSettingsRepository {
             descriptionRes = Res.string.meta_section_episodes_description,
         ),
         MetaScreenSectionDefinition(
+            key = MetaScreenSectionKey.TRAILERS,
+            titleRes = Res.string.settings_meta_trailers,
+            descriptionRes = Res.string.meta_section_trailers_description,
+        ),
+        MetaScreenSectionDefinition(
             key = MetaScreenSectionKey.PRODUCTION,
             titleRes = Res.string.meta_section_production_title,
             descriptionRes = Res.string.meta_section_production_description,
@@ -188,11 +195,6 @@ object MetaScreenSettingsRepository {
             key = MetaScreenSectionKey.COMMENTS,
             titleRes = Res.string.settings_meta_comments,
             descriptionRes = Res.string.meta_section_comments_description,
-        ),
-        MetaScreenSectionDefinition(
-            key = MetaScreenSectionKey.TRAILERS,
-            titleRes = Res.string.settings_meta_trailers,
-            descriptionRes = Res.string.meta_section_trailers_description,
         ),
         MetaScreenSectionDefinition(
             key = MetaScreenSectionKey.DETAILS,
@@ -216,6 +218,7 @@ object MetaScreenSettingsRepository {
 
     private var hasLoaded = false
     private var preferences: MutableMap<MetaScreenSectionKey, StoredMetaScreenSectionPreference> = mutableMapOf()
+    private var tvHomeBackground = MetaScreenBackgroundMode.Cinematic
     private var backgroundMode: MetaScreenBackgroundMode = MetaScreenBackgroundMode.Default
     private var heroTrailerPlayback: Boolean = false
     private var tabLayout: Boolean = false
@@ -236,6 +239,7 @@ object MetaScreenSettingsRepository {
                 json.decodeFromString<StoredMetaScreenSettingsPayload>(payload)
             }.getOrNull()
             if (parsed != null) {
+                tvHomeBackground = MetaScreenBackgroundMode.parse(parsed.tvHomeBackground) ?: MetaScreenBackgroundMode.Cinematic
                 backgroundMode = MetaScreenBackgroundMode.parse(parsed.backgroundMode)
                     ?: MetaScreenBackgroundMode.fromLegacyCinematic(parsed.cinematicBackground)
                 heroTrailerPlayback = parsed.heroTrailerPlayback
@@ -250,6 +254,17 @@ object MetaScreenSettingsRepository {
                     val key = runCatching { MetaScreenSectionKey.valueOf(item.key) }.getOrNull() ?: return@mapNotNull null
                     key to item
                 }.toMap().toMutableMap()
+                // Upgrade the previous default only, preserving manually reordered sections.
+                val oldOrder = definitions.map { it.key }.toMutableList().apply {
+                    remove(MetaScreenSectionKey.TRAILERS)
+                    add(indexOf(MetaScreenSectionKey.COMMENTS) + 1, MetaScreenSectionKey.TRAILERS)
+                }
+                if (preferences.keys.sortedBy { preferences[it]?.order } == oldOrder) {
+                    definitions.forEachIndexed { index, definition ->
+                        val stored = preferences.getValue(definition.key)
+                        preferences[definition.key] = stored.copy(order = index)
+                    }
+                }
             }
         }
 
@@ -262,6 +277,7 @@ object MetaScreenSettingsRepository {
         hasLoaded = false
         preferences.clear()
         backgroundMode = MetaScreenBackgroundMode.Default
+        tvHomeBackground = MetaScreenBackgroundMode.Cinematic
         heroTrailerPlayback = false
         tabLayout = false
         episodeCardStyle = MetaEpisodeCardStyle.Horizontal
@@ -275,6 +291,13 @@ object MetaScreenSettingsRepository {
 
     fun setCinematicBackground(enabled: Boolean) {
         setBackgroundMode(MetaScreenBackgroundMode.fromLegacyCinematic(enabled))
+    }
+
+    fun setTvHomeBackground(mode: MetaScreenBackgroundMode) {
+        ensureLoaded()
+        tvHomeBackground = mode
+        publish()
+        persist()
     }
 
     fun setBackgroundMode(mode: MetaScreenBackgroundMode) {
@@ -350,6 +373,7 @@ object MetaScreenSettingsRepository {
         hasLoaded = false
         preferences.clear()
         backgroundMode = MetaScreenBackgroundMode.Default
+        tvHomeBackground = MetaScreenBackgroundMode.Cinematic
         heroTrailerPlayback = false
         tabLayout = false
         episodeCardStyle = MetaEpisodeCardStyle.Horizontal
@@ -404,6 +428,7 @@ object MetaScreenSettingsRepository {
         ensureLoaded()
         preferences.clear()
         backgroundMode = MetaScreenBackgroundMode.Default
+        tvHomeBackground = MetaScreenBackgroundMode.Cinematic
         heroTrailerPlayback = false
         tabLayout = false
         episodeCardStyle = MetaEpisodeCardStyle.Horizontal
@@ -462,6 +487,25 @@ object MetaScreenSettingsRepository {
     }
 
     private fun publish() {
+        if (com.nuvio.app.isDesktop) {
+            _uiState.value = MetaScreenSettingsUiState(
+                items = definitions.mapIndexed { index, definition ->
+                    MetaScreenSectionItem(
+                        key = definition.key,
+                        title = localizedString(definition.titleRes),
+                        description = localizedString(definition.descriptionRes),
+                        enabled = true,
+                        order = index,
+                        tabGroup = null,
+                    )
+                },
+                backgroundMode = MetaScreenBackgroundMode.Normal,
+                tvHomeBackground = MetaScreenBackgroundMode.Normal,
+                cinematicBackground = false,
+                tabLayout = true,
+            )
+            return
+        }
         _uiState.value = MetaScreenSettingsUiState(
             items = definitions
                 .sortedBy { definition -> preferences[definition.key]?.order ?: Int.MAX_VALUE }
@@ -477,6 +521,7 @@ object MetaScreenSettingsRepository {
                     )
                 },
             backgroundMode = backgroundMode,
+            tvHomeBackground = tvHomeBackground,
             cinematicBackground = backgroundMode.usesBackdropBackground,
             heroTrailerPlayback = heroTrailerPlayback,
             tabLayout = tabLayout,
@@ -494,6 +539,7 @@ object MetaScreenSettingsRepository {
                 StoredMetaScreenSettingsPayload(
                     items = preferences.values.sortedBy { it.order },
                     backgroundMode = MetaScreenBackgroundMode.persist(backgroundMode),
+                    tvHomeBackground = MetaScreenBackgroundMode.persist(tvHomeBackground),
                     cinematicBackground = backgroundMode.usesBackdropBackground,
                     heroTrailerPlayback = heroTrailerPlayback,
                     tabLayout = tabLayout,

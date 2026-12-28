@@ -134,7 +134,9 @@ internal fun SignInPinStep(
         enabled = pin.isNotBlank() && !busy,
         loading = busy,
     ) { onSubmit(pin) }
-    if (onBack != null) SignInTextButton(stringResource(Res.string.action_back), enabled = !busy, onClick = onBack)
+    if (onBack != null && com.nuvio.app.LocalDesktopTvMode.current?.enabled != true) {
+        SignInTextButton(stringResource(Res.string.action_back), enabled = !busy, onClick = onBack)
+    }
 }
 
 @Composable

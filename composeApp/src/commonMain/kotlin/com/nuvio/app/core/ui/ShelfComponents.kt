@@ -45,6 +45,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -71,6 +72,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
@@ -83,6 +85,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.nuvio.app.controller.rememberIsControllerNavigationActive
+import com.nuvio.app.controller.isControllerNodeFocused
+import com.nuvio.app.controller.LocalControllerGroupKey
 import com.nuvio.app.isDesktop
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.home_view_all
@@ -105,6 +110,7 @@ enum class NuvioViewAllPillSize {
 
 /** Stable per-row group key so spatial Up/Down can jump between shelves predictably. */
 private var nextShelfGroupId = 1L
+internal val LocalShelfPosterKey = androidx.compose.runtime.compositionLocalOf<String?> { null }
 
 @Composable
 fun <T> NuvioShelfSection(
@@ -121,13 +127,14 @@ fun <T> NuvioShelfSection(
     key: ((T) -> Any)? = null,
     animatePlacement: Boolean = false,
     state: LazyListState = rememberLazyListState(),
+    focusGroup: String? = null,
     itemContent: @Composable (T) -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
     val duplicateSafeEntries = remember(entries, key) {
         key?.let { entries.withDuplicateSafeLazyKeys(it) }
     }
-    val shelfGroupKey = rememberSaveable { "shelf_${nextShelfGroupId++}" }
+    val shelfGroupKey = focusGroup ?: rememberSaveable { "shelf_${nextShelfGroupId++}" }
 
     ScreenActivityEffect(state) { active ->
         if (!active) state.stopScroll()
@@ -152,6 +159,7 @@ fun <T> NuvioShelfSection(
                 LazyRow(
                     state = state,
                     modifier = rowModifier
+                        .tvFocusGroup(horizontal = true)
                         .nuvioHorizontalScrollBleed(LocalVerticalBarPadding.current)
                         .nuvioDesktopDragScroll(state),
                     contentPadding = rowContentPadding.withVerticalBar(),
@@ -163,10 +171,13 @@ fun <T> NuvioShelfSection(
                             key = { _, entry -> entry.lazyKey },
                             contentType = { _, _ -> "poster" },
                         ) { _, keyedEntry ->
-                            if (animatePlacement) {
-                                Box(modifier = Modifier.animateItem()) { itemContent(keyedEntry.value) }
-                            } else {
-                                itemContent(keyedEntry.value)
+                            val posterKey = focusGroup?.let { "poster_${keyedEntry.lazyKey}" }
+                            androidx.compose.runtime.CompositionLocalProvider(LocalShelfPosterKey provides posterKey) {
+                                if (animatePlacement) {
+                                    Box(modifier = Modifier.animateItem()) { itemContent(keyedEntry.value) }
+                                } else {
+                                    itemContent(keyedEntry.value)
+                                }
                             }
                         }
                     } else {
@@ -624,6 +635,8 @@ fun NuvioPosterCard(
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     hoverInteractionSource: MutableInteractionSource? = null,
+    onFocused: (() -> Unit)? = null,
+    media: com.nuvio.app.features.home.MetaPreview? = null,
 ) {
     val posterCardStyle = rememberPosterCardStyleUiState()
     val tokens = MaterialTheme.nuvio
@@ -637,12 +650,16 @@ fun NuvioPosterCard(
         shape = shape,
     )
     val shouldShowTitleBelow = showTitleBelow && !posterCardStyle.hideLabelsEnabled
+    val inlineHighlight = LocalInlinePosterHighlight.current
+    val focusId = if (inlineHighlight && onClick != null) rememberPosterCardFocusId(null, imageUrl) else null
 
     Column(
         modifier = Modifier
             .desktopPosterHoverScale(
                 interactionSource = hoverInteractionSource ?: remember { MutableInteractionSource() },
                 attachHoverable = hoverInteractionSource == null,
+                focusId = focusId,
+                onHover = onFocused.takeIf { inlineHighlight },
             )
             .then(modifier)
             .width(cardWidth),
@@ -664,6 +681,8 @@ fun NuvioPosterCard(
                     zoomImageUrl = imageUrl,
                     zoomCornerRadius = posterCardStyle.cornerRadiusDp.dp,
                     hoverScaleEnabled = false,
+                    focusId = focusId,
+                    onFocused = onFocused,
                 )
                 .clip(cardShape)
                 .background(tokens.colors.surface)
@@ -753,7 +772,8 @@ fun NuvioPosterCard(
                 }
             }
 
-            NuvioPosterWatchedOverlay(isWatched = isWatched)
+            media?.let { TvLibraryBadge(it) }
+            NuvioPosterWatchedOverlay(isWatched = isWatched, media = media)
         }
         if (shouldShowTitleBelow) {
             Text(
@@ -949,36 +969,57 @@ private fun NuvioPosterShape.cardWidth(basePosterWidthDp: Int): Dp =
         NuvioPosterShape.Square -> basePosterWidthDp.dp
         NuvioPosterShape.Landscape -> landscapePosterWidth(basePosterWidthDp)
     }
+internal val LocalShelfHoverAllowed = androidx.compose.runtime.compositionLocalOf<androidx.compose.runtime.State<Boolean>?> { null }
+
 @Composable
 internal fun Modifier.desktopPosterHoverScale(
     enabled: Boolean = true,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     attachHoverable: Boolean = true,
+    focusId: String? = null,
+    onHover: (() -> Unit)? = null,
 ): Modifier {
     if (!enabled || !isDesktop) return this
 
-    val hovered by interactionSource.collectIsHoveredAsState()
+    val pointerOver by interactionSource.collectIsHoveredAsState()
+    val active = LocalScreenActive.current
+    val navigating = rememberIsControllerNavigationActive()
+    val hovered = active && pointerOver && !navigating && LocalShelfHoverAllowed.current?.value != false
+    val group = LocalControllerGroupKey.current
+    val focused = if (active && navigating && focusId != null) {
+        isControllerNodeFocused(if (group.isNullOrEmpty()) focusId else "$focusId@$group")
+    } else false
+    val highlighted = hovered || focused
+    if (onHover != null) {
+        val latestOnHover by rememberUpdatedState(onHover)
+        LaunchedEffect(hovered, focusId) {
+            if (hovered) {
+                delay(85)
+                latestOnHover()
+            }
+        }
+    }
     // Avoid creating 40+ idle GraphicsLayers and spring animations for cards that have never been
     // hovered while scrolling through catalog shelves.
-    var everHovered by remember(interactionSource) { mutableStateOf(false) }
-    if (hovered) everHovered = true
+    var everHighlighted by remember(interactionSource) { mutableStateOf(false) }
+    if (highlighted) everHighlighted = true
     val hoverModifier = if (attachHoverable) Modifier.hoverable(interactionSource) else Modifier
-    if (!everHovered) {
+    if (!everHighlighted) {
         return this.then(hoverModifier)
     }
 
     val scaleAnim = remember(interactionSource) { Animatable(1f) }
-    LaunchedEffect(hovered) {
+    LaunchedEffect(highlighted) {
         scaleAnim.animateTo(
-            targetValue = if (hovered) DesktopPosterHoverScale else 1f,
+            targetValue = if (highlighted) DesktopPosterHoverScale else 1f,
             animationSpec = spring(
                 dampingRatio = Spring.DampingRatioNoBouncy,
                 stiffness = Spring.StiffnessMediumLow,
             ),
         )
     }
-    val elevated by remember(interactionSource) {
-        derivedStateOf { hovered || scaleAnim.value > 1.001f }
+    val elevated by remember(interactionSource, highlighted) {
+        derivedStateOf { highlighted || scaleAnim.value > 1.001f }
     }
 
     // Defer reading scaleAnim.value to the graphicsLayer draw phase so spring frames never

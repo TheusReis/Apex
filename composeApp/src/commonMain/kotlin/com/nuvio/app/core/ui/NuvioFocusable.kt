@@ -2,8 +2,12 @@ package com.nuvio.app.core.ui
 
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -16,16 +20,64 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.controller.rememberIsControllerNavigationActive
+import com.nuvio.app.controller.TvControllerHintSafeArea
 import com.nuvio.app.isDesktop
+import com.nuvio.app.LocalDesktopTvMode
 import kotlin.concurrent.Volatile
+
+/** Keeps directional focus within a TV row or panel and restores its last focused child. */
+@Composable
+internal fun Modifier.tvFocusGroup(horizontal: Boolean? = null): Modifier {
+    if (LocalDesktopTvMode.current?.enabled != true) return this
+    val boundary = if (horizontal == null) Modifier else Modifier.focusProperties {
+        onExit = {
+            val alongRow = requestedFocusDirection == FocusDirection.Left || requestedFocusDirection == FocusDirection.Right
+            val alongColumn = requestedFocusDirection == FocusDirection.Up || requestedFocusDirection == FocusDirection.Down
+            if ((horizontal && alongRow) || (!horizontal && alongColumn)) cancelFocusChange()
+        }
+    }
+    return this.then(boundary).focusRestorer().focusGroup()
+}
+
+@Composable
+internal fun Modifier.tvFocusAboveHints(): Modifier {
+    if (LocalDesktopTvMode.current?.enabled != true) return this
+    val requester = remember { BringIntoViewRequester() }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    var focused by remember { mutableStateOf(false) }
+    val bottomInset = with(LocalDensity.current) { TvControllerHintSafeArea.toPx() }
+    LaunchedEffect(focused, size, bottomInset) {
+        if (focused && size != IntSize.Zero) {
+            requester.bringIntoView(Rect(0f, 0f, size.width.toFloat(), size.height + bottomInset))
+        }
+    }
+    return bringIntoViewRequester(requester)
+        .onSizeChanged { size = it }
+        .onFocusChanged { focused = it.isFocused }
+}
+
+@Composable
+internal fun Modifier.nuvioFocusBorder(shape: Shape, focused: Boolean): Modifier {
+    val navigating = rememberIsControllerNavigationActive()
+    if (!isDesktop || !focused || !navigating) return this
+    return if (LocalDesktopTvMode.current?.enabled == true) {
+        border(2.dp, MaterialTheme.themePalette.focusRingBrush(), shape)
+    } else border(3.dp, MaterialTheme.nuvio.colors.focusRing, shape)
+}
 
 fun Modifier.nuvioFocusBorder(
     shape: Shape,
@@ -41,8 +93,8 @@ fun Modifier.nuvioFocusBorder(
             .onFocusChanged { focused = it.isFocused }
             .then(
                 if (focused && navigating) Modifier.border(
-                    width = borderWidth,
-                    color = tokens.colors.focusRing,
+                    width = if (LocalDesktopTvMode.current?.enabled == true) borderWidth.coerceAtMost(2.dp) else borderWidth,
+                    brush = if (LocalDesktopTvMode.current?.enabled == true) MaterialTheme.themePalette.focusRingBrush() else androidx.compose.ui.graphics.SolidColor(tokens.colors.focusRing),
                     shape = shape,
                 ) else Modifier,
             )

@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -47,11 +48,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.nuvio.app.controller.RegisterControllerHandler
+import com.nuvio.app.core.ui.LocalScreenActive
 import com.nuvio.app.core.ui.nuvioFocusBorder
 import com.nuvio.app.core.ui.secondaryClickAt
 import com.nuvio.app.core.ui.nuvioDesktopDragScroll
 import com.nuvio.app.core.ui.SkeletonBlock
-import com.nuvio.app.core.ui.nuvioFocusBorder
 import com.nuvio.app.features.debrid.DebridProviders
 import com.nuvio.app.isDesktop
 import com.nuvio.app.features.usenet.isLabelBadge
@@ -80,20 +82,30 @@ internal fun StreamCard(
     isCurrent: Boolean = false,
     currentLabel: String? = null,
     outlined: Boolean = false,
+    allowDirectControllerSelect: Boolean = false,
 ) {
     val partyLabel = if (isCurrent) null else LocalStreamHighlight.current(stream)
-    val cardShape = RoundedCornerShape(12.dp)
+    val tvStreams = com.nuvio.app.LocalDesktopTvMode.current?.enabled == true
+    val cardShape = RoundedCornerShape(if (tvStreams) 16.dp else 12.dp)
     val badgeImages = stream.badges.filter { it.imageURL.isNotBlank() }
     val labelBadges = stream.badges.filter { it.isLabelBadge() }
     val hasBadges = badgeImages.isNotEmpty() || labelBadges.isNotEmpty() ||
         (showFileSizeBadges && stream.behaviorHints.videoSize != null)
     var cardPositionInRoot by remember { mutableStateOf(Offset.Zero) }
+    val directSelect = tvStreams && allowDirectControllerSelect
+    var focused by remember { mutableStateOf(false) }
+    if (directSelect && LocalScreenActive.current && enabled && focused) {
+        RegisterControllerHandler(onSelect = {
+            onClick()
+            true
+        })
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 68.dp)
+            .heightIn(min = if (tvStreams) 76.dp else 68.dp)
             .shadow(
-                elevation = 2.dp,
+                elevation = if (tvStreams) 0.dp else 2.dp,
                 shape = cardShape,
                 ambientColor = Color.Black.copy(alpha = 0.04f),
                 spotColor = Color.Black.copy(alpha = 0.04f),
@@ -117,7 +129,6 @@ internal fun StreamCard(
                     Modifier
                 },
             )
-            .nuvioFocusBorder(cardShape)
             .then(
                 if (isDesktop) {
                     Modifier.onGloballyPositioned { coordinates ->
@@ -128,6 +139,7 @@ internal fun StreamCard(
                 },
             )
             .nuvioFocusBorder(cardShape)
+            .then(if (directSelect) Modifier.onFocusChanged { focused = it.isFocused } else Modifier)
             .combinedClickable(
                 enabled = enabled,
                 onClick = onClick,

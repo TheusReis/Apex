@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -48,6 +49,12 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.navigation3.ui.NavDisplay
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
@@ -86,6 +93,7 @@ import com.nuvio.app.core.ui.PosterZoomOverlayExitAnimation
 import com.nuvio.app.core.ui.TrackingListPickerDialog
 import com.nuvio.app.core.ui.isLiquidGlassNativeTabBarSupported
 import com.nuvio.app.core.ui.localizedContinueWatchingSubtitle
+import com.nuvio.app.core.ui.rememberContinueWatchingTitle
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.platformExitApp
 import com.nuvio.app.features.addons.AddAddonResult
@@ -154,6 +162,7 @@ import com.nuvio.app.features.player.HidePlayerSystemBars
 import com.nuvio.app.features.player.rememberExternalPlayerLauncher
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.settings.AccountSettingsScreen
+import com.nuvio.app.features.search.rememberDockSearchState
 import com.nuvio.app.features.settings.AddonsSettingsScreen
 import com.nuvio.app.features.settings.ContinueWatchingSettingsScreen
 import com.nuvio.app.features.settings.HomescreenSettingsScreen
@@ -263,7 +272,16 @@ internal fun MainAppContent(
         val focusManager = LocalFocusManager.current
         val uriHandler = LocalUriHandler.current
         val coroutineScope = rememberCoroutineScope()
+        val htpcOnly = LocalDesktopTvMode.current?.enabled == true
         var selectedTab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
+        var htpcTab by rememberSaveable(initialTab) {
+            mutableStateOf(when (initialTab) {
+                AppScreenTab.Library -> HtpcTab.Library
+                AppScreenTab.Search -> HtpcTab.Search
+                else -> HtpcTab.Home
+            })
+        }
+        var htpcDirection by remember { mutableStateOf(1) }
         var searchFocusRequestCount by remember { mutableStateOf(0) }
         val homeScrollToTopRequests = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
         val searchScrollToTopRequests = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
@@ -332,6 +350,36 @@ internal fun MainAppContent(
             }
         }
         val activeProfileIndex by ProfileRepository.state.collectMappedAsState { it.activeProfile?.profileIndex }
+        val dockSearch = rememberDockSearchState(activeProfileIndex)
+        val socialAccount by com.nuvio.app.features.trakt.TraktAuthRepository.uiState.collectMappedAsState {
+            it.username to it.mode
+        }
+        val profileSession = remember(activeProfileIndex, socialAccount) {
+            OwnProfileSession(activeProfileIndex, socialAccount.first)
+        }
+        if (htpcOnly && SocialSync.configured) {
+            val profileId = activeProfileIndex
+            val trakt by com.nuvio.app.features.trakt.TraktAuthRepository.uiState.collectAsStateWithLifecycle()
+            val username = trakt.username
+            LaunchedEffect(profileId, username, trakt.mode) {
+                if (profileId != null && !username.isNullOrBlank() &&
+                    trakt.mode == com.nuvio.app.features.trakt.TraktConnectionMode.CONNECTED
+                ) {
+                    SocialProfileAvatars.refresh(profileId, username)
+                }
+            }
+            LaunchedEffect(profileId, username, trakt.mode, currentRoute is PlayerRoute,
+                htpcTab == HtpcTab.Achievements, htpcTab == HtpcTab.Profile) {
+                if (profileId != null && !username.isNullOrBlank() && currentRoute !is PlayerRoute &&
+                    trakt.mode == com.nuvio.app.features.trakt.TraktConnectionMode.CONNECTED
+                ) {
+                    while (true) {
+                        VerifiedCinemaRepository.refresh(profileId, username)
+                        delay(5 * 60_000L)
+                    }
+                }
+            }
+        }
     val playerSettingsUiState by remember {
         PlayerSettingsRepository.ensureLoaded()
         PlayerSettingsRepository.uiState
@@ -425,6 +473,14 @@ internal fun MainAppContent(
     }
 
     fun activateTab(tab: AppScreenTab) {
+        if (htpcOnly) {
+            when (tab) {
+                AppScreenTab.Home -> htpcTab = HtpcTab.Home
+                AppScreenTab.Library -> htpcTab = HtpcTab.Library
+                AppScreenTab.Search -> htpcTab = HtpcTab.Search
+                else -> Unit
+            }
+        }
         if (useNativeNavigation && onActivate != null) {
             onActivate(tab)
         } else {
@@ -503,7 +559,7 @@ internal fun MainAppContent(
     LaunchedEffect(initialTab) {
         snapshotFlow { selectedTab }.collectLatest { tab ->
             NativeTabBridge.publishSelectedTab(tab.toNativeNavigationTab())
-            if (tab != AppScreenTab.Search) {
+            if (tab != AppScreenTab.Search && !htpcOnly) {
                 searchFocusRequestCount = 0
             }
         }
@@ -738,14 +794,16 @@ internal fun MainAppContent(
     val showResumePromptOnLaunch by ContinueWatchingPreferencesRepository.uiState.collectMappedAsState {
         it.showResumePromptOnLaunch
     }
+    val supportsLaunchResumePrompt = LocalDesktopTvMode.current == null
 
     LaunchedEffect(
         initialHomeReady,
         profileSwitchLoading,
         activeProfileIndex,
         showResumePromptOnLaunch,
+        supportsLaunchResumePrompt,
     ) {
-        if (!ownsAppRuntime) return@LaunchedEffect
+        if (!ownsAppRuntime || !supportsLaunchResumePrompt) return@LaunchedEffect
         if (!initialHomeReady || profileSwitchLoading) return@LaunchedEffect
         if (resumePromptItem != null) return@LaunchedEffect
         if (currentRoute is StreamRoute || currentRoute is PlayerRoute || currentRoute is PartyRoute) return@LaunchedEffect
@@ -1165,6 +1223,11 @@ internal fun MainAppContent(
             }
         }
 
+        val socialRooms = rememberRooms(
+            ownsAppRuntime && htpcOnly && SocialSync.configured &&
+                socialAccount.second == com.nuvio.app.features.trakt.TraktConnectionMode.CONNECTED,
+            activeProfileIndex, socialAccount.first, currentRoute is PlayerRoute, ::openPartyMedia
+        )
         val onCatalogClick: (HomeCatalogSection) -> Unit = { section ->
             val launchId = CatalogLaunchStore.put(
                 CatalogLaunch(
@@ -1296,13 +1359,7 @@ internal fun MainAppContent(
                 !item.isCloudLibraryContinueWatchingItem() &&
                 continueWatchingPreferencesUiState.clickAction.opensDetails(item)
             ) {
-                navController.navigate(
-                    DetailRoute(
-                        type = item.parentMetaType,
-                        id = item.parentMetaId,
-                        title = item.title,
-                    ),
-                )
+                navController.navigate(item.toContinueWatchingDetailRoute())
             } else {
                 openContinueWatching(item, false, false)
             }
@@ -1385,6 +1442,16 @@ internal fun MainAppContent(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .onPreviewKeyEvent { event ->
+                        if (htpcOnly && currentRoute is TabsRoute && selectedTab == htpcTab.appTab &&
+                            event.type == KeyEventType.KeyDown && event.isCtrlPressed && event.key == Key.F
+                        ) {
+                            ControllerFocusEngine.setNavigationZoneExpanded(false)
+                            activateTab(AppScreenTab.Search)
+                            searchFocusRequestCount++
+                            true
+                        } else false
+                    }
                     .then(
                         if (selectedPosterActionTarget != null || selectedContinueWatchingZoomAnchor != null) {
                             Modifier.hazeSource(state = posterOverlayHazeState)
@@ -1398,6 +1465,7 @@ internal fun MainAppContent(
             val drawsUnderVerticalBar = currentRoute.drawsUnderVerticalBar(selectedTab)
             SharedTransitionLayout {
                 CompositionLocalProvider(
+                    LocalSocialRooms provides socialRooms,
                     LocalPosterClickAnchor provides if (posterNavigationEnabled) posterNavigation::prepare else null,
                     LocalUseNativeNavigation provides useNativeNavigation,
                     LocalNativeNavigationBarHidden provides (currentRoute?.hidesNavigationBar == true),
@@ -1414,49 +1482,149 @@ internal fun MainAppContent(
                             // A top-level tab has nothing to pop, so Back used to do nothing
                             // there. Treat it as "return to Home" instead.
                             if (!navController.popBackStack()) {
-                                selectedTab = AppScreenTab.Home
+                                selectedTab = if (htpcOnly && selectedTab == AppScreenTab.Settings) {
+                                    htpcTab.appTab
+                                } else {
+                                    htpcTab = HtpcTab.Home
+                                    AppScreenTab.Home
+                                }
                             }
                         },
                     )
                 }
 
-                PlatformEscapeShortcut(navigateBack)
-
+                val tvModeEnabled = LocalDesktopTvMode.current?.enabled == true
+                val htpcRootTab = htpcTab.takeIf {
+                    tvModeEnabled && selectedTab == it.appTab
+                }
+                var profileDrawerVisible by remember { mutableStateOf(false) }
+                var trophyInspectorVisible by remember { mutableStateOf(false) }
+                val reportProfileDrawerVisibility = remember {
+                    { visible: Boolean ->
+                        profileDrawerVisible = visible
+                        if (visible) ControllerFocusEngine.setNavigationZoneExpanded(false)
+                    }
+                }
+                val showHtpcChrome = currentRoute is TabsRoute && htpcRootTab != null && initialHomeReady &&
+                    !profileDrawerVisible && !trophyInspectorVisible
+                val openHtpcSettings = {
+                    ControllerFocusEngine.setNavigationZoneExpanded(false)
+                    activateTab(AppScreenTab.Settings)
+                }
+                val profileContent: @Composable (Boolean, () -> Unit) -> Unit = { inTab, back ->
+                    val trakt by com.nuvio.app.features.trakt.TraktAuthRepository.uiState.collectAsStateWithLifecycle()
+                    if (SocialSync.configured && trakt.mode == com.nuvio.app.features.trakt.TraktConnectionMode.CONNECTED) {
+                        SocialScreen(
+                            session = profileSession,
+                            onBack = back,
+                            onTitle = { type, id, title -> navController.navigate(DetailRoute(type, id, title)) },
+                            initialTab = "Meu perfil",
+                            onDrawerVisibilityChanged = reportProfileDrawerVisibility.takeIf { inTab },
+                            onSettings = openHtpcSettings.takeIf { inTab },
+                            topChromePadding = if (inTab) HtpcChromeHeight else 0.dp,
+                        )
+                    } else {
+                        HtpcProfileScreen(
+                            onEdit = onSwitchProfile,
+                            onSettings = openHtpcSettings.takeIf { inTab },
+                            onSocial = { navController.navigate(SocialOwnProfileRoute) },
+                            onTrophies = { navController.navigate(TrophyRoomRoute) },
+                            onCollection = { profileId, id -> navController.navigate(CinemaCollectionRoute(profileId, id)) },
+                            onTitle = { type, id, title -> navController.navigate(DetailRoute(type, id, title)) },
+                        )
+                    }
+                }
+                fun selectHtpcTab(tab: HtpcTab, direction: Int = if (tab.ordinal > htpcTab.ordinal) 1 else -1) {
+                    if (tab == htpcTab) {
+                        when (tab) {
+                            HtpcTab.Home, HtpcTab.Library, HtpcTab.Search -> handleRootTabClick(tab.appTab)
+                            else -> Unit
+                        }
+                        return
+                    }
+                    htpcDirection = direction
+                    ControllerFocusEngine.clearFocus()
+                    ControllerFocusEngine.setNavigationZoneExpanded(false)
+                    selectedTab = tab.appTab
+                    htpcTab = tab
+                }
+                val openSearch: () -> Unit = {
+                    if (tvModeEnabled) {
+                        if (htpcTab != HtpcTab.Search || selectedTab != AppScreenTab.Search) {
+                            if (htpcTab == HtpcTab.Search) activateTab(AppScreenTab.Search)
+                            else selectHtpcTab(HtpcTab.Search)
+                        }
+                    } else {
+                        ControllerFocusEngine.setNavigationZoneExpanded(false)
+                        activateTab(AppScreenTab.Search)
+                    }
+                    searchFocusRequestCount++
+                }
+                fun moveTopLevelSection(step: Int): Boolean {
+                    if (profileDrawerVisible) return true
+                    if (!tvModeEnabled) {
+                        if (currentRoute !is TabsRoute) return false
+                        val tabs = AppScreenTab.entries
+                        activateTab(tabs[(tabs.indexOf(selectedTab) + step).mod(tabs.size)])
+                        return true
+                    }
+                    if (navController.currentRoute !is TabsRoute || selectedTab != htpcTab.appTab) return false
+                    selectHtpcTab(htpcTab.move(step), step)
+                    return true
+                }
+                val dockHaze = rememberHazeState()
+                PlatformEscapeShortcut {
+                    if (tvModeEnabled && currentRoute != null && currentRoute !is PlayerRoute) {
+                        ControllerFocusEngine.handleEvent(
+                            com.nuvio.app.controller.ControllerEvent.ButtonPressed(com.nuvio.app.controller.XboxButton.B),
+                        )
+                    } else {
+                        navigateBack()
+                    }
+                }
                 ControllerNavigationHost(
+                    onOpenSettings = {
+                        if (showHtpcChrome &&
+                            !com.nuvio.app.controller.PadBindings.editing &&
+                            !com.nuvio.app.controller.PlatformVirtualKeyboard.isKeyboardActive
+                        ) {
+                            openHtpcSettings()
+                            true
+                        } else false
+                    },
                     currentRoute = currentRoute,
                     selectedTab = selectedTab,
+                    htpcTab = htpcRootTab,
                     onBack = {
-                        navigateBack()
+                        if (showHtpcChrome && ControllerFocusEngine.isNavigationZoneExpanded.value) {
+                            ControllerFocusEngine.dismissTvNavigation()
+                        } else if (showHtpcChrome && htpcRootTab == HtpcTab.Home) {
+                            showExitConfirmation = true
+                        } else {
+                            navigateBack()
+                        }
                         true
                     },
-                    onBumperLeft = {
-                        if (currentRoute is TabsRoute) {
-                            val tabs = AppScreenTab.entries
-                            activateTab(tabs[(selectedTab.ordinal - 1 + tabs.size) % tabs.size])
-                            true
-                        } else {
-                            false
-                        }
-                    },
-                    onBumperRight = {
-                        if (currentRoute is TabsRoute) {
-                            val tabs = AppScreenTab.entries
-                            activateTab(tabs[(selectedTab.ordinal + 1) % tabs.size])
-                            true
-                        } else {
-                            false
-                        }
-                    },
+                    onBumperLeft = { moveTopLevelSection(-1) },
+                    onBumperRight = { moveTopLevelSection(1) },
                     onSearch = {
-                        if (currentRoute is TabsRoute) {
-                            activateTab(AppScreenTab.Search)
-                            searchFocusRequestCount++
+                        if (currentRoute is TabsRoute && !profileDrawerVisible) {
+                            openSearch()
                             true
                         } else {
                             false
                         }
                     },
-                    onOpenNavigation = {
+                    onOpenNavigation = openNavigation@{
+                        if (tvModeEnabled) {
+                            if (!showHtpcChrome) return@openNavigation false
+                            if (ControllerFocusEngine.isNavigationZoneExpanded.value) {
+                                ControllerFocusEngine.dismissTvNavigation()
+                            } else {
+                                ControllerFocusEngine.setNavigationZoneExpanded(true)
+                            }
+                            return@openNavigation true
+                        }
                         ControllerFocusEngine.setNavigationZoneExpanded(true)
                         val tabName = when (selectedTab) {
                             AppScreenTab.Home -> "home"
@@ -1466,15 +1634,17 @@ internal fun MainAppContent(
                         }
                         // The navigation rail can be a sidebar or the floating top bar depending on
                         // the Desktop Navigation setting; try the top bar first, then the sidebar.
-                        ControllerFocusEngine.requestFocus("top_nav_$tabName", triggerScroll = false) ||
+                        (!tvModeEnabled && ControllerFocusEngine.requestFocus("top_nav_$tabName", triggerScroll = false)) ||
                             ControllerFocusEngine.requestFocus("sidebar_$tabName", triggerScroll = false)
                     },
                 )
 
+                val useWindowsPlayerSurface = LocalDesktopTvMode.current != null
                 NavDisplay(
                     backStack = navBackStack,
                     modifier = Modifier
                         .fillMaxSize()
+                        .then(if (showHtpcChrome) Modifier.hazeSource(dockHaze) else Modifier)
                         .padding(if (drawsUnderVerticalBar) PaddingValues() else verticalBarPadding),
                     onBack = navigateBack,
                     entryDecorators = listOf(
@@ -1513,6 +1683,7 @@ internal fun MainAppContent(
                             appContentGeneration,
                             activeProfileIndex,
                             searchFocusRequestCount,
+                            dockSearch,
                             tabsRouteActiveState,
                             libraryDisintegrationRequests.current,
                             continueWatchingDisintegrationRequests.current,
@@ -1523,6 +1694,7 @@ internal fun MainAppContent(
                                 homeContentGeneration = appContentGeneration,
                                 profileId = activeProfileIndex,
                                 searchFocusRequestCount = searchFocusRequestCount,
+                                dockSearch = dockSearch.takeIf { tvModeEnabled },
                                 tabsRouteActiveState = tabsRouteActiveState,
                                 libraryDisintegrationRequest = libraryDisintegrationRequests.current,
                                 continueWatchingDisintegrationRequest = continueWatchingDisintegrationRequests.current,
@@ -1531,6 +1703,7 @@ internal fun MainAppContent(
                         },
                         actions = { isTabletLayout ->
                             AppTabActions(
+                                onBackFromTab = navigateBack.takeIf { tvModeEnabled },
                                 onCatalogClick = onCatalogClick,
                                 onPosterClick = navController::openPreview,
                                 onPosterLongClick = { meta ->
@@ -1551,6 +1724,9 @@ internal fun MainAppContent(
                                     )
                                 },
                                 onLibrarySectionViewAllClick = onLibrarySectionViewAllClick,
+                                onLibraryCinemaCollection = { profileId, collectionId ->
+                                    navController.navigate(CinemaCollectionRoute(profileId, collectionId))
+                                },
                                 onCloudFilePlay = { item, file ->
                                     coroutineScope.launch {
                                         val resumeItem = WatchProgressRepository
@@ -1586,7 +1762,6 @@ internal fun MainAppContent(
                                         activateTab(AppScreenTab.Settings)
                                     }
                                 },
-                                onDownloadsClick = { navController.navigate(DownloadsRoute(downloadsTitle)) },
                                 onContinueWatchingClick = onContinueWatchingClick,
                                 onContinueWatchingLongPress = onContinueWatchingLongPress,
                                 onSwitchProfile = onSwitchProfile,
@@ -1656,7 +1831,9 @@ internal fun MainAppContent(
                             )
                         },
                         onBack = {
-                            if (selectedTab != AppScreenTab.Home) {
+                            if (tvModeEnabled && !showHtpcChrome) {
+                                selectedTab = htpcTab.appTab
+                            } else if (selectedTab != AppScreenTab.Home || htpcRootTab != null && htpcRootTab != HtpcTab.Home) {
                                 activateTab(AppScreenTab.Home)
                             } else {
                                 showExitConfirmation = !showExitConfirmation
@@ -1681,6 +1858,103 @@ internal fun MainAppContent(
                             }
                         },
                         onAddProfileRequested = onSwitchProfile,
+                        onProfileSettings = openHtpcSettings,
+                        htpcTab = htpcRootTab,
+                        htpcDirection = htpcDirection,
+                        htpcSectionContent = { tab ->
+                            when (tab) {
+                                HtpcTab.Achievements -> com.nuvio.app.features.cinema.TrophyRoomScreen(
+                                    onBack = { selectHtpcTab(HtpcTab.Home) },
+                                    onCollection = { profileId, id -> navController.navigate(CinemaCollectionRoute(profileId, id)) },
+                                    showBack = false,
+                                    topChromePadding = HtpcChromeHeight,
+                                    onInspectionVisibilityChanged = { trophyInspectorVisible = it },
+                                )
+                                HtpcTab.Social -> SocialScreen(
+                                    partyContent = { back -> SocialRoomPage(back, ::openPartyMedia) { selectHtpcTab(HtpcTab.Home) } },
+                                    session = profileSession,
+                                    onBack = { selectHtpcTab(HtpcTab.Home) },
+                                    onTitle = { type, id, title -> navController.navigate(DetailRoute(type, id, title)) },
+                                    onDrawerVisibilityChanged = reportProfileDrawerVisibility,
+                                    topChromePadding = HtpcChromeHeight,
+                                )
+                                HtpcTab.Profile -> profileContent(true) { selectHtpcTab(HtpcTab.Home) }
+                                else -> Unit
+                            }
+                        },
+                    )
+                }
+                entry<HtpcProfileRoute> {
+                    profileContent(false) { navController.popBackStack() }
+                }
+                entry<SocialOwnProfileRoute> {
+                    SocialScreen(onBack = { navController.popBackStack() },
+                        session = profileSession,
+                        onTitle = { type, id, title -> navController.navigate(DetailRoute(type, id, title)) }, initialTab = "Meu perfil")
+                }
+                entry<com.nuvio.app.navigation.SocialRoute> {
+                    SocialScreen(
+                        partyContent = { back -> SocialRoomPage(back, ::openPartyMedia) { navController.popBackStack() } },
+                        session = profileSession,
+                        onBack = { navController.popBackStack() },
+                        onTitle = { type, id, title -> navController.navigate(DetailRoute(type, id, title)) }
+                    )
+                }
+                entry<com.nuvio.app.navigation.CinemaRoute> {
+                    val settingsPage = com.nuvio.app.features.settings.SettingsPage.TmdbEnrichment
+                    val settingsTitle = stringResource(settingsPage.titleRes)
+                    com.nuvio.app.features.cinema.CinemaScreen(
+                        onSuggestion = { navController.navigate(DetailRoute(it.type, it.id, it.name)) },
+                        onTrophies = { navController.navigate(com.nuvio.app.navigation.TrophyRoomRoute) },
+                        onBack = { navController.popBackStack() },
+                        onSettings = { navController.navigate(SettingsPageRoute(settingsPage.name, settingsTitle)) },
+                        onCollection = { profileId, id ->
+                            navController.navigate(com.nuvio.app.navigation.CinemaCollectionRoute(profileId, id))
+                        },
+                    )
+                }
+                entry<com.nuvio.app.navigation.TrophyRoomRoute> {
+                    com.nuvio.app.features.cinema.TrophyRoomScreen(
+                        onBack = { navController.popBackStack() },
+                        onCollection = { profileId, id ->
+                            navController.navigate(com.nuvio.app.navigation.CinemaCollectionRoute(profileId, id))
+                        },
+                    )
+                }
+                entry<com.nuvio.app.navigation.CinemaCollectionRoute> { route ->
+                    val collectionScope = rememberCoroutineScope()
+                    var pendingPlay by remember(route) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+                    com.nuvio.app.features.cinema.CinemaCollectionScreen(
+                        route = route,
+                        onBack = { navController.popBackStack() },
+                        onFilm = { film, show ->
+                            pendingPlay?.cancel()
+                            pendingPlay = collectionScope.launch {
+                                com.nuvio.app.features.cinema.playCollectionItem(film, show, play = {
+                                    type, video, parent, parentType, title, logo, poster, art, season, number,
+                                    episodeTitle, thumbnail, description, resume ->
+                                    if (navController.currentRoute == route) {
+                                        onPlay(type, video, parent, parentType, title, logo, poster, art,
+                                            season, number, episodeTitle, thumbnail, description, resume)
+                                    }
+                                })
+                            }
+                        },
+                    )
+                }
+                entry<com.nuvio.app.navigation.TvCalendarRoute> {
+                    TvCalendarScreen(
+                        onEpisode = { episode ->
+                            if (episode.available) {
+                                onPlayManually(
+                                    episode.seriesType, episode.videoId, episode.seriesId, episode.seriesType,
+                                    episode.seriesTitle, episode.logo, episode.poster, episode.backdrop,
+                                    episode.season, episode.episode, episode.title, episode.thumbnail, null, null,
+                                )
+                            } else {
+                                navController.navigate(DetailRoute(episode.seriesType, episode.seriesId, episode.seriesTitle))
+                            }
+                        },
                     )
                 }
                 entry<DetailRoute> { route ->
@@ -1719,6 +1993,7 @@ internal fun MainAppContent(
                 ) { route ->
                     StreamDestination(
                         route = route,
+                        isRouteActive = currentRoute == route,
                         onLandscapeLoadingChanged = { visible ->
                             if (currentRoute == route) streamLandscapeLoadingVisible = visible
                         },
@@ -1729,7 +2004,13 @@ internal fun MainAppContent(
                     )
                 }
                 entry<PlayerRoute>(
-                    metadata = if (isIos) {
+                    metadata = if (useWindowsPlayerSurface) {
+                        NavDisplay.transitionSpec {
+                            androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                        } + NavDisplay.popTransitionSpec {
+                            androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                        }
+                    } else if (isIos) {
                         NavDisplay.transitionSpec {
                             fadeIn(animationSpec = tween(220)) togetherWith
                                 fadeOut(animationSpec = tween(220))
@@ -1899,6 +2180,20 @@ internal fun MainAppContent(
                         }
                     },
                 )
+                if (showHtpcChrome) {
+                    TvModernSidebar(
+                        selectedTab = htpcRootTab,
+                        onSelectTab = {
+                            val enterSearch = it == HtpcTab.Search && htpcTab != HtpcTab.Search
+                            selectHtpcTab(it)
+                            if (enterSearch) searchFocusRequestCount++
+                        },
+                        hazeState = dockHaze,
+                        dockSearch = dockSearch,
+                        searchFocusRequestCount = searchFocusRequestCount,
+                    )
+                }
+                if (initialHomeReady && !profileSwitchLoading) RoomOverlay(::openPartyMedia)
                 }
             }
             }
@@ -2073,7 +2368,7 @@ internal fun MainAppContent(
                         val showDetailsOption = !item.isCloudLibraryContinueWatchingItem()
                         NuvioPosterZoomActionOverlay(
                             imageUrl = cloudLibraryDisplayArtworkUrl(anchor.imageUrl ?: item.poster ?: item.imageUrl),
-                            title = item.title,
+                            title = rememberContinueWatchingTitle(item),
                             subtitle = localizedContinueWatchingSubtitle(item),
                             blurred = item.shouldBlurContinueWatchingArtwork(
                                 blurUnwatchedEpisodes = continueWatchingPreferencesUiState.blurNextUp,
@@ -2089,13 +2384,7 @@ internal fun MainAppContent(
                                             icon = Icons.Default.Info,
                                             label = stringResource(Res.string.cw_action_go_to_details),
                                             onSelected = {
-                                                navController.navigate(
-                                                    DetailRoute(
-                                                        type = item.parentMetaType,
-                                                        id = item.parentMetaId,
-                                                        title = item.title,
-                                                    ),
-                                                )
+                                                navController.navigate(item.toContinueWatchingDetailRoute())
                                             },
                                         ),
                                     )
@@ -2154,13 +2443,7 @@ internal fun MainAppContent(
                 onDismiss = { selectedContinueWatchingForActions = null },
                 onOpenDetails = {
                     selectedContinueWatchingForActions?.let { item ->
-                        navController.navigate(
-                            DetailRoute(
-                                type = item.parentMetaType,
-                                id = item.parentMetaId,
-                                title = item.title,
-                            ),
-                        )
+                        navController.navigate(item.toContinueWatchingDetailRoute())
                     }
                 },
                 onStartFromBeginning = selectedContinueWatchingForActions
@@ -2287,7 +2570,15 @@ internal fun MainAppContent(
                     .zIndex(20f),
             )
 
-            ControllerMainOverlay(currentRoute = currentRoute)
+            ControllerMainOverlay(currentRoute, if (htpcOnly && selectedTab == htpcTab.appTab) htpcTab else null)
+            if (LocalDesktopTvMode.current?.enabled == true && currentRoute !is PlayerRoute &&
+                currentRoute != null && !profileSwitchLoading
+            ) {
+                com.nuvio.app.features.cinema.PlatinumOverlay(
+                    activePlaybackProfileId,
+                    Modifier.align(Alignment.TopEnd).padding(24.dp).zIndex(25f),
+                )
+            }
 
             }
         }
@@ -2299,3 +2590,11 @@ private fun AppRoute?.drawsUnderVerticalBar(selectedTab: AppScreenTab): Boolean 
         is TabsRoute -> selectedTab == AppScreenTab.Home || selectedTab == AppScreenTab.Library
         else -> false
     }
+
+internal fun ContinueWatchingItem.toContinueWatchingDetailRoute(): DetailRoute =
+    DetailRoute(
+        type = parentMetaType,
+        id = parentMetaId,
+        title = title,
+        episodeFocus = if (isNextUp) DetailEpisodeFocus(videoId, seasonNumber, episodeNumber) else null,
+    )

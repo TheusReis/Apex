@@ -30,6 +30,9 @@ import com.nuvio.app.core.ui.NuvioBottomSheetDivider
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
 import com.nuvio.app.core.ui.dismissNuvioBottomSheet
 import com.nuvio.app.isDesktop
+import com.nuvio.app.LocalDesktopTvMode
+import nuvio.composeapp.generated.resources.settings_appearance_tv_mode
+import nuvio.composeapp.generated.resources.settings_appearance_tv_mode_description
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.cd_selected
 import nuvio.composeapp.generated.resources.compose_settings_page_hover_preview
@@ -76,6 +79,7 @@ internal fun LazyListScope.layoutSettingsContent(
     onContinueWatchingClick: () -> Unit,
     onPosterCustomizationClick: () -> Unit,
     onHoverPreviewClick: () -> Unit,
+    htpcOnly: Boolean = false,
 ) {
     item {
         SettingsSection(
@@ -152,7 +156,7 @@ internal fun LazyListScope.layoutSettingsContent(
             }
         }
     }
-    if (isDesktop || !isIos || liquidGlassNativeTabBarSupported) {
+    if (!htpcOnly && (isDesktop || !isIos || liquidGlassNativeTabBarSupported)) {
         item {
             var showNavBarStyleSheet by remember { mutableStateOf(false) }
             var showDesktopNavigationSheet by remember { mutableStateOf(false) }
@@ -178,6 +182,16 @@ internal fun LazyListScope.layoutSettingsContent(
                             isTablet = isTablet,
                             onCheckedChange = ThemeSettingsRepository::setLiquidGlassNativeTabBar,
                         )
+                    }
+                    LocalDesktopTvMode.current?.let { mode ->
+                        SettingsSwitchRow(
+                            title = stringResource(Res.string.settings_appearance_tv_mode),
+                            description = stringResource(Res.string.settings_appearance_tv_mode_description),
+                            checked = mode.enabled,
+                            isTablet = isTablet,
+                            onCheckedChange = mode.setEnabled,
+                        )
+                        SettingsGroupDivider(isTablet = isTablet)
                     }
                     if (isDesktop) {
                         SettingsNavigationRow(

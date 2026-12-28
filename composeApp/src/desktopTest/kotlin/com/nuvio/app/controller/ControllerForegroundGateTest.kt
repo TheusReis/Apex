@@ -29,6 +29,19 @@ class ControllerForegroundGateTest {
     }
 
     @Test
+    fun aReconnectedPadMustReleaseHeldControlsBeforeActivating() {
+        val reconnectGate = ForegroundGate(inForeground = false)
+        val buttons = setOf(XboxButton.A)
+        assertTrue(reconnectGate.allow(true, pad, analog, emptySet(), buttons))
+        pad.update(emptySet(), buttons, 1000)
+        assertTrue(events.isEmpty())
+
+        pad.update(emptySet(), emptySet(), 1010)
+        pad.update(emptySet(), buttons, 1020)
+        assertEquals(listOf<ControllerEvent>(ControllerEvent.ButtonPressed(XboxButton.A)), events)
+    }
+
+    @Test
     fun inputReachesTheAppWhileItIsInFront() {
         poll(foreground = true, buttons = setOf(XboxButton.A))
         poll(foreground = true, directions = setOf(ControllerDirection.Up))

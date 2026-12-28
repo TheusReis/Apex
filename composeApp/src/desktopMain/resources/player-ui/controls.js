@@ -74,6 +74,19 @@ const nextEpisodeStatus = document.getElementById("nextEpisodeStatus");
 const nextEpisodeAction = document.getElementById("nextEpisodeAction");
 const nextEpisodeExit = document.getElementById("nextEpisodeExit");
 const nextEpisodeExitLabel = document.getElementById("nextEpisodeExitLabel");
+const tvEndScreen = document.getElementById("tvEndScreen");
+const playerContent = root.querySelector(".content");
+const tvEndArtwork = document.getElementById("tvEndArtwork");
+const tvEndPlay = document.getElementById("tvEndPlay");
+const tvEndBack = document.getElementById("tvEndBack");
+const tvCreditsPreview = document.getElementById("tvCreditsPreview");
+const tvCreditsPicture = document.getElementById("tvCreditsPicture");
+const tvCreditsLabel = document.getElementById("tvCreditsLabel");
+let tvCreditsLastBounds = "0,0,10000,10000";
+const tvEndText = Object.fromEntries(["Series", "Heading", "EpisodeNumber", "Episode", "Overview", "Status"].map(
+  key => [key[0].toLowerCase() + key.slice(1), document.getElementById("tvEnd" + key)]
+));
+let tvEndFailedArtwork = "";
 const sourcesButton = document.getElementById("sourcesButton");
 const episodesButton = document.getElementById("episodesButton");
 const chaptersButton = document.getElementById("chaptersButton");
@@ -91,6 +104,12 @@ const chapterList = document.getElementById("chapterList");
 const audioModal = document.getElementById("audioModal");
 const subtitleModal = document.getElementById("subtitleModal");
 const speedModal = document.getElementById("speedModal");
+const brightnessModal = document.getElementById("brightnessModal");
+const brightnessRange = document.getElementById("brightnessRange");
+const brightnessButton = document.getElementById("brightnessButton");
+const brightnessReset = document.getElementById("brightnessReset");
+const brightnessClose = document.getElementById("brightnessClose");
+const brightnessValue = document.getElementById("brightnessValue");
 const speedOptionList = document.getElementById("speedOptionList");
 const speedPanelTitle = document.getElementById("speedPanelTitle");
 const audioPanelTitle = document.getElementById("audioPanelTitle");
@@ -342,6 +361,7 @@ let state = {
   skipPromptEndMs: 0,
   skipPromptDismissed: false,
   nextEpisodeVisible: false,
+  tvEndScreen: null,
   nextEpisodeHeaderLabel: "Next episode",
   nextEpisodeTitle: "",
   nextEpisodeThumbnail: "",
@@ -410,6 +430,7 @@ let state = {
   notificationToken: 0,
 };
 let isScrubbing = false;
+let choosingScene = false;
 let scrubPositionMs = 0;
 let tapTimer = 0;
 let activeModal = "";
@@ -535,9 +556,9 @@ const setPipLocked = locked => {
 const prefersReducedMotion = window.matchMedia &&
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const modalTransitionMs = prefersReducedMotion ? 1 : 240;
-const chromeAutoHideDelayMs = 3500;
+const chromeAutoHideDelayMs = 2600;
 const chromeActivityThrottleMs = 300;
-const hiddenCursorHideDelayMs = 3000;
+const hiddenCursorHideDelayMs = 1800;
 const cursorActivityThrottleMs = 100;
 const playerToastDurationMs = 1400;
 const chromeInteractionSelector = [
@@ -1070,6 +1091,7 @@ const modalByName = {
   audio: audioModal,
   subtitles: subtitleModal,
   speed: speedModal,
+  brightness: brightnessModal,
   sources: sourceModal,
   episodes: episodesModal,
   chapters: chaptersModal,
@@ -1166,6 +1188,7 @@ const openPlayerModal = modal => {
 };
 
 const onEpisodesModalClosed = () => {
+  tvEpisodeOrigin = null;
   currentEpisodeItems = [];
   currentEpisodeStreamItems = [];
   selectedEpisodeSeason = null;
@@ -1802,6 +1825,17 @@ const renderFilterRow = (container, filters, selectedId, onSelect) => {
   });
 };
 
+const tvFocusFilterResults = (filters, results) => {
+  if (!state.tvLayout) return;
+  window.requestAnimationFrame(() => {
+    const panel = results.closest(".modal-layer");
+    if (!panel || panel.hidden) return;
+    const current = document.activeElement;
+    if (current !== document.body && current !== root && !filters.contains(current)) return;
+    tvFocus(tvPanelTarget(tvFocusableIn(results)) || filters.querySelector(".filter-chip.selected"));
+  });
+};
+
 const SourceRowEstimatedHeight = 116;
 const SourceRowGap = 8;
 const SourceRowOverscanPx = 720;
@@ -1988,6 +2022,9 @@ const renderSourceVirtualRows = () => {
   }
   end = Math.min(count, Math.max(end + 1, start + 1));
 
+  const focusedSource = document.activeElement?.closest(".source-virtual-row");
+  const focusedIndex = focusedSource && sourceVirtualSpacer.contains(focusedSource)
+    ? Number(focusedSource.dataset.index) : -1;
   sourceVirtualSpacer.textContent = "";
   const fragment = document.createDocumentFragment();
   const rendered = [];
@@ -1995,6 +2032,7 @@ const renderSourceVirtualRows = () => {
     const item = sourceVirtualItems[index];
     const wrapper = document.createElement("div");
     wrapper.className = "source-virtual-row";
+    wrapper.dataset.index = String(index);
     wrapper.style.transform = `translateY(${sourceVirtualOffsets[index]}px)`;
     const row = buildSourceRow(item, selected => {
       send("selectSource", Number(selected.index) || 0);
@@ -2005,6 +2043,9 @@ const renderSourceVirtualRows = () => {
     rendered.push({ index, wrapper });
   }
   sourceVirtualSpacer.appendChild(fragment);
+  if (state.tvLayout && focusedIndex >= start && focusedIndex < end) {
+    sourceVirtualSpacer.children[focusedIndex - start]?.querySelector("button")?.focus({ preventScroll: true });
+  }
 
   window.requestAnimationFrame(() => {
     let changed = false;
@@ -2042,6 +2083,7 @@ const renderSourceModal = (modalOpened = false) => {
     sourceFilterId = id;
     sourceList.scrollTop = 0;
     renderSourceModal(true);
+    tvFocusFilterResults(sourceFilterList, sourceList);
   });
 
   if (!modalOpened || !sourceVirtualSpacer) {
@@ -2086,9 +2128,11 @@ const appendEpisodeRow = (container, item) => {
   const row = document.createElement("button");
   row.type = "button";
   row.className = `track-row episode-row${item.isCurrent ? " selected" : ""}`;
+  row.dataset.episodeIndex = String(item.index);
   if (item.isCurrent) row.setAttribute("aria-current", "true");
   row.addEventListener("click", event => {
     event.stopPropagation();
+    if (state.tvLayout) tvEpisodeOrigin = row.dataset.episodeIndex;
     send("selectEpisode", Number(item.index) || 0);
   });
 
@@ -2176,6 +2220,7 @@ const renderEpisodeList = (modalOpened = false) => {
       selectedEpisodeSeason = Number(id);
       currentEpisodeItems = [];
       renderEpisodeList(true);
+      tvFocusFilterResults(seasonFilterList, episodeList);
     },
   );
 
@@ -2228,6 +2273,7 @@ const renderEpisodeStreams = (modalOpened = false) => {
     episodeStreamList.scrollTop = 0;
     currentEpisodeStreamItems = [];
     renderEpisodeStreams(true);
+    tvFocusFilterResults(episodeStreamFilterList, episodeStreamList);
   });
 
   if (!modalOpened && currentEpisodeStreamItems?.length === 0) {
@@ -2550,7 +2596,7 @@ const renderOpeningOverlay = suppress => {
   const hasProgress = progress !== null;
   const openingBootstrap = !hasReceivedPlayerControls;
   const wantsOpening = Boolean(openingBootstrap || state.showOpeningOverlay);
-  const showOpening = Boolean(!suppress && wantsOpening && state.isLoading);
+  const showOpening = Boolean(!suppress && wantsOpening && (state.isLoading || state.searchingNextEpisode));
   const titleText = String(state.openingTitle || state.title || "").trim();
   const messageText = String(state.openingMessage || "").trim();
   const showHorizontalProgress = hasProgress && !logoUrl;
@@ -2589,7 +2635,7 @@ const renderOpeningOverlay = suppress => {
 };
 
 const renderPlaybackError = () => {
-  const messageText = playbackErrorText();
+  const messageText = state.tvLayout && state.tvEndScreen && !state.isInPip ? "" : playbackErrorText();
   const showError = Boolean(messageText);
   const titleText = String(state.playbackErrorTitle || "Playback error").trim();
   const actionText = String(state.playbackErrorActionLabel || "Go back").trim();
@@ -2710,7 +2756,7 @@ const renderNativePlaybackPrompts = () => {
 };
 
 const isOpeningOverlayActive = () =>
-  Boolean((!hasReceivedPlayerControls || state.showOpeningOverlay) && state.isLoading);
+  Boolean((!hasReceivedPlayerControls || state.showOpeningOverlay) && (state.isLoading || state.searchingNextEpisode));
 
 const isChromeInteractionTarget = target =>
   Boolean(target && target.closest && target.closest(chromeInteractionSelector));
@@ -2748,10 +2794,8 @@ const clearChromeAutoHideTimer = () => {
   chromeAutoHideKey = "";
 };
 
-const shouldHideCursorForIdleChrome = () => Boolean(
-  !playbackErrorText() &&
-  !state.controlsVisible,
-);
+// Controller navigation can reveal the controls without moving the mouse.
+const shouldHideCursorForIdleChrome = () => !playbackErrorText();
 
 const clearHiddenCursorTimer = () => {
   window.clearTimeout(hiddenCursorTimer);
@@ -2784,7 +2828,7 @@ const noteCursorActivity = () => {
     syncHiddenCursor();
   }, hiddenCursorHideDelayMs);
 
-  if (now - cursorActivityLastSentAt >= cursorActivityThrottleMs) {
+  if (!state.controlsVisible && now - cursorActivityLastSentAt >= cursorActivityThrottleMs) {
     cursorActivityLastSentAt = now;
     send("cursorActivity", 0);
   }
@@ -2845,7 +2889,111 @@ const finishChromePointerInteraction = event => {
   noteChromeActivity(true);
 };
 
+const syncTvCreditsBounds = () => {
+  const screen = tvEndScreen.getBoundingClientRect();
+  const picture = tvCreditsPicture.getBoundingClientRect();
+  const bounds = !tvEndScreen.hidden && !tvCreditsPreview.hidden && screen.width && screen.height
+    ? [(picture.left - screen.left) / screen.width, (picture.top - screen.top) / screen.height,
+      (picture.right - screen.left) / screen.width, (picture.bottom - screen.top) / screen.height]
+      .map(value => Math.round(Math.max(0, Math.min(1, value)) * 10000))
+    : [0, 0, 10000, 10000];
+  const next = bounds.join(",");
+  if (next === tvCreditsLastBounds) return;
+  tvCreditsLastBounds = next;
+  ["left", "top", "right", "bottom"].forEach((edge, index) => {
+    tvEndScreen.style.setProperty("--credits-" + edge, bounds[index] / 100 + "%");
+  });
+  send("tvCreditsBounds:" + next, 0);
+};
+
+const renderTvEndScreen = (covered) => {
+  const info = state.tvLayout && !state.isInPip && !covered ? state.tvEndScreen : null;
+  const wasHidden = tvEndScreen.hidden;
+  tvEndScreen.hidden = !info;
+  playerContent.inert = Boolean(info);
+  root.classList.toggle("tv-episode-ended", Boolean(info));
+  if (!info) {
+    tvCreditsPreview.hidden = true;
+    syncTvCreditsBounds();
+    return false;
+  }
+  tvCreditsPreview.hidden = !info.creditsPreviewLabel;
+  tvEndScreen.classList.toggle("has-credits-preview", !tvCreditsPreview.hidden);
+  setTextContent(tvCreditsLabel, info.creditsPreviewLabel || "");
+  for (const [key, node] of Object.entries(tvEndText)) {
+    const value = info[key] || "";
+    setTextContent(node, value);
+    node.hidden = !value;
+  }
+  const episodeArtwork = info.artwork && info.artwork !== tvEndFailedArtwork ? info.artwork : "";
+  tvEndArtwork.hidden = !setImageSource(tvEndArtwork, episodeArtwork || info.fallbackArtwork);
+  tvEndScreen.classList.toggle("blur-artwork", Boolean(episodeArtwork && info.blurArtwork));
+  tvEndPlay.hidden = !info.playLabel;
+  setTextContent(tvEndPlay.lastElementChild, info.playLabel || "");
+  const backHint = info.countdownActive ? state.cancelLabel : tvCreditsPreview.hidden ? info.backLabel : info.creditsPreviewLabel;
+  tvEndBack.hidden = !info.countdownActive && tvCreditsPreview.hidden;
+  setTextContent(tvEndBack, backHint || state.backLabel || "Back");
+  if (wasHidden || !tvEndScreen.contains(document.activeElement) ||
+      (tvEndPlay.hidden && document.activeElement === tvEndPlay) ||
+      (tvCreditsPreview.hidden && document.activeElement === tvCreditsPreview)) {
+    (tvEndPlay.hidden ? (tvCreditsPreview.hidden ? tvEndScreen : tvCreditsPreview) : tvEndPlay)
+      .focus({ preventScroll: true });
+  }
+  syncTvCreditsBounds();
+  return true;
+};
+
+const actionBar = document.querySelector(".action-pill");
+const desktopActions = Array.from(actionBar.children);
+let groupedActions = false;
+const syncActionGroups = () => {
+  const grouped = !!state.tvLayout && !state.isInPip;
+  if (grouped === groupedActions) return;
+  groupedActions = grouped;
+  if (!grouped) {
+    actionBar.replaceChildren(...desktopActions);
+    root.classList.remove("tv-more-open");
+    tvMoreActions.setAttribute("aria-expanded", "false");
+    return;
+  }
+  const group = (name, ...buttons) => {
+    const container = document.createElement("div");
+    container.className = name;
+    container.append(...buttons);
+    return container;
+  };
+  const jump = forward => {
+    const button = document.createElement("button");
+    button.className = "action";
+    button.type = "button";
+    button.setAttribute("aria-label", forward ? "+10 s" : "−10 s");
+    button.innerHTML = '<svg><use href="#icon-' + (forward ? "forward10" : "replay10") + '"></use></svg>';
+    button.addEventListener("click", event => {
+      event.stopPropagation();
+      noteChromeActivity(true);
+      fineSeek(forward, 10000);
+    });
+    return button;
+  };
+  const command = name => desktopActions.find(button => button.dataset.command === name);
+  actionBar.replaceChildren(
+    group("tv-left", document.getElementById("tvPartyButton"), command("sources"), command("episodes")),
+    group("tv-transport", jump(false), toggle, jump(true)),
+    group("tv-right",
+      group("tv-tools", command("playNextEpisode"), command("chapters")),
+      group("tv-tracks", command("subtitles"), command("audio")),
+      group("tv-extra", command("brightness"), command("speed"), command("resize"), command("streamInfo")),
+      tvMoreActions)
+  );
+};
+
 const renderChrome = () => {
+  if (choosingScene) {
+    if (!state.tvLayout || state.isInPip || activeModal || state.isEnded || state.searchingNextEpisode ||
+        !(state.durationMs > 0) || playbackErrorText()) endSceneChoice(false);
+    else state.controlsVisible = true; // Ignore a hide already in flight when the trigger was pressed.
+  }
+  syncActionGroups();
   const durationMs = Math.max(0, Number(state.durationMs) || 0);
   const positionMs = isScrubbing ? scrubPositionMs : Math.max(0, Number(state.positionMs) || 0);
   const bufferedPositionMs = Math.max(0, Number(state.bufferedPositionMs) || 0);
@@ -2862,8 +3010,9 @@ const renderChrome = () => {
   root.classList.toggle("source-visible", Boolean(!showError && !isPlaying && !state.isLoading && (state.streamTitle || state.providerName)));
   syncHiddenCursor();
   const showOpening = renderOpeningOverlay(showError);
-  if (state.pauseOverlayEnabled || showError) renderPauseMetadataOverlay(showOpening || showError);
-  syncParentalGuide(showOpening || showError);
+  const showTvEnd = renderTvEndScreen(showError || showOpening || Boolean(activeModal));
+  if (state.pauseOverlayEnabled || showError) renderPauseMetadataOverlay(showOpening || showError || showTvEnd);
+  syncParentalGuide(showOpening || showError || showTvEnd);
 
   setTextContent(title, state.title || "");
   setText(episode, state.episodeText);
@@ -2932,7 +3081,7 @@ const renderChrome = () => {
   setAttr(submitIntroButton, "aria-label", state.submitIntroLabel || "Submit Intro");
   setAttr(videoSettingsButton, "aria-label", state.videoSettingsLabel || "Video settings");
   setProgress(positionMs, durationMs, bufferedPositionMs);
-  if (showError) {
+  if (showError || showTvEnd) {
     skipPrompt.classList.remove("visible", "show-progress");
     setAttr(skipPrompt, "aria-hidden", "true");
     nextEpisodeCard.classList.remove("visible");
@@ -3008,9 +3157,12 @@ const shortcutCommandForEvent = event => {
   }
 };
 
-const visibleActionButtons = () =>
-  Array.from(document.querySelectorAll(".action-pill .action"))
-    .filter(button => !button.hidden && !button.disabled && window.getComputedStyle(button).display !== "none");
+const visibleActionButtons = () => {
+  const buttons = Array.from(document.querySelectorAll(".action-pill .action"))
+    .filter(button => !button.hidden && !button.disabled && window.getComputedStyle(button).display !== "none" &&
+      (!state.tvLayout || (button.getClientRects().length && tvIsAvailable(button))));
+  return buttons;
+};
 
 const setFocusedActionButton = (button, { focus = true } = {}) => {
   if (!button || button.hidden || button.disabled) return false;
@@ -3034,7 +3186,7 @@ const ensureActionFocus = ({ focus = true } = {}) => {
   const current = controls.find(button => button.classList.contains("focused"));
   const preferred = current ||
     controls.find(button => button.dataset.command === focusedActionCommand) ||
-    controls[0];
+    (state.tvLayout && controls.includes(toggle) ? toggle : controls[0]);
   return setFocusedActionButton(preferred, { focus });
 };
 
@@ -3044,6 +3196,7 @@ const syncActionFocusState = () => {
   document.querySelectorAll(".action-pill .action.focused").forEach(button => {
     if (!visibleSet.has(button)) button.classList.remove("focused");
   });
+  if (state.tvLayout && !controls.includes(document.activeElement)) return;
   if (controls.some(button => button.classList.contains("focused"))) return;
   if (!focusedActionCommand) return;
   const preferred = controls.find(button => button.dataset.command === focusedActionCommand);
@@ -3093,18 +3246,249 @@ const keepChromeVisibleFromKeyboard = () => {
 let fineSeekTimer = 0;
 let fineSeekAccumulatedMs = 0;
 let fineSeekDirection = null;
-let partySeekTimer = 0;
+let pendingSeekTimer = 0;
 const partySeekSettleMs = 300;
 
-const finishPartySeek = () => {
-  partySeekTimer = 0;
+const finishPendingSeek = () => {
+  pendingSeekTimer = 0;
   isScrubbing = false;
   state.positionMs = scrubPositionMs;
   send("scrubFinish", scrubPositionMs);
   render();
 };
 
-const fineSeek = (isForward, stepMsOverride) => {
+// Keep only the latest request and a small per-video history for reversing direction.
+const scenePreview = document.getElementById("scenePreview");
+const sceneTime = document.getElementById("sceneTime");
+const sceneFrame = document.getElementById("sceneFrame");
+const sceneHistory = new Map();
+const pendingScenes = new Set();
+let sceneTarget = -1;
+let sceneIdleTimer = 0;
+let lastPreviewDirection = null;
+const sceneHint = document.getElementById("sceneHint");
+
+const hideScene = () => {
+  stopPreviewMotion();
+  sceneFrame.hidden = true;
+  lastPreviewDirection = null;
+  clearTimeout(sceneIdleTimer);
+  pendingScenes.clear();
+  sceneTarget = -1;
+  scenePreview.hidden = true;
+  root.classList.remove("previewing");
+};
+
+// Keep the tentative position local until the viewer accepts it.
+const endSceneChoice = commit => {
+  if (!choosingScene) return;
+  choosingScene = false;
+  send("tvSceneChoice", 0);
+  isScrubbing = false;
+  heldSeekDirection = null;
+  hideScene();
+  if (commit) {
+    state.positionMs = scrubPositionMs;
+    send("scrubFinish", scrubPositionMs);
+  }
+  setProgress(state.positionMs, state.durationMs, state.bufferedPositionMs);
+};
+
+const paintScene = image => {
+  if (sceneFrame.width !== image.width) sceneFrame.width = image.width;
+  if (sceneFrame.height !== image.height) sceneFrame.height = image.height;
+  sceneFrame.getContext("2d").putImageData(image, 0, 0);
+  sceneFrame.hidden = false;
+  root.classList.add("previewing");
+};
+
+const decodeScene = (width, height, rgb) => {
+  if (!(width > 0 && height > 0) || width * height > 640 * 640) return;
+  const bytes = atob(rgb);
+  if (bytes.length !== width * height * 3) return;
+  const image = new ImageData(width, height);
+  for (let i = 0, j = 0; i < bytes.length; i += 3, j += 4) {
+    image.data[j] = bytes.charCodeAt(i);
+    image.data[j + 1] = bytes.charCodeAt(i + 1);
+    image.data[j + 2] = bytes.charCodeAt(i + 2);
+    image.data[j + 3] = 255;
+  }
+  return image;
+};
+
+// Keep a rolling thumbnail grid separate from exact seek results. The player's
+// clock moves between samples, so look up the nearest slot, not an exact ms.
+const sceneSpacingMs = 10000;
+const sceneRadius = 12;
+const warmScenes = new Map();
+let warmingTarget = null;
+let warmingSince = 0;
+let nextWarmAt = 0;
+let lastVideoMs = null;
+const sceneSlot = ms => Math.round(ms / sceneSpacingMs) * sceneSpacingMs;
+
+const suspendScenePrefetch = (now, delay) => {
+  if (warmingTarget !== null) {
+    warmingTarget = null;
+    send("cancelScenePrefetch", 0);
+  }
+  nextWarmAt = Math.max(nextWarmAt, now + delay);
+};
+
+const updateScenePrefetch = () => {
+  const now = performance.now();
+  const position = state.positionMs;
+  const jumped = lastVideoMs === null || Math.abs(position - lastVideoMs) > 5000;
+  lastVideoMs = position;
+  if (jumped || !state.tvLayout || state.isInPip || !state.isPlaying || state.isEnded ||
+      state.searchingNextEpisode || state.isLoading || choosingScene || isScrubbing ||
+      activeModal || playbackErrorText() || !(state.durationMs > 0) ||
+      !(state.bufferedPositionMs - position >= 12000)) {
+    suspendScenePrefetch(now, state.isLoading && warmingTarget !== null ? 30000 : 3000);
+    return;
+  }
+  if (warmingTarget !== null) {
+    if (now - warmingSince > 6000) suspendScenePrefetch(now, 60000);
+    return;
+  }
+  if (now < nextWarmAt) return;
+  const center = sceneSlot(position);
+  for (const target of warmScenes.keys()) {
+    if (Math.abs(target - center) > sceneRadius * sceneSpacingMs) warmScenes.delete(target);
+  }
+  nextWarmAt = now + 2000;
+  for (let step = 1; step <= sceneRadius; step++) {
+    for (const direction of [1, -1]) {
+      const target = center + step * direction * sceneSpacingMs;
+      if (target < 0 || target >= state.durationMs || warmScenes.has(target)) continue;
+      warmingTarget = target;
+      warmingSince = now;
+      send("prefetchScene", target);
+      return;
+    }
+  }
+};
+
+window.nuvioPrefetchedScene = (target, width, height, rgb) => {
+  if (target !== warmingTarget) return;
+  warmingTarget = null;
+  const now = performance.now();
+  // Slow reads are a signal to spend less bandwidth on speculation.
+  if (now - warmingSince > 1500) nextWarmAt = now + 10000;
+  const frame = decodeScene(width, height, rgb);
+  if (frame) warmScenes.set(target, frame);
+};
+
+window.nuvioScene = (target, width, height, rgb, quick = false) => {
+  if (quick && sceneHistory.has(target)) return;
+  if (scenePreview.hidden) return;
+  if (target !== sceneTarget && !(previewDirection !== null && pendingScenes.has(target))) return;
+  pendingScenes.delete(target);
+  const image = decodeScene(width, height, rgb);
+  if (!image) return;
+  const history = quick ? fastSceneHistory : sceneHistory;
+  history.set(target, image);
+  if (history.size > 32) history.delete(history.keys().next().value);
+  paintScene(image);
+  if (target !== sceneTarget) return;
+  pendingScenes.clear();
+};
+
+// Only request a precise frame once the user stops scanning.
+let previewDirection = null;
+let previewRepeatTimer = 0;
+let previewStarted = 0;
+const fastSceneHistory = new Map();
+
+const stopPreviewMotion = () => {
+  clearTimeout(previewRepeatTimer);
+  previewDirection = null;
+};
+
+const settlePreview = () => {
+  stopPreviewMotion();
+  if (!choosingScene || sceneHistory.has(sceneTarget)) return;
+  clearTimeout(sceneIdleTimer);
+  sceneIdleTimer = setTimeout(() => {
+    if (choosingScene && !sceneHistory.has(sceneTarget)) send("seekPreview", sceneTarget);
+  }, 230);
+};
+window.addEventListener("blur", settlePreview);
+
+const previewScene = (ms, duration) => {
+  const target = Math.round(Math.min(ms, Math.max(0, duration - 250)));
+  if (target === sceneTarget) return;
+  sceneTarget = target;
+  scenePreview.style.setProperty("--target", (100 * ms / duration) + "%");
+  sceneTime.textContent = formatTime(ms);
+  root.classList.add("previewing");
+  scenePreview.hidden = false;
+  const cached = sceneHistory.get(target) || fastSceneHistory.get(target) || warmScenes.get(sceneSlot(target));
+  if (cached) {
+    pendingScenes.clear();
+    paintScene(cached);
+    return;
+  }
+  pendingScenes.add(target);
+  if (pendingScenes.size > 16) pendingScenes.delete(pendingScenes.values().next().value);
+  send("seekPreviewFast", target);
+};
+
+const stepSeconds = elapsed => elapsed >= 5000 ? 60 : elapsed >= 2500 ? 30 : elapsed >= 1200 ? 15 : 10;
+
+const startPreview = direction => {
+  clearTimeout(sceneIdleTimer);
+  clearTimeout(previewRepeatTimer);
+  if (!choosingScene) {
+    if (pendingSeekTimer) {
+      clearTimeout(pendingSeekTimer);
+      finishPendingSeek();
+    }
+    suspendScenePrefetch(performance.now(), 3000);
+    choosingScene = true;
+    isScrubbing = true;
+    send("tvSceneChoice", 1);
+    scrubPositionMs = Number(state.positionMs) || 0;
+    sceneHint.textContent = "✕ " + (state.playLabel || "Play") + "     ◯ " + (state.cancelLabel || state.backLabel);
+    clearChromeAutoHideTimer();
+  }
+  previewDirection = direction;
+  previewStarted = performance.now();
+  if (direction !== lastPreviewDirection) pendingScenes.clear();
+  lastPreviewDirection = direction;
+  const advance = first => {
+    if (!choosingScene || previewDirection !== direction) return;
+    const elapsed = performance.now() - previewStarted;
+    const offset = direction * stepSeconds(elapsed) * 1000;
+    scrubPositionMs = Math.max(0, Math.min(state.durationMs, scrubPositionMs + offset));
+    setProgress(scrubPositionMs, state.durationMs, state.bufferedPositionMs);
+    previewScene(scrubPositionMs, state.durationMs);
+    if (scrubPositionMs === 0 || scrubPositionMs === state.durationMs) {
+      settlePreview();
+      return;
+    }
+    previewRepeatTimer = setTimeout(() => advance(false), first ? 340 : 155);
+  };
+  advance(true);
+};
+
+// D-pad repeats come from the controller or OS.
+let heldSeekDirection = null;
+let heldSeekStart = 0;
+let lastSeekInput = 0;
+const seekFromDpad = (direction, repeat, now = performance.now()) => {
+  if (!repeat || direction !== heldSeekDirection || now - lastSeekInput > 650) {
+    heldSeekStart = now;
+    heldSeekDirection = direction;
+    fineSeekDirection = null;
+  }
+  lastSeekInput = now;
+  fineSeek(direction === 1, stepSeconds(now - heldSeekStart) * 1000, repeat);
+};
+
+const fineSeek = (isForward, stepMsOverride, repeated = false) => {
+  endSceneChoice(false);
+  suspendScenePrefetch(performance.now(), 3000);
   const direction = isForward ? "forward" : "backward";
   const step = Math.max(500, Number(stepMsOverride) || 1000);
   const stepMs = isForward ? step : -step;
@@ -3116,8 +3500,8 @@ const fineSeek = (isForward, stepMsOverride) => {
     fineSeekAccumulatedMs = stepMs;
   }
 
-  const partySeek = Boolean(partySeekTimer || currentParty().synced);
-  const currentPosMs = Math.max(0, Number(partySeekTimer ? scrubPositionMs : state.positionMs) || 0);
+  const partySeek = Boolean(currentParty().synced);
+  const currentPosMs = Math.max(0, Number(pendingSeekTimer ? scrubPositionMs : state.positionMs) || 0);
   const durationMs = Math.max(0, Number(state.durationMs) || 0);
   const bufferedPositionMs = Math.max(0, Number(state.bufferedPositionMs) || 0);
   const targetPosMs = Math.max(0, durationMs > 0 ? Math.min(durationMs, currentPosMs + stepMs) : currentPosMs + stepMs);
@@ -3125,16 +3509,23 @@ const fineSeek = (isForward, stepMsOverride) => {
   state.positionMs = targetPosMs;
   setProgress(targetPosMs, durationMs, bufferedPositionMs);
 
+  fineSeekAccumulatedMs += targetPosMs - currentPosMs - stepMs;
   const deltaSec = Math.round(fineSeekAccumulatedMs / 1000);
   const sign = deltaSec > 0 ? "+" : "";
-  showPlayerToast(`${sign}${deltaSec}s`);
+  const delta = Math.abs(deltaSec) >= 60
+    ? (deltaSec < 0 ? "−" : "+") + formatTime(Math.abs(deltaSec) * 1000)
+    : sign + deltaSec + "s";
+  showPlayerToast(state.tvLayout
+    ? formatTime(targetPosMs) + "   (" + delta + ")"
+    : sign + deltaSec + "s");
 
-  if (partySeek) {
+  // Preview every step, but avoid rebuffering the stream on every input poll.
+  if (partySeek || repeated || pendingSeekTimer) {
     isScrubbing = true;
     scrubPositionMs = targetPosMs;
     send("scrubChange", targetPosMs);
-    window.clearTimeout(partySeekTimer);
-    partySeekTimer = window.setTimeout(finishPartySeek, partySeekSettleMs);
+    window.clearTimeout(pendingSeekTimer);
+    pendingSeekTimer = window.setTimeout(finishPendingSeek, partySeek ? partySeekSettleMs : 180);
   } else {
     send("scrubFinish", targetPosMs);
   }
@@ -3191,6 +3582,7 @@ const setChromeVisibleFromKeyboard = (visible, { focusAction = false } = {}) => 
 
 const toggleChrome = () => {
   if (playbackErrorText()) return;
+  endSceneChoice(false);
   const nextControlsVisible = !state.controlsVisible;
   if (nextControlsVisible) {
     chromeAutoHideActivity += 1;
@@ -3209,6 +3601,7 @@ const clearPressedButton = () => {
 };
 
 document.addEventListener("pointerdown", event => {
+  if (event.pointerType === "mouse") noteCursorActivity();
   if (event.button === 3) {
     showCommandToast("seekBack");
     send("seekBack", 0);
@@ -3238,7 +3631,7 @@ document.addEventListener("pointerdown", event => {
 }, true);
 
 document.addEventListener("pointermove", event => {
-  noteCursorActivity();
+  if (event.movementX || event.movementY) noteCursorActivity();
   const inside = isChromeInteractionTarget(event.target);
   updateChromePointerInside(inside);
   if (inside) {
@@ -3309,6 +3702,11 @@ document.querySelectorAll("[data-command]").forEach(button => {
     }
     if (command === "speed") {
       openPlayerModal("speed");
+      return;
+    }
+    if (command === "brightness" && !brightnessButton.hidden) {
+      openPlayerModal("brightness");
+      brightnessRange.focus({ preventScroll: true });
       return;
     }
     if (command === "sources") {
@@ -3542,7 +3940,13 @@ const updateSubmitSegment = segment => {
   });
 });
 
-const currentTimeText = () => formatTime(isScrubbing ? scrubPositionMs : state.positionMs);
+const currentTimeText = () => {
+  // The submission fields use MM:SS even when the playback clock shows hours.
+  const positionMs = isScrubbing ? scrubPositionMs : state.positionMs;
+  const total = Number.isFinite(positionMs) ? Math.max(0, Math.floor(positionMs / 1000)) : 0;
+  const minutes = Math.floor(total / 60);
+  return `${String(minutes).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+};
 
 captureStartButton.addEventListener("click", event => {
   event.stopPropagation();
@@ -3667,11 +4071,8 @@ const checkNextEpisodeCardClickType = (event) => {
       dismissed = true;
       send("dismissNextEpisode", 0);
     }
-  } else if (event && event.button == 0 && state.nextEpisodeExitLabel && event.target.closest("#nextEpisodeExit")) {
-    send("exitStillWatching", 0);
-  } else if (event && event.button == 0 && state.nextEpisodePlayable) {
-    send("playNextEpisode", 0);
   }
+  suppressNextEpisodeClick = nextEpisodeCardDragging;
   clearNextEpisodeCardDrag(event, dismissed);
 };
 
@@ -3699,13 +4100,28 @@ const resetDismissedNextEpisodeCard = () => {
   nextEpisodeCard.style.right = `${nextEpisodeCardStartRight}px`;
 };
 
+let suppressNextEpisodeClick = false;
 nextEpisodeCard.addEventListener("pointerup", checkNextEpisodeCardClickType);
-nextEpisodeCard.addEventListener("pointercancel", checkNextEpisodeCardClickType);
+nextEpisodeCard.addEventListener("pointercancel", event => clearNextEpisodeCardDrag(event));
+nextEpisodeCard.addEventListener("click", event => {
+  if (event.detail !== 0 && suppressNextEpisodeClick) {
+    suppressNextEpisodeClick = false;
+    return;
+  }
+  if (nextEpisodeCard.getAttribute("aria-hidden") === "true" || state.searchingNextEpisode) return;
+  if (state.nextEpisodeExitLabel && event.target.closest("#nextEpisodeExit")) send("exitStillWatching", 0);
+  else if (state.nextEpisodePlayable) send("playNextEpisode", 0);
+});
 
 seek.addEventListener("input", () => {
+  const selected = rangePositionMs();
+  endSceneChoice(false);
+  window.clearTimeout(pendingSeekTimer);
+  pendingSeekTimer = 0;
+  heldSeekDirection = null;
   noteChromeActivity();
   isScrubbing = true;
-  scrubPositionMs = rangePositionMs();
+  scrubPositionMs = selected;
   setProgress(scrubPositionMs, state.durationMs, state.bufferedPositionMs);
   send("scrubChange", scrubPositionMs);
 });
@@ -3807,6 +4223,7 @@ window.playerUpdate = update => {
   if (typeof volumeLevel === "number" && volumeLevel > 0) {
     preMuteVolumeLevel = volumeLevel;
   }
+  updateScenePrefetch();
   if (unchanged) return;
   renderChrome();
   if ((audioTracksChanged && activeModal === "audio") ||
@@ -3814,6 +4231,326 @@ window.playerUpdate = update => {
     renderActiveModal();
   }
 };
+
+// Navigation follows the NuvioTV PlayerControlsOverlay: timeline above the action row,
+// first Back hides the chrome, and actions open their own focusable panels.
+const tvMoreActions = document.getElementById("tvMoreActions");
+tvMoreActions.addEventListener("click", event => {
+  event.stopPropagation();
+  const expanded = root.classList.toggle("tv-more-open");
+  tvMoreActions.setAttribute("aria-expanded", String(expanded));
+  tvFocusPlayer(tvMoreActions);
+  noteChromeActivity(true);
+});
+
+const tvFocus = element => {
+  if (!element) return;
+  element.focus({ preventScroll: true });
+  element.scrollIntoView({ block: "nearest", inline: "nearest" });
+};
+
+const tvIsAvailable = el => el && !el.disabled && !el.closest('[hidden], [inert], [aria-hidden="true"]') &&
+  el.getClientRects().length && getComputedStyle(el).visibility === "visible";
+
+const tvPromptButtons = () => [
+  state.skipPromptVisible && !state.skipPromptDismissed && skipPrompt,
+  state.nextEpisodePlayable && !nextEpisodeCard.classList.contains("dismissed") && nextEpisodeCard,
+].filter(button => button && tvIsAvailable(button));
+
+let tvPanelOrigin = null;
+let tvPanelEntry = null;
+let tvLastAction = null;
+let tvEpisodeOrigin = null;
+
+const tvFocusPlayer = element => {
+  const actions = visibleActionButtons();
+  if (actions.includes(element)) {
+    tvLastAction = element;
+    tvFocus(element);
+    setFocusedActionButton(element, { focus: false });
+  } else {
+    actions.forEach(button => button.classList.remove("focused"));
+    tvFocus(element);
+  }
+};
+
+const tvFocusableIn = panel => Array.from(panel.querySelectorAll(
+  'button, input, select, textarea, a[href], [tabindex="0"]',
+)).filter(tvIsAvailable);
+
+const tvPanelTarget = items => items.find(item => item.matches('[data-party-focus="start"], [data-party-focus="copy"]')) ||
+  items.find(item => item.matches('.selected, [aria-selected="true"], [aria-checked="true"]')) ||
+  items.find(item => item.matches(".track-row, input, select")) ||
+  items.find(item => !/close/i.test(item.id)) || items[0];
+
+const tvMoveInPanel = (panel, direction) => {
+  const items = tvFocusableIn(panel);
+  if (!items.length) return;
+  const current = document.activeElement;
+  if (!items.includes(current)) {
+    tvFocus(tvPanelTarget(items));
+    return;
+  }
+  const rect = current.getBoundingClientRect();
+  const horizontal = direction < 2;
+  const forward = direction === 1 || direction === 3;
+  const groupSelector = ".track-list, .filter-row, .track-header-row, .party-tabs, .party-chat-composer";
+  const group = current.closest(groupSelector);
+  const row = group?.matches(".filter-row, .track-header-row, .party-tabs, .party-chat-composer");
+  if (group && horizontal) {
+    if (!row) return;
+    const peers = items.filter(item => item.closest(groupSelector) === group);
+    tvFocus(peers[peers.indexOf(current) + (forward ? 1 : -1)]);
+    return;
+  }
+  // The short invite button sits to the right of a full-width list.
+  // Navigate that list in reading order so moving down never skips it.
+  if (panel === partyModal && !horizontal && !partyBody.hidden) {
+    const rows = items.filter(item => partyBody.contains(item));
+    const index = rows.indexOf(current);
+    if (group?.matches(".party-tabs") && forward && rows.length) {
+      tvFocus(rows[0]);
+      return;
+    }
+    if (index >= 0) {
+      const next = rows[index + (forward ? 1 : -1)];
+      if (next) tvFocus(next);
+      else if (!forward && items.includes(partyTabParty)) tvFocus(partyTabParty);
+      return;
+    }
+  }
+  const center = box => horizontal ? (box.left + box.right) / 2 : (box.top + box.bottom) / 2;
+  const cross = box => horizontal ? (box.top + box.bottom) / 2 : (box.left + box.right) / 2;
+  let best = null;
+  let score = Infinity;
+  for (const item of items) {
+    if (item === current) continue;
+    const target = item.getBoundingClientRect();
+    const distance = (center(target) - center(rect)) * (forward ? 1 : -1);
+    if (distance <= 1) continue;
+    const sameColumn = !horizontal && group?.matches(".track-list") && item.closest(groupSelector) === group;
+    const candidate = distance + Math.abs(cross(target) - cross(rect)) * 3 - (sameColumn ? 10000 : 0);
+    if (candidate < score) {
+      best = item;
+      score = candidate;
+    }
+  }
+  if (best) tvFocus(best);
+};
+
+const tvActivate = element => {
+  if (element && element.matches("button, a[href], [role=button], input[type=checkbox], input[type=radio]")) {
+    element.click();
+  }
+};
+
+const renderVideoBrightness = level => {
+  brightnessRange.value = String(level);
+  brightnessValue.value = level > 0 ? "+" + level : String(level);
+};
+
+const changeVideoBrightness = level => {
+  const adjustment = Math.max(-50, Math.min(50, Math.round(level)));
+  renderVideoBrightness(adjustment);
+  send("videoBrightness", adjustment);
+};
+
+brightnessRange.addEventListener("input", () => changeVideoBrightness(brightnessRange.valueAsNumber));
+brightnessReset.addEventListener("click", () => changeVideoBrightness(0));
+brightnessClose.addEventListener("click", () => {
+  closePlayerModal();
+  brightnessButton.focus({ preventScroll: true });
+});
+
+window.nuvioTvPlaybackInput = command => {
+  if (!state.tvLayout) return;
+  const repeated = command === 16 || command === 17;
+  if (repeated) command -= 16;
+  if (command === 20 || command === 21) {
+    if (previewDirection === (command === 20 ? -1 : 1)) settlePreview();
+    return;
+  }
+  if (command === 18 || command === 19) {
+    if (activeModal || state.isInPip || state.searchingNextEpisode || !tvEndScreen.hidden ||
+        playbackErrorText() || !(state.durationMs > 0)) return;
+    if (!choosingScene) {
+      setChromeVisibleFromKeyboard(true);
+      tvFocusPlayer(seek);
+    }
+    startPreview(command === 18 ? -1 : 1);
+    return;
+  }
+  if (choosingScene) {
+    if (command === 4 || command === 5) {
+      endSceneChoice(command === 4);
+      keepChromeVisibleFromKeyboard();
+      return;
+    }
+    if ([0, 1, 2, 3, 10, 11].includes(command)) endSceneChoice(false);
+    else if (command < 12) return;
+  }
+  if (command !== 0 && command !== 1) {
+    heldSeekDirection = null;
+    if (!choosingScene) hideScene();
+  }
+  if (state.searchingNextEpisode) {
+    if (command === 5) send("back", 0);
+    return;
+  }
+  if (command === 12 || command === 13) {
+    if (!playbackErrorText()) sendKeyboardVolume(command === 12 ? 1 : -1);
+    return;
+  }
+  if (command === 14 || command === 15) {
+    if ((!activeModal || activeModal === "brightness") && tvEndScreen.hidden && !root.classList.contains("opening-active") &&
+        !brightnessButton.hidden && !playbackErrorText() && !state.isInPip) {
+      changeVideoBrightness(brightnessRange.valueAsNumber + (command === 14 ? -5 : 5));
+      if (!activeModal) showPlayerToast((state.videoBrightnessLabel || "Brightness") + " " + brightnessValue.value, {
+        icon: "icon-brightness",
+      });
+    }
+    return;
+  }
+  const panel = isPartyConfirmOpen() ? partyConfirm : fontPickerOpen ? subtitleFontModal : modalByName[activeModal];
+  if (panel) {
+    if (tvPanelEntry !== panel) {
+      tvPanelEntry = panel;
+      if (!panel.contains(document.activeElement)) {
+        tvFocus(panel === brightnessModal ? brightnessRange : tvPanelTarget(tvFocusableIn(panel)));
+      }
+    }
+    if (command === 5) {
+      if (isPartyConfirmOpen()) {
+        closePartyConfirm();
+        tvPanelEntry = partyModal;
+        tvFocus(tvPanelTarget(tvFocusableIn(partyModal)));
+        return;
+      }
+      if (activeModal === "episodes" && state.episodeStreamsVisible) {
+        episodeBackButton.click();
+        return;
+      }
+      if (fontPickerOpen) {
+        setFontPickerOpen(false);
+        tvPanelEntry = subtitleModal;
+        tvFocus(subtitleFontRow);
+        return;
+      }
+      closePlayerModal(true);
+      tvPanelEntry = null;
+      if (!tvEndScreen.hidden) return;
+      if (tvIsAvailable(tvPanelOrigin)) tvFocusPlayer(tvPanelOrigin);
+      else ensureActionFocus();
+      tvPanelOrigin = null;
+    } else if (panel === brightnessModal && document.activeElement === brightnessRange && command < 2) {
+      changeVideoBrightness(brightnessRange.valueAsNumber + (command === 0 ? -5 : 5));
+    } else if (command === 4) {
+      const items = tvFocusableIn(panel);
+      const current = document.activeElement;
+      if (items.includes(current)) tvActivate(current);
+      else if (!items.includes(current)) tvMoveInPanel(panel, 3);
+    } else if (command >= 0 && command <= 3) {
+      tvMoveInPanel(panel, command);
+    }
+    return;
+  }
+  tvPanelEntry = null;
+
+  if (!tvEndScreen.hidden) {
+    const current = document.activeElement;
+    if (command === 4) tvActivate(current);
+    else if (command === 5) {
+      if (state.tvEndScreen.countdownActive) send("cancelTvEndAutoplay", 0);
+      else if (!tvCreditsPreview.hidden) tvCreditsPreview.click();
+      else send("backFromTvEnd", 0);
+    } else if (command === 1 && !tvCreditsPreview.hidden && current !== tvCreditsPreview) {
+      tvFocus(tvCreditsPreview);
+    } else if (current === tvCreditsPreview) {
+      if ((command === 0 || command === 2) && !tvEndPlay.hidden) tvFocus(tvEndPlay);
+    } else if ((command === 0 || command === 2) && !tvEndPlay.hidden) tvFocus(tvEndPlay);
+    else if (command === 3 && !tvCreditsPreview.hidden) tvFocus(tvCreditsPreview);
+    return;
+  }
+
+  if (command === 5) {
+    if (state.controlsVisible && !state.isEnded && !playbackErrorText()) {
+      if (root.classList.contains("tv-more-open")) {
+        tvMoreActions.click();
+        tvFocusPlayer(tvMoreActions);
+      } else setChromeVisibleFromKeyboard(false);
+    }
+    else send("back", 0);
+    return;
+  }
+  if (playbackErrorText()) return;
+  if (command === 10 || command === 11) {
+    fineSeek(command === 11, 10000);
+    return;
+  }
+  if (command >= 6 && command <= 9) return;
+  if (!state.controlsVisible) {
+    if ((command === 0 || command === 1) && state.durationMs > 0) {
+      setChromeVisibleFromKeyboard(true);
+      tvFocusPlayer(seek);
+      seekFromDpad(command, repeated);
+      return;
+    }
+    const prompts = tvPromptButtons();
+    if (command === 4 && prompts.includes(document.activeElement)) tvActivate(document.activeElement);
+    else {
+      setChromeVisibleFromKeyboard(true, { focusAction: true });
+      if (command === 3 && prompts.length) tvFocusPlayer(prompts[0]);
+    }
+    return;
+  }
+  keepChromeVisibleFromKeyboard();
+  const current = document.activeElement;
+  const actions = visibleActionButtons();
+  const prompts = tvPromptButtons();
+  const action = actions.includes(tvLastAction) ? tvLastAction : actions.includes(toggle) ? toggle : actions[0];
+  if (command === 4) {
+    if (current === seek) requestPlaybackState("setPlaybackStateQuiet", false);
+    else if (actions.includes(current) || prompts.includes(current)) {
+      tvPanelOrigin = actions.includes(current) ? current : null;
+      tvActivate(current);
+      const openedPanel = modalByName[activeModal];
+      if (openedPanel && !openedPanel.contains(document.activeElement)) tvMoveInPanel(openedPanel, 3);
+    } else tvFocusPlayer(action);
+  } else if (command === 2) {
+    if (prompts.includes(current)) tvFocusPlayer(action);
+    else if (current !== seek && state.durationMs > 0) tvFocusPlayer(seek);
+  } else if (command === 3) {
+    if (current === seek || !actions.includes(current) && !prompts.includes(current)) tvFocusPlayer(action);
+    else if (actions.includes(current) && prompts.length) tvFocusPlayer(prompts[0]);
+  } else if (command === 0 || command === 1) {
+    if (current === seek) seekFromDpad(command, repeated);
+    else {
+      const row = prompts.includes(current) ? prompts : actions;
+      const index = row.indexOf(current);
+      const next = row[index + (command === 1 ? 1 : -1)];
+      tvFocusPlayer(index < 0 ? action : next);
+    }
+  }
+};
+
+tvEndPlay.addEventListener("click", event => {
+  event.stopPropagation();
+  if (!tvEndScreen.hidden && !tvEndPlay.hidden) send("playNextEpisode", 0);
+});
+tvCreditsPreview.addEventListener("click", event => {
+  event.stopPropagation();
+  if (!tvEndScreen.hidden && !tvCreditsPreview.hidden) send("restoreTvCredits", 0);
+});
+const tvCreditsResizeObserver = new ResizeObserver(syncTvCreditsBounds);
+tvCreditsResizeObserver.observe(tvCreditsPicture);
+window.addEventListener("resize", syncTvCreditsBounds);
+tvEndArtwork.addEventListener("error", () => {
+  const artwork = tvEndArtwork.getAttribute("src");
+  if (artwork && artwork === state.tvEndScreen?.artwork && artwork !== tvEndFailedArtwork) {
+    tvEndFailedArtwork = artwork;
+    if (!tvEndScreen.hidden) renderTvEndScreen(false);
+  }
+});
 
 window.playerControls = nextState => {
   const previousCloseToken = Number(state.closeModalsToken) || 0;
@@ -3839,6 +4576,16 @@ window.playerControls = nextState => {
   if (typeof state.volumeLevel === "number" && state.volumeLevel > 0) {
     preMuteVolumeLevel = state.volumeLevel;
   }
+  root.classList.toggle("tv-layout", Boolean(state.tvLayout));
+  brightnessButton.hidden = !Number.isFinite(state.videoBrightness);
+  const brightnessLabel = state.videoBrightnessLabel || "Brightness";
+  setActionButtonLabel("brightness", brightnessLabel);
+  setTextContent(document.getElementById("brightnessTitle"), brightnessLabel);
+  setTextContent(brightnessReset, state.resetLabel || "Reset");
+  setTextContent(brightnessClose, state.panelCloseLabel || "Close");
+  if (!brightnessButton.hidden) renderVideoBrightness(state.videoBrightness);
+
+  tvMoreActions.setAttribute("aria-label", state.tvMoreActionsLabel || "More controls");
   hasReceivedPlayerControls = true;
   const closeToken = Number(state.closeModalsToken) || 0;
   const submitIntroSuccessToken = Number(state.submitIntroSuccessToken) || 0;
@@ -3876,6 +4623,12 @@ window.playerControls = nextState => {
   }
   const preventModalAutoScrolling = activeModal === "sources" || activeModal === "episodes";
   render(preventModalAutoScrolling);
+  if (state.tvLayout && activeModal === "episodes" && previousEpisodeStreamsVisible !== Boolean(state.episodeStreamsVisible)) {
+    const view = state.episodeStreamsVisible ? episodeStreamsView : episodeListView;
+    const items = tvFocusableIn(view);
+    const restored = !state.episodeStreamsVisible && items.find(item => item.dataset.episodeIndex === tvEpisodeOrigin);
+    tvFocus(restored || tvPanelTarget(items));
+  }
   if (pendingSettingToastCommand === "resize" && (state.resizeModeLabel || "") !== previousResizeLabel) {
     pendingSettingToastCommand = "";
     showPlayerToast(settingToastLabel("resize"), { icon: "icon-aspect" });
@@ -3888,7 +4641,7 @@ window.playerControls = nextState => {
 
 const isControlsSurfaceEvent = event => {
   if (activeModal) return true;
-  if (event.target.closest("button, input, textarea, select, a, .action-pill, .volume-control, .modal-layer, .skip-prompt, .next-episode-card")) {
+  if (event.target.closest("button, input, textarea, select, a, .action-pill, .volume-control, .modal-layer, .skip-prompt, .next-episode-card, .tv-end-screen")) {
     return true;
   }
 
@@ -4235,7 +4988,7 @@ document.addEventListener("keyup", event => {
   if (event.code === "Space") {
     if (clearSpaceHoldTimerAndStopSpeedBoost()) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
-    if (activeModal || isTextEntryTarget(event.target)) return;
+    if (!tvEndScreen.hidden || activeModal || isTextEntryTarget(event.target)) return;
     event.preventDefault();
     focusShortcutRoot();
     noteChromeActivity();
@@ -4244,6 +4997,17 @@ document.addEventListener("keyup", event => {
 });
 
 document.addEventListener("keydown", event => {
+  if (state.tvLayout && !state.isInPip && !event.altKey && !event.ctrlKey && !event.metaKey &&
+      (event.code === "Escape" || !isTextEntryTarget(event.target))) {
+    const tvKey = { ArrowLeft: 0, ArrowRight: 1, ArrowUp: 2, ArrowDown: 3, Enter: 4, NumpadEnter: 4, Escape: 5 }[event.code];
+    if (tvKey !== undefined) {
+      event.preventDefault();
+      if (tvKey === 5 && event.repeat) return;
+      window.nuvioTvPlaybackInput(event.repeat && tvKey < 2 ? tvKey + 16 : tvKey);
+      return;
+    }
+    if (!tvEndScreen.hidden) return;
+  }
   if (event.key === "Escape" && isPartyConfirmOpen()) {
     event.preventDefault();
     closePartyConfirm();

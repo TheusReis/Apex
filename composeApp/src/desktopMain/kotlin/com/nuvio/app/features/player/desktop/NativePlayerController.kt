@@ -124,6 +124,7 @@ internal class NativePlayerController(
     private var pictureInPictureActive = false
     @Volatile
     private var currentVolumeLevel = rememberedVolumeLevel.coerceDesktopPlayerVolumeLevel()
+    private var currentVideoBrightness = 0
     private var pendingSubtitleDelayMs: Int? = null
     private var pendingSubtitleStyle: SubtitleStyleState? = null
     private var pendingUseLibass: Boolean = false
@@ -444,6 +445,9 @@ internal class NativePlayerController(
                                 "initialPositionMs=${pending.initialPositionMs}"
                         }
                         applyRememberedVolume()
+                        if (DesktopHostOs.current == DesktopHostOs.WINDOWS && currentVideoBrightness != 0) {
+                            NativePlayerBridge.setVideoBrightness(handle, currentVideoBrightness)
+                        }
                         updateControls(controlsState)
                         setResizeMode(rememberedResizeMode)
                         if (currentNowPlayingTitle.isNotEmpty() || currentArtworkUrl.isNotEmpty()) {
@@ -528,6 +532,7 @@ internal class NativePlayerController(
             return
         }
         val stateWithVolume = state.copy(
+            videoBrightness = currentVideoBrightness.takeIf { DesktopHostOs.current == DesktopHostOs.WINDOWS },
             volumeLevel = resolveDesktopPlayerVolumeLevel(
                 requestedLevel = state.volumeLevel,
                 currentLevel = currentVolumeLevel,
@@ -559,6 +564,12 @@ internal class NativePlayerController(
             lastSentControlsStructureKey = null
             updateControls(controlsState)
         }
+    }
+
+    override fun dispatchTvPlaybackInput(input: com.nuvio.app.features.player.TvPlaybackInput): Boolean {
+        val current = handle
+        if (current == 0L || DesktopHostOs.current != DesktopHostOs.WINDOWS) return false
+        return NativePlayerBridge.dispatchTvPlaybackInput(current, input.code)
     }
 
     fun onDesktopFullscreenChanged() {
@@ -684,6 +695,7 @@ internal class NativePlayerController(
             "dragWindow" -> NativePlayerBridge.beginWindowDrag(handle)
             "volumeChange" -> setFallbackVolume(value.toFloat())
             "volumeChangeTemporary" -> setTemporaryVolume(value.toFloat())
+            "videoBrightness" -> setVideoBrightness(value)
             "setPlaybackSpeed" -> {
                 if (onEvent(type, value)) return
                 setPlaybackSpeed(value.toFloat())
@@ -786,6 +798,16 @@ internal class NativePlayerController(
             controlsState = controlsState.copy(volumeLevel = nextLevel)
             updateControls(controlsState)
         }
+    }
+
+    @Synchronized
+    private fun setVideoBrightness(value: Double) {
+        val current = handle
+        if (current == 0L || releaseRequested || !value.isFinite() || DesktopHostOs.current != DesktopHostOs.WINDOWS) return
+        val adjustment = value.toInt().coerceIn(-50, 50)
+        if (NativePlayerBridge.setVideoBrightness(current, adjustment)) currentVideoBrightness = adjustment
+        lastSentControlsStructureKey = null
+        updateControls(controlsState)
     }
 
     @Synchronized
@@ -1490,6 +1512,10 @@ private data class NativeControlsStructureKey(
 private fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageReady: () -> Unit): String =
     buildString {
         append('{')
+        appendJsonField("tvLayout", tvLayout)
+        append(',')
+        appendJsonField("tvMoreActionsLabel", tvMoreActionsLabel)
+        append(',')
         appendJsonField("title", title)
         append(',')
         appendJsonField("episodeText", episodeText)
@@ -1521,6 +1547,10 @@ private fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageRea
         appendJsonField("isFullscreen", isFullscreen)
         append(',')
         appendJsonField("volumeLevel", volumeLevel)
+        append(',')
+        append("\"videoBrightness\":").append(videoBrightness?.toString() ?: "null")
+        append(',')
+        appendJsonField("videoBrightnessLabel", videoBrightnessLabel)
         append(',')
         appendJsonField("subtitlesLabel", subtitlesLabel)
         append(',')
@@ -1742,6 +1772,8 @@ private fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageRea
         append(',')
         appendJsonField("isPlaying", isPlaying)
         append(',')
+        appendJsonField("isEnded", isEnded)
+        append(',')
         appendJsonField("isLoading", isLoading)
         append(',')
         appendJsonField(
@@ -1769,6 +1801,8 @@ private fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageRea
         append(',')
         appendJsonField("showOpeningOverlay", showOpeningOverlay)
         append(',')
+        appendJsonField("searchingNextEpisode", searchingNextEpisode)
+        append(',')
         appendJsonField("openingArtwork", openingArtwork.orEmpty())
         append(',')
         appendJsonField("openingLogo", openingLogo.orEmpty())
@@ -1790,6 +1824,16 @@ private fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageRea
         appendJsonField("skipPromptDismissed", skipPromptDismissed)
         append(',')
         appendJsonField("nextEpisodeVisible", nextEpisodeVisible)
+        append(",\"tvEndScreen\":")
+        val endScreen = tvEndScreen
+        if (endScreen == null) {
+            append("null")
+        } else {
+            append(Json.encodeToString(
+                com.nuvio.app.features.player.PlayerTvEndScreen.serializer(),
+                endScreen,
+            ))
+        }
         append(',')
         appendJsonField("nextEpisodeHeaderLabel", nextEpisodeHeaderLabel)
         append(',')

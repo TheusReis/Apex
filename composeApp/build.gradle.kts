@@ -26,8 +26,38 @@ import java.net.URI
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.util.HexFormat
 import java.util.Properties
+import java.util.zip.ZipFile
 import javax.inject.Inject
+
+abstract class PrepareWindowsControllerRuntime : DefaultTask() {
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun install() {
+        val version = "2.32.10"
+        val url = URI("https://github.com/libsdl-org/SDL/releases/download/release-$version/SDL2-$version-win32-x64.zip")
+        val expectedHash = "6cf9706eefd0a4a06dc764007934d428afaf029fabdd408a9e646048c91e18fb"
+        val archive = temporaryDir.resolve("sdl2.zip")
+        url.toURL().openConnection().apply {
+            connectTimeout = 15_000
+            readTimeout = 30_000
+        }.getInputStream().use { input -> archive.outputStream().use { input.copyTo(it) } }
+        val hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(archive.readBytes()))
+        check(hash == expectedHash) { "Unexpected SHA-256 for SDL2 $version" }
+        val target = outputDir.dir("native/controller").get().asFile
+        target.mkdirs()
+        ZipFile(archive).use { zip ->
+            val entries = zip.entries().asSequence().toList()
+            for (name in listOf("SDL2.dll", "README-SDL.txt")) {
+                val entry = entries.single { !it.isDirectory && it.name.substringAfterLast('/') == name }
+                zip.getInputStream(entry).use { input -> target.resolve(name).outputStream().use { input.copyTo(it) } }
+            }
+        }
+    }
+}
 
 abstract class GenerateRuntimeConfigsTask : DefaultTask() {
     @get:OutputDirectory
@@ -48,6 +78,9 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
 
     @get:Input
     abstract val desktopAppVersionCode: Property<Int>
+
+    @get:Input
+    abstract val trophyRoomPreview: Property<Boolean>
 
     @get:Input
     abstract val supabaseUrl: Property<String>
@@ -226,6 +259,7 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |    const val VERSION_CODE = ${appVersionCode.get()}
                 |    const val DESKTOP_VERSION_NAME = "${desktopAppVersionName.get()}"
                 |    const val DESKTOP_VERSION_CODE = ${desktopAppVersionCode.get()}
+                |    const val TROPHY_ROOM_PREVIEW = ${trophyRoomPreview.get()}
                 |}
                 """.trimMargin()
             )
@@ -457,6 +491,9 @@ val releaseAppVersionCode = readXcconfigValue(appVersionConfigFile, "CURRENT_PRO
     ?.toIntOrNull()
     ?: error("CURRENT_PROJECT_VERSION is missing or invalid in ${appVersionConfigFile.path}")
 val desktopVersionConfigFile = rootProject.file("composeApp/Configuration/DesktopVersion.properties")
+val productionMsi = gradle.startParameter.taskNames.any {
+    it.substringAfterLast(':') == "packageReleaseMsi"
+}
 val desktopVersionProps = Properties().apply {
     if (desktopVersionConfigFile.exists()) {
         desktopVersionConfigFile.inputStream().use { load(it) }
@@ -559,6 +596,8 @@ fun runtimeConfigBoolean(key: String, default: Boolean): Boolean =
         else -> default
     }
 
+val isWindowsHost = System.getProperty("os.name").contains("win", ignoreCase = true)
+
 val generateRuntimeConfigs = tasks.register<GenerateRuntimeConfigsTask>("generateRuntimeConfigs") {
     outputDir.set(generatedRuntimeConfigDir)
     localPropertiesFile.set(rootProject.layout.projectDirectory.file("local.properties"))
@@ -566,12 +605,14 @@ val generateRuntimeConfigs = tasks.register<GenerateRuntimeConfigsTask>("generat
     appVersionCode.set(releaseAppVersionCode)
     desktopAppVersionName.set(desktopReleaseVersionName)
     desktopAppVersionCode.set(desktopReleaseVersionCode)
+    trophyRoomPreview.set(providers.gradleProperty("nuvio.desktop.trophyRoomPreview").map { it.toBoolean() }.orElse(false))
     supabaseUrl.set(runtimeConfigValue("NUVIO_SUPABASE_URL"))
     supabaseAnonKey.set(runtimeConfigValue("NUVIO_SUPABASE_ANON_KEY"))
     supabaseFallbackUrl.set(runtimeConfigValue("NUVIO_SUPABASE_FALLBACK_URL"))
     sentryDsn.set(runtimeConfigValue("SENTRY_DSN"))
     sentryDesktopDsn.set(runtimeConfigValue("SENTRY_DESKTOP_DSN"))
-    tmdbApiKey.set(runtimeConfigValue("TMDB_API_KEY"))
+    // Apex for Windows must never ship a developer TMDB key.
+    tmdbApiKey.set(if (isWindowsHost) "" else runtimeConfigValue("TMDB_API_KEY"))
     sentryEnvironment.set(
         when {
             requestedGradleTasks.any { "benchmark" in it } -> "benchmark"
@@ -582,7 +623,6 @@ val generateRuntimeConfigs = tasks.register<GenerateRuntimeConfigsTask>("generat
 }
 
 val isMacHost = System.getProperty("os.name").contains("mac", ignoreCase = true)
-val isWindowsHost = System.getProperty("os.name").contains("win", ignoreCase = true)
 val macosPlayerBridgeSource = layout.projectDirectory.file("src/desktopMain/native/macos/player_bridge.mm")
 val macosLibmpvHeaders = layout.projectDirectory.dir("src/desktopMain/native/macos/include")
 fun normalizedMacosArch(value: String): String =
@@ -892,6 +932,7 @@ val buildWindowsPlayerBridge = tasks.register<Exec>("buildWindowsPlayerBridge") 
     notCompatibleWithConfigurationCache("Builds a host-local player bridge against WebView2 and libmpv for Windows.")
     enabled = isWindowsHost
     inputs.file(windowsPlayerBridgeSource)
+    inputs.file(layout.projectDirectory.file("src/desktopMain/native/windows/seek_preview.h"))
     if (windowsWebView2IncludeDir.exists()) {
         inputs.dir(windowsWebView2IncludeDir)
     }
@@ -901,7 +942,6 @@ val buildWindowsPlayerBridge = tasks.register<Exec>("buildWindowsPlayerBridge") 
     outputs.file(windowsPlayerBridgeOutput)
     outputs.file(windowsPlayerBridgeImportLib)
     outputs.file(windowsPlayerBridgePdb)
-    onlyIf { !windowsPlayerBridgeOutput.get().asFile.exists() }
     commandLine(windowsPlayerBridgeCommand)
 }
 
@@ -969,6 +1009,18 @@ val prepareMacosPlayerAppResources = tasks.register<Sync>("prepareMacosPlayerApp
     }
     from(layout.projectDirectory.file("src/desktopMain/native/macos/engine/libnuvio_engine.dylib"))
     into(macosPlayerAppResourcesRoot.map { it.dir("macos/native/macos") })
+}
+
+val prepareWindowsControllerRuntime = tasks.register<PrepareWindowsControllerRuntime>("prepareWindowsControllerRuntime") {
+    outputDir.set(layout.buildDirectory.dir("generated/windowsController"))
+}
+
+if (isWindowsHost && windowsPlayerBridgeArch == "x64") {
+    tasks.withType<ProcessResources>().matching {
+        it.name == "desktopProcessResources" || it.name == "processDesktopMainResources"
+    }.configureEach {
+        from(prepareWindowsControllerRuntime)
+    }
 }
 
 tasks.withType<Jar>().configureEach {
@@ -1216,6 +1268,10 @@ kotlin {
     
     sourceSets {
         val commonMain by getting {
+            if (productionMsi) {
+                kotlin.exclude("**/TrophyRoomPreview.kt")
+                kotlin.srcDir("src/msiCommon/kotlin")
+            }
             kotlin.srcDir(generatedRuntimeConfigDir)
         }
         androidMain {
@@ -1265,6 +1321,10 @@ kotlin {
             }
         }
         val desktopMain by getting {
+            if (productionMsi) {
+                kotlin.exclude("**/UiPreview.kt")
+                kotlin.srcDir("src/msiDesktop/kotlin")
+            }
             kotlin.srcDir(fullPluginSourceDir)
             kotlin.srcDir(fullTrailerSourceDir)
             kotlin.srcDir(
@@ -1336,6 +1396,7 @@ kotlin {
             implementation(libs.androidx.savedstate)
             implementation(libs.androidx.savedstate.compose)
             implementation(libs.kotlinx.coroutines.core)
+            implementation("org.jetbrains.kotlinx:kotlinx-datetime:0.7.1")
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.kotlinx.atomicfu)
             implementation(libs.kmpalette.core)
@@ -1403,7 +1464,7 @@ compose.desktop {
 
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.AppImage)
-            packageName = "Nuvio"
+            packageName = if (isWindowsHost) "Apex" else "Nuvio"
             packageVersion = desktopReleasePackageVersion
             vendor = "Nuvio Media"
             if (isMacHost) {
@@ -1458,11 +1519,11 @@ compose.desktop {
                 }
             }
             windows {
-                iconFile.set(project.file("src/desktopMain/resources/icons/nuvio-app-icon-transparent.ico"))
+                iconFile.set(project.file("src/desktopMain/resources/icons/apex-app-icon.ico"))
                 upgradeUuid = windowsMsiUpgradeUuid
                 shortcut = true
                 menu = true
-                menuGroup = "Nuvio"
+                menuGroup = "Apex"
             }
             linux {
                 iconFile.set(project.file("src/desktopMain/resources/icons/nuvio-app-icon-transparent.png"))
@@ -1542,8 +1603,8 @@ fun publishWindowsMsiOutput(release: Boolean) {
 
     val distributionName = if (release) "main-release" else "main"
     val outputDir = layout.buildDirectory.dir("compose/binaries/$distributionName/msi").get().asFile
-    val finalMsi = outputDir.resolve("Nuvio-Windows-$windowsPlayerBridgeArch-$desktopReleaseVersionName.msi")
-    val defaultMsi = outputDir.resolve("Nuvio-$desktopReleasePackageVersion.msi")
+    val finalMsi = outputDir.resolve("Apex-Windows-$windowsPlayerBridgeArch-$desktopReleaseVersionName.msi")
+    val defaultMsi = outputDir.resolve("Apex-$desktopReleasePackageVersion.msi")
     val sourceMsi = defaultMsi.takeIf { it.exists() }
         ?: finalMsi.takeIf { it.exists() }
         ?: error("Expected Windows MSI output in ${outputDir.absolutePath}")

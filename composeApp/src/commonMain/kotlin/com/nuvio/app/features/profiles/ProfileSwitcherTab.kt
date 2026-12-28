@@ -635,7 +635,7 @@ private fun SidebarCompactPinEntry(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box(
+            if (com.nuvio.app.LocalDesktopTvMode.current?.enabled != true) Box(
                 modifier = Modifier
                     .size(30.dp)
                     .clip(tokens.shapes.avatar)

@@ -312,7 +312,11 @@ internal fun ErrorModal(
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
             )
-            Surface(
+            if (com.nuvio.app.LocalDesktopTvMode.current?.enabled == true) {
+                com.nuvio.app.controller.TvControllerBackHint(
+                    label = stringResource(Res.string.compose_player_go_back),
+                )
+            } else Surface(
                 modifier = Modifier
                     .padding(top = 4.dp)
                     .widthIn(min = 180.dp, max = 260.dp)

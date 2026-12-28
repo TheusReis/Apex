@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import com.nuvio.app.LocalDesktopTvMode
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -43,17 +44,25 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nuvio.app.core.ui.nuvio
 import kotlin.math.roundToInt
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.action_cancel
+import nuvio.composeapp.generated.resources.action_delete
+import org.jetbrains.compose.resources.stringResource
 
 private val XboxGreen = Color(0xFF38D430)
 private val XboxRed = Color(0xFFFF3B30)
@@ -61,6 +70,10 @@ private val XboxBlue = Color(0xFF2899FF)
 private val XboxAmber = Color(0xFFFFC800)
 private val DarkGlassBackground = Color(16, 16, 18, (255 * 0.68f).toInt())
 private val GlyphWhite = Color.White
+private val DualSenseFill = Color(0xFF282B34)
+private val DualSenseInk = Color(0xFFF1F2F5)
+private val DualSenseEdge = Color(0xFF575D6A)
+internal val TvControllerHintSafeArea = 12.dp
 
 /**
  * Dynamic, context-aware Xbox-glyph Controller Hint Toolbar anchored to the bottom-right corner.
@@ -76,7 +89,31 @@ fun ControllerHintToolbar(
     val screenContext by ControllerManager.screenContext.collectAsState()
     val focusedSnapshot by ControllerFocusEngine.focusedNodeSnapshot.collectAsState()
 
-    val hints = remember(screenContext, focusedSnapshot) {
+    val tvMode = LocalDesktopTvMode.current?.enabled == true
+    val hints = if (tvMode) {
+        if (focusedSnapshot?.id?.startsWith("pin_key_") == true) {
+            listOf(
+                ControllerHintItem(XboxGlyph.X, stringResource(Res.string.action_delete)),
+                ControllerHintItem(XboxGlyph.B, stringResource(Res.string.action_cancel)),
+            )
+        } else {
+            val select = com.nuvio.app.htpcText("Selecionar", "Select")
+            val back = com.nuvio.app.htpcText("Voltar", "Back")
+            val navigation = com.nuvio.app.htpcText("Navegação", "Navigation")
+            val sections = com.nuvio.app.htpcText("Alternar abas", "Switch tabs")
+            buildList {
+                add(ControllerHintItem(XboxGlyph.A, select))
+                focusedSnapshot?.secondaryActionLabel?.takeIf { focusedSnapshot?.hasSecondaryAction == true && it.isNotBlank() }
+                    ?.let { add(ControllerHintItem(XboxGlyph.X, it)) }
+                if (screenContext.screenType == ControllerScreenType.Search) {
+                    add(ControllerHintItem(XboxGlyph.LB_RB, sections))
+                    add(ControllerHintItem(XboxGlyph.Menu, navigation))
+                }
+                if (screenContext.canNavigateBack || screenContext.backLabel != null || focusedSnapshot?.zone == ControllerFocusZone.Navigation ||
+                    focusedSnapshot?.zone == ControllerFocusZone.Overlay) add(ControllerHintItem(XboxGlyph.B, back))
+            }
+        }
+    } else remember(screenContext, focusedSnapshot) {
         buildContextHints(screenContext, focusedSnapshot)
             .filter { it.glyph != XboxGlyph.A && it.glyph != XboxGlyph.DPad && it.glyph != XboxGlyph.LS }
     }
@@ -92,8 +129,8 @@ fun ControllerHintToolbar(
         modifier = modifier,
     ) {
         Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = DarkGlassBackground,
+            shape = RoundedCornerShape(if (tvMode) 10.dp else 8.dp),
+            color = if (tvMode) Color.Black.copy(alpha = .78f) else DarkGlassBackground,
             contentColor = Color.White,
             border = null,
             shadowElevation = 0.dp,
@@ -107,13 +144,16 @@ fun ControllerHintToolbar(
                 label = "controller_hints_content",
             ) { currentHints ->
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.padding(
+                        horizontal = if (tvMode) 9.dp else 14.dp,
+                        vertical = if (tvMode) 5.dp else 9.dp,
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(if (tvMode) 10.dp else 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     currentHints.forEachIndexed { index, item ->
                         ControllerHintChip(item = item)
-                        if (index < currentHints.lastIndex) {
+                        if (!tvMode && index < currentHints.lastIndex) {
                             Box(
                                 modifier = Modifier
                                     .width(1.dp)
@@ -269,16 +309,17 @@ private fun ControllerHintChip(
     item: ControllerHintItem,
     modifier: Modifier = Modifier,
 ) {
+    val tvMode = LocalDesktopTvMode.current?.enabled == true
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (tvMode) 5.dp else 6.dp),
     ) {
-        XboxButtonGlyphBadge(glyph = item.glyph)
+        XboxButtonGlyphBadge(glyph = item.glyph, followController = tvMode)
         Text(
             text = item.actionLabel,
             style = MaterialTheme.typography.labelMedium.copy(
-                fontSize = 12.5.sp,
+                fontSize = if (tvMode) 12.sp else 12.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.1.sp,
             ),
@@ -289,44 +330,164 @@ private fun ControllerHintChip(
 }
 
 @Composable
+internal fun TvControllerBackHint(label: String, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(10.dp),
+        color = DarkGlassBackground,
+    ) {
+        ControllerHintChip(
+            item = ControllerHintItem(XboxGlyph.B, label),
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+        )
+    }
+}
+
+@Composable
+private fun DualSenseFaceSymbol(glyph: XboxGlyph, color: Color, modifier: Modifier) {
+    val symbol = when (glyph) {
+        XboxGlyph.A -> "✕"
+        XboxGlyph.B -> "○"
+        XboxGlyph.X -> "□"
+        XboxGlyph.Y -> "△"
+        else -> return
+    }
+    Canvas(modifier.semantics { contentDescription = symbol }) {
+        val line = 1.15.dp.toPx()
+        val radius = (size.minDimension - line) / 2f
+        val stroke = Stroke(width = line, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val low = center - Offset(radius, radius)
+        val high = center + Offset(radius, radius)
+        when (glyph) {
+            XboxGlyph.A -> {
+                drawLine(color, low, high, line, StrokeCap.Round)
+                drawLine(color, Offset(high.x, low.y), Offset(low.x, high.y), line, StrokeCap.Round)
+            }
+            XboxGlyph.B -> drawCircle(color, radius = radius, style = stroke)
+            XboxGlyph.X -> drawRect(color, low, Size(radius * 2f, radius * 2f), style = stroke)
+            XboxGlyph.Y -> {
+                val halfHeight = radius * .8660254f
+                drawPath(Path().apply {
+                    moveTo(center.x, center.y - halfHeight)
+                    lineTo(center.x + radius, center.y + halfHeight)
+                    lineTo(center.x - radius, center.y + halfHeight)
+                    close()
+                }, color, style = stroke)
+            }
+            else -> Unit
+        }
+    }
+}
+
+@Composable
+private fun DualSenseGlyphBadge(glyph: XboxGlyph, modifier: Modifier) {
+    if (glyph == XboxGlyph.LB_RB || glyph == XboxGlyph.LT_RT) {
+        val left = if (glyph == XboxGlyph.LB_RB) XboxGlyph.LB else XboxGlyph.LT
+        val right = if (glyph == XboxGlyph.LB_RB) XboxGlyph.RB else XboxGlyph.RT
+        Row(modifier, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            DualSenseGlyphBadge(left, Modifier)
+            DualSenseGlyphBadge(right, Modifier)
+        }
+        return
+    }
+
+    if (glyph == XboxGlyph.DPad) {
+        Canvas(modifier.size(18.dp)) {
+            val arm = size.width * 0.29f
+            val middle = (size.width - arm) / 2
+            val corner = CornerRadius(arm * 0.2f)
+            drawRoundRect(DualSenseFill, Offset(middle, 0f), Size(arm, size.height), corner)
+            drawRoundRect(DualSenseFill, Offset(0f, middle), Size(size.width, arm), corner)
+            drawCircle(DualSenseInk, arm * 0.22f)
+        }
+        return
+    }
+
+    val face = glyph in XboxGlyph.A..XboxGlyph.Y
+    val trigger = glyph == XboxGlyph.LT || glyph == XboxGlyph.RT
+    val shape = when {
+        face -> CircleShape
+        trigger -> RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp, bottomStart = 8.dp, bottomEnd = 8.dp)
+        else -> RoundedCornerShape(3.dp)
+    }
+    val symbol = when (glyph) {
+        XboxGlyph.A -> "✕"
+        XboxGlyph.B -> "○"
+        XboxGlyph.X -> "□"
+        XboxGlyph.Y -> "△"
+        XboxGlyph.LB -> "L1"
+        XboxGlyph.RB -> "R1"
+        XboxGlyph.LT -> "L2"
+        XboxGlyph.RT -> "R2"
+        XboxGlyph.LS -> "L3"
+        XboxGlyph.RS -> "R3"
+        XboxGlyph.View -> "╱"
+        XboxGlyph.Menu -> "≡"
+        XboxGlyph.DPad, XboxGlyph.LB_RB, XboxGlyph.LT_RT -> return
+    }
+    Box(
+        modifier = modifier.size(18.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        val keycap = Modifier.size(width = 18.dp, height = if (face || trigger) 18.dp else 14.dp)
+            .background(DualSenseFill, shape)
+            .border(1.dp, DualSenseEdge, shape)
+        Box(keycap, contentAlignment = Alignment.Center) {
+            if (face) {
+                DualSenseFaceSymbol(glyph, DualSenseInk, Modifier.size(9.dp))
+            } else {
+                Text(symbol, fontSize = 9.sp, lineHeight = 10.sp, fontWeight = FontWeight.SemiBold, color = DualSenseInk)
+            }
+        }
+    }
+}
+
+@Composable
 fun XboxButtonGlyphBadge(
     glyph: XboxGlyph,
     modifier: Modifier = Modifier,
+    followController: Boolean = false,
 ) {
+    val detectedDualSense by ControllerManager.isDualSenseActive.collectAsState()
+    if (if (followController) detectedDualSense else LocalDesktopTvMode.current?.enabled == true) {
+        DualSenseGlyphBadge(glyph, modifier)
+        return
+    }
+    val dualSense = detectedDualSense
     when (glyph) {
-        XboxGlyph.A -> XboxFaceButtonBadge("A", XboxGreen, modifier)
-        XboxGlyph.B -> XboxFaceButtonBadge("B", XboxRed, modifier)
-        XboxGlyph.X -> XboxFaceButtonBadge("X", XboxBlue, modifier)
-        XboxGlyph.Y -> XboxFaceButtonBadge("Y", XboxAmber, modifier)
-        XboxGlyph.LB -> XboxBumperBadge("LB", modifier)
-        XboxGlyph.RB -> XboxBumperBadge("RB", modifier)
+        XboxGlyph.A -> XboxFaceButtonBadge(if (dualSense) "✕" else "A", if (dualSense) GlyphWhite else XboxGreen, modifier)
+        XboxGlyph.B -> XboxFaceButtonBadge(if (dualSense) "○" else "B", if (dualSense) GlyphWhite else XboxRed, modifier)
+        XboxGlyph.X -> XboxFaceButtonBadge(if (dualSense) "□" else "X", if (dualSense) GlyphWhite else XboxBlue, modifier)
+        XboxGlyph.Y -> XboxFaceButtonBadge(if (dualSense) "△" else "Y", if (dualSense) GlyphWhite else XboxAmber, modifier)
+        XboxGlyph.LB -> XboxBumperBadge(if (dualSense) "L1" else "LB", modifier)
+        XboxGlyph.RB -> XboxBumperBadge(if (dualSense) "R1" else "RB", modifier)
         XboxGlyph.LB_RB -> {
             Row(
                 modifier = modifier,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                XboxBumperBadge("LB")
-                XboxBumperBadge("RB")
+                XboxBumperBadge(if (dualSense) "L1" else "LB")
+                XboxBumperBadge(if (dualSense) "R1" else "RB")
             }
         }
-        XboxGlyph.LT -> XboxTriggerBadge("LT", modifier)
-        XboxGlyph.RT -> XboxTriggerBadge("RT", modifier)
+        XboxGlyph.LT -> XboxTriggerBadge(if (dualSense) "L2" else "LT", modifier)
+        XboxGlyph.RT -> XboxTriggerBadge(if (dualSense) "R2" else "RT", modifier)
         XboxGlyph.LT_RT -> {
             Row(
                 modifier = modifier,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                XboxTriggerBadge("LT")
-                XboxTriggerBadge("RT")
+                XboxTriggerBadge(if (dualSense) "L2" else "LT")
+                XboxTriggerBadge(if (dualSense) "R2" else "RT")
             }
         }
         XboxGlyph.DPad -> XboxDPadBadge(modifier)
-        XboxGlyph.LS -> XboxStickBadge("LS", modifier)
-        XboxGlyph.RS -> XboxStickBadge("RS", modifier)
-        XboxGlyph.View -> XboxViewBadge(modifier)
-        XboxGlyph.Menu -> XboxMenuBadge(modifier)
+        XboxGlyph.LS -> XboxStickBadge(if (dualSense) "L3" else "LS", modifier)
+        XboxGlyph.RS -> XboxStickBadge(if (dualSense) "R3" else "RS", modifier)
+        XboxGlyph.View -> if (dualSense) XboxBumperBadge("Create", modifier) else XboxViewBadge(modifier)
+        XboxGlyph.Menu -> if (dualSense) XboxStickBadge("≡", modifier) else XboxMenuBadge(modifier)
     }
 }
 

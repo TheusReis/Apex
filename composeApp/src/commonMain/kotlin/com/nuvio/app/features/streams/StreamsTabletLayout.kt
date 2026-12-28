@@ -93,7 +93,7 @@ internal fun TabletStreamsLayout(
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (!isDesktop) {
+    if (!isDesktop || com.nuvio.app.LocalDesktopTvMode.current?.enabled == true) {
         LegacyTabletStreamsLayout(
             isEpisode = isEpisode,
             title = title,

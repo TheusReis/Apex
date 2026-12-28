@@ -64,7 +64,18 @@ fun LibraryListManagementDialog(
     val editing = personal.firstOrNull { it.key == state.key }
     val creating = state.mode == LibraryListDialogMode.EDIT && state.key == null
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    NuvioModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    val tvMode = com.nuvio.app.LocalDesktopTvMode.current?.enabled == true
+    NuvioModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        onBack = {
+            if (tvMode && state.key != null) {
+                if (!state.isPending) onBack()
+            } else {
+                onDismiss()
+            }
+        },
+    ) {
         val keyboard = LocalSoftwareKeyboardController.current
         val scope = rememberCoroutineScope()
         val submit = { keyboard?.hide(); onSubmit() }
@@ -80,7 +91,7 @@ fun LibraryListManagementDialog(
             verticalArrangement = Arrangement.spacedBy(tokens.spacing.listGap),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (state.key != null) {
+                if (state.key != null && !tvMode) {
                     IconButton(onClick = back, enabled = !state.isPending) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(Res.string.action_back))
                     }
@@ -95,7 +106,7 @@ fun LibraryListManagementDialog(
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
                 )
-                IconButton(onClick = dismiss, enabled = !state.isPending) {
+                if (!tvMode) IconButton(onClick = dismiss, enabled = !state.isPending) {
                     Icon(Icons.Rounded.Close, stringResource(Res.string.action_close), tint = tokens.colors.textMuted)
                 }
             }

@@ -175,6 +175,7 @@ fun decideSeriesPrimaryAction(
 
     return playbackEpisode?.let { episode ->
         WatchingSeriesPrimaryAction(
+            isUpNext = nextEpisode != null,
             label = if (nextEpisode != null) {
                 upNextLabel(episode.seasonNumber, episode.episodeNumber)
             } else {

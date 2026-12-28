@@ -2,6 +2,8 @@ package com.nuvio.app.features.details.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.intl.Locale
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
@@ -16,6 +18,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandMore
@@ -24,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,10 +36,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
@@ -47,12 +61,29 @@ import com.nuvio.app.core.ui.nuvioCardDepth
 import com.nuvio.app.core.ui.nuvioDesktopDragScroll
 import com.nuvio.app.core.ui.nuvioHorizontalScrollBleed
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
+import com.nuvio.app.LocalDesktopTvMode
+import com.nuvio.app.controller.TvControllerHintSafeArea
+import com.nuvio.app.core.ui.tvFocusGroup
 import com.nuvio.app.features.details.MetaTrailer
 import nuvio.composeapp.generated.resources.*
 import nuvio.composeapp.generated.resources.detail_tab_trailer
 import nuvio.composeapp.generated.resources.detail_trailer_category_count
 import nuvio.composeapp.generated.resources.detail_trailers_title
 import org.jetbrains.compose.resources.stringResource
+
+internal fun trailerCategoryLabel(type: String, portuguese: Boolean): String =
+    if (!portuguese) type else when (type.trim().lowercase()) {
+        "trailer" -> "Trailers"
+        "behind the scenes" -> "Bastidores"
+        "featurette" -> "Vídeos especiais"
+        "teaser" -> "Prévias"
+        "clip" -> "Trechos"
+        "bloopers" -> "Erros de gravação"
+        "opening credits" -> "Créditos de abertura"
+        "interview" -> "Entrevistas"
+        "recap" -> "Resumos"
+        else -> type
+    }
 
 @Composable
 fun DetailTrailersSection(
@@ -80,10 +111,12 @@ fun DetailTrailersSection(
         grouped.keys.firstOrNull { it.equals(trailerLabel, ignoreCase = true) }
             ?: grouped.keys.first()
     }
-    var selectedCategory by remember(grouped) { mutableStateOf(initialCategory) }
+    var selectedCategory by remember { mutableStateOf(initialCategory) }
+    val activeCategory = selectedCategory.takeIf { it in grouped } ?: initialCategory
+    val portuguese = Locale.current.language == "pt"
     var menuExpanded by remember { mutableStateOf(false) }
 
-    val selectedTrailers = grouped[selectedCategory].orEmpty()
+    val selectedTrailers = grouped[activeCategory].orEmpty()
     val posterCardStyle = rememberPosterCardStyleUiState()
     val userCornerRadius = posterCardStyle.cornerRadiusDp.dp
 
@@ -106,7 +139,35 @@ fun DetailTrailersSection(
                     )
                 }
 
-                Box {
+                if (LocalDesktopTvMode.current?.enabled == true) {
+                    val filterState = rememberLazyListState()
+                    if (grouped.size > 1) LazyRow(
+                        state = filterState,
+                        modifier = Modifier.weight(1f).tvFocusGroup(horizontal = true)
+                            .nuvioDesktopDragScroll(filterState),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        itemsIndexed(grouped.keys.toList(), key = { _, category -> category }) { _, category ->
+                            val active = category == activeCategory
+                            val shape = RoundedCornerShape(10.dp)
+                            Surface(
+                                shape = shape,
+                                color = if (active) Color.White else Color(0xFF101113).copy(alpha = .78f),
+                                modifier = Modifier.nuvioFocusBorder(shape).clickable { selectedCategory = category },
+                            ) {
+                                Text(
+                                    stringResource(Res.string.detail_trailer_category_count,
+                                        trailerCategoryLabel(category, portuguese), grouped.getValue(category).size),
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    color = if (active) Color(0xFF101113) else Color.White.copy(alpha = .9f),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                } else Box {
                     Surface(
                         shape = RoundedCornerShape(sizing.selectorRadius),
                         color = backdropControlColor(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
@@ -125,7 +186,7 @@ fun DetailTrailersSection(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
-                                text = selectedCategory,
+                                text = trailerCategoryLabel(activeCategory, portuguese),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelLarge.copy(
@@ -149,8 +210,8 @@ fun DetailTrailersSection(
                         grouped.keys.forEach { category ->
                             val count = grouped[category]?.size ?: 0
                             MenuItem(
-                                text = stringResource(Res.string.detail_trailer_category_count, category, count),
-                                selected = category == selectedCategory,
+                                text = stringResource(Res.string.detail_trailer_category_count, trailerCategoryLabel(category, portuguese), count),
+                                selected = category == activeCategory,
                                 onClick = {
                                     selectedCategory = category
                                     menuExpanded = false
@@ -165,9 +226,20 @@ fun DetailTrailersSection(
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val sizing = trailerSectionSizing(maxWidth.value, userCornerRadius)
             val rowState = rememberLazyListState()
+            LaunchedEffect(activeCategory) { rowState.scrollToItem(0) }
+            val tvMode = LocalDesktopTvMode.current?.enabled == true
+            var lastFocusedTrailer by remember(selectedCategory) { mutableStateOf<FocusRequester?>(null) }
+            val restoreTrailerFocus = if (tvMode) Modifier.focusProperties {
+                onEnter = {
+                    if (requestedFocusDirection == FocusDirection.Up || requestedFocusDirection == FocusDirection.Down) {
+                        lastFocusedTrailer?.let { runCatching { it.requestFocus() } }
+                    }
+                }
+            } else Modifier
             LazyRow(
                 state = rowState,
-                modifier = Modifier
+                modifier = restoreTrailerFocus
+                    .tvFocusGroup(horizontal = true)
                     .nuvioHorizontalScrollBleed(horizontalScrollPadding)
                     .fillMaxWidth()
                     .nuvioDesktopDragScroll(rowState),
@@ -184,6 +256,7 @@ fun DetailTrailersSection(
                         cornerRadius = sizing.cardRadius,
                         titleFontSize = sizing.titleFontSize,
                         metaFontSize = sizing.metaFontSize,
+                        onFocused = { lastFocusedTrailer = it },
                         onClick = { onTrailerClick(trailer) },
                     )
                 }
@@ -199,10 +272,28 @@ private fun TrailerCard(
     cornerRadius: androidx.compose.ui.unit.Dp,
     titleFontSize: androidx.compose.ui.unit.TextUnit,
     metaFontSize: androidx.compose.ui.unit.TextUnit,
+    onFocused: (FocusRequester) -> Unit,
     onClick: () -> Unit,
 ) {
+    val tvMode = LocalDesktopTvMode.current?.enabled == true
+    val focusRequester = remember { FocusRequester() }
+    val cardScrollRequester = remember { BringIntoViewRequester() }
+    var cardSize by remember { mutableStateOf(IntSize.Zero) }
+    var focused by remember { mutableStateOf(false) }
+    val focusMargin = with(LocalDensity.current) { TvControllerHintSafeArea.toPx() }
+    LaunchedEffect(focused, cardSize, focusMargin) {
+        if (focused && cardSize != IntSize.Zero) {
+            cardScrollRequester.bringIntoView(
+                Rect(0f, 0f, cardSize.width.toFloat(), cardSize.height + focusMargin),
+            )
+        }
+    }
     Column(
-        modifier = Modifier.width(cardWidth),
+        modifier = Modifier.width(cardWidth).then(
+            if (tvMode) Modifier.bringIntoViewRequester(cardScrollRequester)
+                .onSizeChanged { cardSize = it }
+            else Modifier,
+        ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(
@@ -214,10 +305,14 @@ private fun TrailerCard(
                     surface = NuvioCardDepthSurface.Trailers,
                 )
                 .nuvioFocusBorder(RoundedCornerShape(cornerRadius))
+                .then(if (tvMode) Modifier.focusRequester(focusRequester).onFocusChanged {
+                    focused = it.isFocused
+                    if (focused) onFocused(focusRequester)
+                } else Modifier)
                 .clickable(onClick = onClick),
         ) {
             AsyncImage(
-                model = "https://img.youtube.com/vi/${trailer.key}/hqdefault.jpg",
+                model = trailer.key.takeIf { it.isNotBlank() }?.let { "https://img.youtube.com/vi/$it/hqdefault.jpg" },
                 contentDescription = trailer.displayName ?: trailer.name,
                 modifier = Modifier
                     .fillMaxWidth()

@@ -11,10 +11,31 @@ import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.isDesktop
 import com.nuvio.app.features.usenet.UsenetPlayback
+import com.nuvio.app.isWindows
 import com.nuvio.app.isIos
 import kotlinx.coroutines.CancellationException
+import com.nuvio.app.features.servers.ServerPlayback
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+internal fun canTimeOutAutoSource(settings: PlayerSettingsUiState, url: String, autoUrl: String?): Boolean =
+    settings.streamAutoPlayFallbackActive && url.isNotBlank() && url == autoUrl
+
+internal suspend fun PlayerScreenRuntime.awaitSourceDeadline(timeoutMs: Long): Boolean {
+    val url = activeSourceUrl
+    val video = activeVideoId
+    delay(timeoutMs)
+    return !initialLoadCompleted && errorMessage == null && activeSourceUrl == url && activeVideoId == video &&
+        (!isWindows || canTimeOutAutoSource(playerSettingsUiState, url, autoSelectedSourceUrl))
+}
+
+// For direct streams the candidate identity is the URL itself. Check before recording it.
+internal fun PlayerScreenRuntime.recordFallbackAttempt(candidate: StreamItem, resolvedUrl: String?): Boolean {
+    val alreadyTried = resolvedUrl != null && "url:$resolvedUrl" in sourceFallbackTriedKeys
+    candidate.playerSourceIdentityKey()?.let(sourceFallbackTriedKeys::add)
+    return !alreadyTried && !resolvedUrl.isNullOrBlank()
+}
 
 private const val SOURCE_FALLBACK_POLL_COUNT = 30
 private const val SOURCE_FALLBACK_POLL_INTERVAL_MS = 500L
@@ -126,12 +147,17 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: Stri
     if (sourceFallbackAttempts >= settings.streamAutoPlayFallbackMaxSources) return false
     val videoId = activeVideoId ?: return false
 
+    sourceFallbackTriedKeys.add("url:$failedUrl")
+    activeSourceIdentityKey?.let(sourceFallbackTriedKeys::add)
     activeStream?.playerSourceIdentityKey()?.let(sourceFallbackTriedKeys::add)
     val failedInfoHash = activeStream?.p2pInfoHash ?: currentStreamInfoHash
     val failedAddonId = activeProviderAddonId
     val season = activeSeasonNumber
     val episode = activeEpisodeNumber
     errorMessage = null
+
+    fun stillOpening() = !initialLoadCompleted && activeVideoId == videoId && activeSourceUrl == failedUrl &&
+        canTimeOutAutoSource(playerSettingsUiState, failedUrl, autoSelectedSourceUrl)
 
     sourceFallbackJob = scope.launch {
         try {
@@ -145,6 +171,7 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: Stri
             )
             var polls = 0
             while (sourceFallbackAttempts < playerSettingsUiState.streamAutoPlayFallbackMaxSources) {
+                if (!stillOpening()) return@launch
                 val state = PlayerStreamsRepository.sourceState.value
                 val next = nextSourceFallbackCandidate(
                     streams = state.groups.flatMap { it.streams },
@@ -160,26 +187,25 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: Stri
                     polls++
                     continue
                 }
-                next.playerSourceIdentityKey()?.let(sourceFallbackTriedKeys::add)
                 sourceFallbackAttempts++
 
-                val playable = if (next.needsUsenetPreparation) {
-                    try {
-                        UsenetPlayback.prepare(next, season, episode)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        // The engine remembered a release that cannot play; the next one is tried.
-                        null
+                val playable = try {
+                    withTimeoutOrNull(settings.streamAutoPlayFallbackStartupTimeoutSeconds * 1_000L) {
+                        when {
+                            next.needsUsenetPreparation -> UsenetPlayback.prepare(next, season, episode)
+                            next.needsServerPreparation -> ServerPlayback.prepare(next)
+                            else -> (DirectDebridPlaybackResolver.resolveToPlayableStream(next, season, episode)
+                                as? DirectDebridPlayableResult.Success)?.stream
+                        }
                     }
-                } else {
-                    when (val resolved = DirectDebridPlaybackResolver.resolveToPlayableStream(next, season, episode)) {
-                        is DirectDebridPlayableResult.Success -> resolved.stream
-                        else -> null
-                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
                 }
+                if (!stillOpening()) return@launch
                 val url = playable?.playableDirectUrl
-                if (playable == null || url.isNullOrBlank() || url == failedUrl) {
+                if (!recordFallbackAttempt(next, url) || playable == null || url.isNullOrBlank()) {
                     log.d { "Fallback source from ${next.addonName} has no playable link, trying the next one" }
                     continue
                 }
@@ -190,6 +216,7 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: Stri
         } finally {
             PlayerStreamsRepository.stopSourcesLoading()
         }
+        if (!stillOpening()) return@launch
         // The last source that failed may have been saved for reuse.
         removeFailedStreamFromCache()
         errorMessage = message
@@ -216,6 +243,7 @@ internal fun nextSourceFallbackCandidate(
     val untried = streams.filterNot { stream ->
         val key = stream.playerSourceIdentityKey()
         (key != null && key in triedKeys) ||
+            stream.playableDirectUrl?.let { "url:$it" in triedKeys } == true ||
             (failedInfoHash != null && stream.addonId == failedAddonId &&
                 stream.p2pInfoHash.equals(failedInfoHash, ignoreCase = true))
     }
