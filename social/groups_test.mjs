@@ -122,7 +122,7 @@ try {
   assert.equal((await act(c, "join")).error, "membership");
   assert.equal((await act(b, "start")).error, "active");
   assert.equal((await act(a, "leave")).error, "active");
-  assert.equal((await room(b, "poll")).incoming.length, 1);
+  assert.equal((await room(b, "poll")).incoming, null);
   assert.equal((await act(b, "join")).room, live.room);
   await act(c, "accept");
   assert.equal((await act(c, "join")).room, live.room);
@@ -154,6 +154,8 @@ try {
   );
   assert.equal((await room(c, "join", { code: live.code })).error, "removed");
   await room(a, "leave", data);
+  assert.equal((await room(b, "poll")).room, live.room);
+  await room(b, "leave", data);
   const saved = (await act(b, "list")).groups[0];
   assert.equal(saved.progress.position, "58000");
   assert.equal(saved.progress.duration, "168000");
@@ -178,7 +180,7 @@ try {
     "reset role; update nuvio.room_people set last_join=null; set role anon",
   );
   assert.equal((await room(c, "join", { code: next.code })).error, "removed");
-  assert.equal((await room(a, "poll")).incoming.length, 1);
+  assert.equal((await room(a, "poll")).incoming, null);
   assert.equal((await act(a, "join")).room, next.room);
   await room(b, "publish", { ...data, room: next.room });
   await act(a, "remove_member", target);
@@ -197,6 +199,8 @@ try {
     !m.owner
   ).memberId;
   const last = await act(a, "start");
+  await db.exec("reset role; update nuvio.room_limits set last_sent=now()-interval '1 minute'; set role anon");
+  await room(a, "invite", { room: last.room, slug: "bia" });
   const invite = (await room(b, "poll")).incoming[0];
   const updated = (await act(a, "remove_member", target)).groups[0];
   assert.equal(updated.members.length, 1);

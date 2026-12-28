@@ -132,14 +132,13 @@ internal fun SocialGroupsPage(rooms: SocialRooms, openSession: () -> Unit,
                 if (mode.isEmpty()) item {
                     val editPhoto: (() -> Unit)? = if (owner) ({ editing = "photo" }) else null
                     GroupHeader(rooms, group, hero = true, editPhoto = editPhoto, controls = {
-                        if (owner) ProfileAction("group_cover", "Alterar capa", icon = Icons.Filled.PhotoCamera,
-                            iconOnly = true, background = ProfileActionBackground.Subtle) { editing = "cover" }
+
                         Box {
                             var expanded by remember { mutableStateOf(false) }
                             ProfileAction("group_options", "Opções do grupo", icon = Icons.Filled.MoreHoriz,
                                 iconOnly = true, background = ProfileActionBackground.Subtle) { expanded = true }
                             Menu(expanded, { expanded = false }) {
-                                if (owner) MenuItem("Personalizar", { expanded = false; editing = "cover" })
+                                if (owner) MenuItem("Personalizar", { expanded = false; editing = "photo" })
                                 MenuItem(if (owner) "Excluir grupo" else "Sair do grupo", {
                                     expanded = false
                                     mode = "leave"
@@ -277,7 +276,7 @@ internal fun SocialGroupsPage(rooms: SocialRooms, openSession: () -> Unit,
             }
         }
         if (editing != null && group != null && group.yes("owner")) {
-            GroupAppearance(rooms, group, editing == "photo", ::back)
+            GroupAppearance(rooms, group, ::back)
         }
     }
 }

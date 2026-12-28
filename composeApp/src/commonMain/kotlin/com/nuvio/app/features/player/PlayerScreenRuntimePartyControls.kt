@@ -115,7 +115,7 @@ internal fun PlayerScreenRuntime.rememberPartyControlsState(): PlayerControlPart
         onDispose { playerRooms = null }
     }
     val groups = if (party != null || rooms == null) emptyList() else rooms.groups
-        .filter { it.yes("accepted") }
+        .filter { it.yes("accepted") && (rooms.activeGroup.isEmpty() || it.str("id") == rooms.activeGroup) }
         .map { group ->
             PlayerPartyGroup(group.str("id"), group.str("name"),
                 group.roomRows("members").count { it.yes("accepted") }, group.str("room").isNotBlank())
@@ -125,17 +125,17 @@ internal fun PlayerScreenRuntime.rememberPartyControlsState(): PlayerControlPart
         panelToken = partyPanelToken,
         busy = partyState.busy || (party == null && rooms?.busy == true),
         groups = groups,
-        canStartGroup = canStart && initialLoadCompleted && rooms != null && rooms.room.isEmpty() && !rooms.offline,
+        canStartGroup = canStart && initialLoadCompleted && rooms != null && (rooms.room.isEmpty() || rooms.activeGroup.isNotEmpty()) && !rooms.offline,
         groupNote = when {
             rooms == null || party != null -> ""
             rooms.offline -> "Grupos indisponíveis. Tente novamente."
             rooms.problem.isNotBlank() -> rooms.problem
             groups.isEmpty() -> ""
-            rooms.room.isNotEmpty() -> "Você já está em uma sala."
+            rooms.room.isNotEmpty() && rooms.activeGroup.isEmpty() -> "Você já está em uma sala."
             !initialLoadCompleted -> "Aguarde o vídeo carregar."
             else -> ""
         },
-        canStart = canStart,
+        canStart = canStart && rooms?.activeGroup.isNullOrBlank(),
         startNote = when {
             !available -> stringResource(Res.string.party_unavailable)
             !canStart -> stringResource(Res.string.party_sign_in_required)

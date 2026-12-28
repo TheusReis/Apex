@@ -353,27 +353,27 @@ const buildPartyStart = party => {
       start.disabled = true;
       start.prepend(partyElement("span", "party-spinner"));
     }
-    content.appendChild(start);
+    if (party.canStart !== false) content.appendChild(start);
     if (state.tvLayout) {
       const groups = normalizeItems(party.groups);
       if (groups.length) {
         content.appendChild(partyElement("h3", "group-heading", "Meus grupos"));
-        content.appendChild(partyElement("p", "party-text", "Ao iniciar, todos os integrantes recebem um convite para assistir com você."));
+        content.appendChild(partyElement("p", "party-text", "Escolha um grupo para transmitir. Os integrantes podem entrar pela aba Grupos."));
       }
       if (party.groupNote) content.appendChild(partyElement("p", "party-note", party.groupNote));
       for (const group of groups) {
         const button = partyAction(partyElement("button", "party-button group-start"), "group:" + group.id, () => {
-          if (party.busy || partyStartPending || group.active || !party.canStartGroup) return;
+          if (party.busy || partyStartPending || !party.canStartGroup) return;
           button.disabled = true;
           send("partyStartGroup:" + group.id, 0);
         });
-        button.disabled = Boolean(party.busy || partyStartPending || group.active || !party.canStartGroup);
-        button.setAttribute("aria-label", (group.active ? "Sessão ativa em " : "Iniciar sessão em ") + group.name);
+        button.disabled = Boolean(party.busy || partyStartPending || !party.canStartGroup);
+        button.setAttribute("aria-label", "Transmitir em " + group.name);
         const copy = partyElement("span", "group-copy");
         copy.append(partyElement("strong", "", group.name),
           partyElement("small", "", group.members === 1 ? "1 integrante" : group.members + " integrantes"));
         button.append(partyIcon("icon-party"), copy,
-          partyElement("span", "group-state", group.active ? "Em sessão" : "Iniciar"));
+          partyElement("span", "group-state", group.active ? "Transmitir" : "Iniciar"));
         content.appendChild(button);
       }
     }

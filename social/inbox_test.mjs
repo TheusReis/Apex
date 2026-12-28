@@ -44,10 +44,12 @@ try {
   assert.ok((await run(b, "group_accept", { group, invite })).groups[0].accepted);
   assert.equal((await run(b, "group_leave", { group, invite })).error, "expired");
   const live = (await run(a, "group_start", { group })).room;
-  assert.ok((await run(b, "poll")).unread);
+  const silent = await run(b, "poll");
+  assert.ok(live && !silent.unread && !silent.incoming);
+  assert.equal(silent.inbox.length, 2);
   await run(a, "leave", { room: live });
   const expired = await run(b, "poll");
-  assert.ok(expired.unread && expired.inbox.every((n) => !n.active));
+  assert.ok(!expired.unread && expired.inbox.every((n) => !n.active));
   await db.exec("reset role; insert into nuvio.inbox(id,recipient,actor) select gen_random_uuid(),'Bia','Test' from generate_series(1,55)");
   assert.equal((await run(b, "poll")).inbox.length, 50);
   console.log("Inbox isolation, multiple devices, stale invites, read race, expiry and retention OK");

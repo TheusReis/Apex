@@ -256,8 +256,8 @@ internal fun PlayerScreenRuntime.startParty(groupId: String? = null) {
         val error = try {
             PartyRepository.create(currentPartyMedia()) ?: return@launch
         } finally {
-            if (groupId != null && rooms?.activeGroup == groupId && rooms.host && rooms.waiting &&
-                PartyRepository.state.value.party == null) rooms.act("leave")
+            if (groupId != null && rooms?.activeGroup == groupId &&
+                PartyRepository.state.value.party == null) rooms.cancelBroadcastStart()
         }
         val message = getString(error.messageRes)
         if (isDesktop) showPartyMessage(message) else NuvioToastController.show(message)
@@ -324,7 +324,7 @@ internal fun PlayerScreenRuntime.BindPartyEffects() {
         }
     }
     LaunchedEffect(rooms, partyId, key, initialLoadCompleted, rooms?.chooseFor, partyState.busy) {
-        rooms?.startSelectedTitle(initialLoadCompleted, partyState) { startParty() }
+        rooms?.startSelectedTitle(initialLoadCompleted, partyState) { startParty(rooms.activeGroup.takeIf { it.isNotEmpty() }) }
     }
 
     DisposableEffect(playerController) {

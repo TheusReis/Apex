@@ -86,6 +86,7 @@ internal interface RoomServices {
     suspend fun session(profile: Int, user: String): JsonObject
     suspend fun request(ticket: String, action: String, data: JsonObject): JsonObject
     suspend fun join(code: String): PartyError?
+    suspend fun disconnect(id: String) {}
     fun removedFromParty(partyId: String)
 }
 
@@ -103,6 +104,7 @@ private object AppRoomServices : RoomServices {
     }
     override suspend fun request(ticket: String, action: String, data: JsonObject) = SocialSync.room(ticket, action, data)
     override suspend fun join(code: String) = PartyRepository.join(code)
+    override suspend fun disconnect(id: String) { PartyRepository.disconnectStream(id) }
     override fun removedFromParty(partyId: String) = PartyRepository.leaveRemovedParty(partyId)
 }
 
@@ -252,7 +254,7 @@ internal class SocialRooms(
     var groupsLoaded by mutableStateOf("groups" in initial)
         private set
     var selectedGroup by mutableStateOf("")
-    var activeGroup by mutableStateOf("")
+    var activeGroup by mutableStateOf(initial.str("groupId"))
         private set
     var resumeGroup: ((PartyMedia, Long) -> Unit)? = null
 
@@ -260,19 +262,64 @@ internal class SocialRooms(
         request("group_list", mapOf("group" to selectedGroup).filterValues { it.isNotBlank() })
     }
 
+    private var publishing = false
+    val ownStream get() = snapshot.roomRows("members").firstOrNull { it.yes("self") }?.obj("stream")?.str("playback").orEmpty()
+
     fun startPlayerGroup(id: String, start: () -> Boolean) {
-        if (busy || services.state.value.busy || room.isNotEmpty() ||
-            groups.none { it.str("id") == id && it.yes("accepted") && it.str("room").isBlank() }) {
+        val group = groups.find { it.str("id") == id && it.yes("accepted") }
+        if (busy || services.state.value.busy || services.state.value.party != null ||
+            (room.isNotBlank() && activeGroup != id) || group == null) {
             problem = "Grupo indisponível. Atualize as sessões e tente novamente."
             return
         }
-        act("group_start", "group", id) {
-            if (host && waiting && activeGroup == id && !start()) {
-                val opened = room
-                scope.launch {
-                    guarded { if (room == opened && host && waiting) request("leave") }
+        val action = when {
+            activeGroup == id -> "poll"
+            group.str("room").isBlank() -> "group_start"
+            else -> "group_join"
+        }
+        act(action, "group", id) {
+            if (activeGroup == id) publishing = start()
+        }
+    }
+
+    fun cancelBroadcastStart() { publishing = false }
+
+    fun selectStream(code: String, watch: (PartyMedia) -> Unit) {
+        if (busy || activeGroup.isBlank() || services.state.value.busy) return
+        val expected = room
+        busy = true
+        scope.launch {
+            try {
+                guarded {
+                    problem = ""
+                    if (room != expected || !request("poll") || room != expected) return@guarded
+                    val old = services.state.value.party
+                    if (code.isNotEmpty() && (!isValidPartyCode(code) ||
+                        snapshot.roomRows("members").none { it.obj("stream").str("playback") == code })) {
+                        problem = "Essa transmissão já terminou."
+                        return@guarded
+                    }
+                    chooseFor = ""
+                    if (old?.code != code) {
+                        if (ownStream.isNotEmpty() && !request("unbroadcast")) return@guarded
+                        publishing = false
+                        linked = ""
+                        publishedKey = ""
+                        if (old != null) services.disconnect(old.id)
+                        if (code.isEmpty() || !current) return@guarded
+                        if (services.join(code) != null) {
+                            problem = "Não foi possível entrar nessa transmissão."
+                            return@guarded
+                        }
+                    }
+                    val joined = services.state.value.party ?: return@guarded
+                    if (current && joined.code == code) {
+                        linked = joined.id
+                        expanded = false
+                        watch(joined.media)
+                    }
                 }
-            }
+            } finally { busy = false }
         }
     }
 
@@ -308,12 +355,12 @@ internal class SocialRooms(
     fun checkpoint(media: PartyMedia, position: Long, duration: Long = 0) {
         val id = activeGroup
         val expected = room
-        if (!host || id.isEmpty() || position <= 0) return
+        if (id.isEmpty() || position <= 0) return
         scope.launch {
             guarded {
                 val party = services.state.value.party ?: return@guarded
                 if (expected != room || !party.isHost || party.media.key != media.key ||
-                    snapshot.str("playback") != party.code) return@guarded
+                    ownStream != party.code) return@guarded
                 request("group_progress", mapOf("group" to id, "playback" to party.code,
                     "kind" to media.metaType, "media" to media.metaId, "name" to media.title.take(180),
                     "video" to (media.videoId ?: media.metaId), "position" to position.toString(),
@@ -418,6 +465,7 @@ internal class SocialRooms(
                 expanded = false
                 showOnNextVisit = false
             }
+            publishing = false
             linked = ""
             publishedKey = ""
             chooseFor = ""
@@ -443,8 +491,9 @@ internal class SocialRooms(
     }
 
     fun startSelectedTitle(loaded: Boolean, state: PartyUiState, start: () -> Unit) {
-        if (loaded && waiting && host && chooseFor == room && state.party == null && !state.busy) {
+        if (loaded && room.isNotEmpty() && ((waiting && host) || activeGroup.isNotEmpty()) && chooseFor == room && state.party == null && !state.busy) {
             chooseFor = ""
+            publishing = activeGroup.isNotEmpty()
             start()
         }
     }
@@ -472,6 +521,28 @@ internal class SocialRooms(
         val state = services.state.value
         if (state.busy) return@guarded
         val party = state.party
+        if (activeGroup.isNotBlank()) {
+            if (publishing && party?.isHost == true && (linked.isEmpty() || linked == party.id)) {
+                linked = party.id
+                if (ownStream != party.code || publishedKey != party.media.key) {
+                    val art = party.media.background?.substringAfterLast('/')?.let { "/$it" }
+                        ?.takeIf { profileImagePath(it) != null } ?: party.media.metaId
+                    if (request("broadcast", mapOf("playback" to party.code, "art" to art,
+                        "title" to (party.media.socialPlayback(false)?.title ?: party.media.title.take(180))))) publishedKey = party.media.key
+                }
+            } else if (linked.isNotEmpty() && (linked != party?.id || publishing)) {
+                if (ownStream.isNotEmpty() && !request("unbroadcast")) return@guarded
+                linked = ""
+                publishedKey = ""
+                publishing = false
+            } else if (party == null && ownStream.isNotEmpty() && !publishing) request("unbroadcast")
+            else if (!publishing && party != null && linked == party.id &&
+                snapshot.roomRows("members").none { it.obj("stream").str("playback") == party.code }) {
+                linked = ""
+                services.disconnect(party.id)
+            }
+            return@guarded
+        }
         val code = snapshot.str("playback")
         when {
             linked.isNotEmpty() && linked != party?.id -> request("leave")
@@ -521,7 +592,9 @@ internal class SocialRooms(
                         if (!request("publish", publishFields(party))) return@guarded
                         publishedKey = party.media.key
                     }
+                    val leavingGroup = action == "leave" && activeGroup.isNotEmpty()
                     if (request(action, if (key.isEmpty()) extra else extra + (key to value))) {
+                        if (leavingGroup && party != null) services.disconnect(party.id)
                         if (action == "create" && directoryUsers > 0) refreshFriends()
                         if (action == "accept") {
                             expanded = true
@@ -572,7 +645,7 @@ internal fun rememberRooms(
                 }
             }
         }
-        LaunchedEffect(rooms.room, rooms.host, rooms.snapshot.str("playback"), state.party?.id, state.party?.isHost, state.party?.media?.key,
+        LaunchedEffect(rooms.room, rooms.host, rooms.snapshot["members"], rooms.snapshot.str("playback"), state.party?.id, state.party?.isHost, state.party?.media?.key,
             state.busy, rooms.offline) {
             if (rooms.room.isNotEmpty() && !rooms.offline) scope.launch { rooms.reconcile(open) }
         }

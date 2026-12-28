@@ -18,6 +18,69 @@ import kotlin.test.*
 class SocialRoomsTest {
     @get:Rule val compose = createComposeRule()
 
+    @OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)
+    @Test fun groupStreamsPreview() {
+        val portraits = listOf("TheusReis","Kaye","Kevin Schaub").mapIndexedNotNull { i, name ->
+            val file = java.io.File("../build/demo-avatars/avatar-$i.png")
+            if (file.isFile) name to file.readBytes().decodeToImageBitmap() else null
+        }.toMap()
+        val demo = Json.parseToJsonElement("""{"room":"r","groupId":"g","groups":[{"id":"g","name":"Cinema"}],
+            "members":[{"name":"TheusReis","self":true,"stream":{"title":"Supernatural · T1 E7","playback":"ABC234"}},
+            {"name":"Kaye","stream":{"title":"Homem-Aranha","playback":"DEF567"}},{"name":"Kevin Schaub"}]}""").jsonObject
+        compose.setContent {
+            val scope = rememberCoroutineScope()
+            val rooms = remember { SocialRooms(-1,"demo",scope,demo).apply { expanded = true } }
+            CompositionLocalProvider(LocalDemoPortraits provides portraits, LocalSocialRooms provides rooms, LocalDesktopTvMode provides DesktopTvMode(true) {}) {
+                NuvioTheme {
+                    Box(Modifier.size(426.dp, 530.dp).testTag("streams")) {
+                        RoomCapsule(1f, false) {}
+                        RoomOverlay {}
+                    }
+                }
+            }
+        }
+        compose.onAllNodesWithText("Assistir").assertCountEquals(2)
+        compose.onNodeWithText("Sair da sessão").assertIsDisplayed()
+        javax.imageio.ImageIO.write(compose.onNodeWithTag("streams").captureToImage().toAwtImage(),
+            "png", java.io.File("build/social-group-streams.png"))
+        compose.onAllNodesWithText("Assistir")[1].performClick()
+        compose.onNodeWithText("Trocar").assertIsDisplayed()
+    }
+
+    @Test fun groupCoverFollowsLiveStreams() {
+        val demo = Json.parseToJsonElement("""{"id":"g","name":"Cinema","room":"r","accepted":true,
+            "members":[{"name":"TheusReis","accepted":true,"stream":{"title":"Supernatural · T1 E7","art":"tt0460681"}},
+            {"name":"Kaye","accepted":true,"stream":{"title":"Homem-Aranha","art":"tt0145487"}}]}""").jsonObject
+        val preview = System.getenv("NUVIO_GROUP_PREVIEW") == "1"
+        var live by mutableStateOf(true)
+        compose.setContent {
+            val scope = rememberCoroutineScope()
+            val rooms = remember { SocialRooms(-1,"demo",scope) }
+            val group = if (live) demo else Json.parseToJsonElement("""{"name":"Cinema","id":"g","accepted":true,
+                "cover":"tt0816692","progress":{"media":"tt5753856"},"members":[{"name":"TheusReis","accepted":true},
+                {"name":"Kaye","accepted":true}]}""").jsonObject
+            NuvioTheme {
+                Box(Modifier.width(640.dp).testTag("cover")) {
+                    GroupHeader(rooms, if (preview) group else Json.parseToJsonElement(group.toString().replace("tt","xx")).jsonObject,
+                        hero = true, actions = { RoomAction(if (live) "Entrar na sessão" else "Assistir juntos", true) {} })
+                }
+            }
+        }
+        fun capture(name: String) {
+            if (preview) repeat(10) { Thread.sleep(250); compose.waitForIdle() }
+            javax.imageio.ImageIO.write(compose.onNodeWithTag("cover").captureToImage().toAwtImage(),
+                "png", java.io.File("build/social-cover-$name.png"))
+        }
+        compose.onNodeWithText("Supernatural", substring = true).assertIsDisplayed()
+        capture("first")
+        compose.mainClock.advanceTimeBy(8100)
+        compose.onNodeWithText("Homem-Aranha", substring = true).assertIsDisplayed()
+        capture("next")
+        compose.runOnIdle { live = false }
+        compose.onNodeWithText("Homem-Aranha", substring = true).assertDoesNotExist()
+        capture("idle")
+    }
+
     @Test fun privacyDefaultsHonorOptOutAndHidePause() {
         val empty = buildJsonObject {}
         assertEquals(PresencePrivacy(true, true, true), PresencePrivacy.read(empty, null))
@@ -148,7 +211,8 @@ class SocialRoomsTest {
                        {"kind":"movie","media":"tt0816692","name":"Interestelar"},
                        {"kind":"movie","media":"tt0133093","name":"Matrix"}]},
             {"id":"2","name":"Clube do terror","accepted":true,"room":"active","title":"Alien","cover":"tt0078748","picture":"tt1396484",
-             "members":[{"name":"Bia","accepted":true,"online":true},{"name":"Ana","accepted":true,"online":true}]},
+             "members":[{"name":"Bia","accepted":true,"online":true,"stream":{"title":"Supernatural · T1 E7","art":"tt0460681"}},
+             {"name":"Ana","accepted":true,"online":true,"stream":{"title":"Homem-Aranha","art":"tt0145487"}}]},
             {"id":"3","name":"Família","accepted":true,"cover":"tt0910970","picture":"tt1049413",
              "members":[{"name":"João","accepted":true},{"name":"Bia","accepted":true,"online":true},{"name":"Ana","accepted":true},{"name":"Pedro","accepted":true}]}
         ]}"""
@@ -234,14 +298,12 @@ class SocialRoomsTest {
         compose.onNodeWithContentDescription("Opções do grupo").performClick()
         compose.onNodeWithText("Personalizar").performClick()
         if (preview) capture("group-appearance")
-        compose.onNodeWithText("Foto do grupo").performClick()
+        compose.onNodeWithText("Foto do grupo").assertIsDisplayed()
         compose.onNodeWithText("Escolher foto ou GIF do computador").assertIsDisplayed()
         capture("group-local-photo")
         compose.onNodeWithText("Restaurar padrão").performClick()
         compose.onNodeWithText("Cancelar").performClick()
-        compose.onNodeWithContentDescription("Alterar capa").performClick()
-        compose.onNodeWithText("Restaurar padrão").assertIsDisplayed()
-        compose.onNodeWithText("Cancelar").performClick()
+        compose.onNodeWithContentDescription("Alterar capa").assertDoesNotExist()
         compose.onNodeWithTag("group_edit_photo").performClick()
         compose.onNodeWithText("Escolher foto ou GIF do computador").assertIsDisplayed()
         compose.onNodeWithText("Cancelar").performClick()

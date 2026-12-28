@@ -153,6 +153,15 @@ object PartyRepository {
             }
         }
 
+    internal suspend fun disconnectStream(id: String) = mutex.withLock {
+        val party = _state.value.party ?: return@withLock
+        if (party.id != id) return@withLock
+        stopSession()
+        if (party.isHost) runRemote { PartyApi.end(id, deviceId()) }
+        else runRemote { PartyApi.leave(id, deviceId()) }
+        Unit
+    }
+
     fun leave() = leaveSession(null)
 
     internal fun leaveRemovedParty(partyId: String) = leaveSession(partyId)

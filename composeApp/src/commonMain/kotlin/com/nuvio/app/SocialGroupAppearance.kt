@@ -22,15 +22,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.*
 
 @Composable
-internal fun BoxScope.GroupAppearance(rooms: SocialRooms, group: JsonObject, startWithPhoto: Boolean, close: () -> Unit) {
-    var cover by remember { mutableStateOf(group.str("cover")) }
+internal fun BoxScope.GroupAppearance(rooms: SocialRooms, group: JsonObject, close: () -> Unit) {
+    val cover = group.str("cover")
     var picture by remember { mutableStateOf(group.str("picture")) }
     var pendingPhoto by remember(group.str("id")) { mutableStateOf<ByteArray?>(null) }
     fun selectPhoto(ref: String) {
         picture = ref
         pendingPhoto = null
     }
-    var editingPhoto by remember { mutableStateOf(startWithPhoto) }
     var query by remember { mutableStateOf("") }
     var search by remember { mutableStateOf("") }
     var results by remember { mutableStateOf(emptyList<ProfileFavorite>()) }
@@ -47,26 +46,18 @@ internal fun BoxScope.GroupAppearance(rooms: SocialRooms, group: JsonObject, sta
         catch (_: Exception) { hint = "Não foi possível consultar o catálogo."; search = "" }
     }
     SocialEditDrawer({ if (!rooms.busy) close() }, 440.dp, "group_drawer") {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            RoomAction("Foto do grupo", primary = editingPhoto) { editingPhoto = true }
-            RoomAction("Capa", primary = !editingPhoto) { editingPhoto = false }
-        }
+        RoomHeading("Foto do grupo")
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.fillMaxWidth().height(134.dp).clip(ProfileCardShape).background(ProfileCardSurface),
                 contentAlignment = Alignment.Center) {
-                val art = catalogArt(cover) ?: titleArt(group.obj("progress"), "background")
-                if (art != null) NuvioAsyncImage(art, "Prévia da capa", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                if (editingPhoto) {
-                    Box(Modifier.matchParentSize().background(Color.Black.copy(.42f)))
-                    GroupPicture(picture.ifBlank { cover }, 104.dp, pendingPhoto)
-                }
+                GroupPicture(picture, 104.dp, pendingPhoto)
             }
-            val custom = if (editingPhoto) picture.isNotBlank() || pendingPhoto != null else cover.isNotBlank()
+            val custom = picture.isNotBlank() || pendingPhoto != null
             if (custom) ProfileAction("group_restore", "Restaurar padrão", Modifier.align(Alignment.End)) {
-                if (editingPhoto) selectPhoto("") else cover = ""
+                selectPhoto("")
             }
-            if (editingPhoto && isDesktop) {
+            if (isDesktop) {
                 TraktPhotoTools(onPhoto = { bytes ->
                     picture = ""
                     pendingPhoto = bytes
@@ -82,12 +73,12 @@ internal fun BoxScope.GroupAppearance(rooms: SocialRooms, group: JsonObject, sta
             if (hint.isNotEmpty()) RoomHint(hint)
             if (results.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(results) { title ->
-                    GroupArtChoice(requireNotNull(title.image), title.title, editingPhoto, picture, cover) {
-                        if (editingPhoto) selectPhoto(it) else cover = it
+                    GroupArtChoice(requireNotNull(title.image), title.title, picture) {
+                        selectPhoto(it)
                     }
                 }
             }
-            if (editingPhoto) {
+            if (catalog.isNotEmpty()) {
                 val avatars = catalog.filter { !it.memberOnly && it.id.matches(Regex("[A-Za-z0-9_-]{1,100}")) }
                 if (avatars.isNotEmpty()) {
                     RoomHeading("Avatares")
@@ -110,16 +101,15 @@ internal fun BoxScope.GroupAppearance(rooms: SocialRooms, group: JsonObject, sta
 }
 
 @Composable
-private fun GroupArtChoice(ref: String, title: String, photo: Boolean, picture: String, cover: String, select: (String) -> Unit) {
-    val shape = if (photo) CircleShape else ProfileCardShape
-    val selected = ref == if (photo) picture else cover
+private fun GroupArtChoice(ref: String, title: String, picture: String, select: (String) -> Unit) {
+    val shape = CircleShape
+    val selected = ref == picture
     val action = { select(ref) }
-    Box(Modifier.height(88.dp).width(if (photo) 88.dp else 160.dp)
+    Box(Modifier.height(88.dp).width(88.dp)
         .controllerFocusable(shape = shape, selectLabel = title, onSelect = action)
         .clickable(onClick = action).clip(shape).background(ProfileCardSurface)
         .border(2.dp, if (selected) ProfileWhite else Color.Transparent, shape)) {
-        if (photo) GroupPicture(ref, 88.dp)
-        else NuvioAsyncImage(catalogArt(ref), title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        GroupPicture(ref, 88.dp)
         if (selected) Icon(Icons.Filled.Check, "Selecionado", Modifier.align(Alignment.Center)
             .background(Color.Black.copy(.7f), CircleShape).padding(4.dp), tint = ProfileWhite)
     }

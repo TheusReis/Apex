@@ -122,8 +122,17 @@ internal fun GroupHeader(rooms: SocialRooms, group: JsonObject, open: (() -> Uni
     val members = group.roomRows("members").filter { it.yes("accepted") }
     val live = group.str("room").isNotBlank()
     val title = group.str("name")
-    val background = catalogArt(group.str("cover")) ?: titleArt(group.obj("progress"), "background")
-    val picture = group.str("picture").ifBlank { group.str("cover") }
+    val streams = members.filter { it.obj("stream").str("title").isNotBlank() }
+    var index by remember(group.str("id"), streams.size) { mutableStateOf(0) }
+    LaunchedEffect(group.str("id"), streams.size, rooms.foreground) {
+        if (rooms.foreground && streams.size > 1) while (true) {
+            kotlinx.coroutines.delay(8_000)
+            index = (index + 1) % streams.size
+        }
+    }
+    val current = streams.getOrNull(index)
+    val background = current?.let { catalogArt(it.obj("stream").str("art")) }
+    val picture = group.str("picture")
     val click = if (open != null) Modifier.groupClickable("social_group_card_" + group.str("id"), "Abrir $title", open) else Modifier
     BoxWithConstraints(Modifier.fillMaxWidth().then(click).socialCard()) {
         val narrow = maxWidth < 560.dp
@@ -150,8 +159,13 @@ internal fun GroupHeader(rooms: SocialRooms, group: JsonObject, open: (() -> Uni
                         val online = members.count { it.yes("online") }
                         if (online > 0) RoomHint("●  $online online", color = groupGreen)
                     }
-                    if (live) RoomHint(group.str("title").let { if (it.isBlank()) "Sala de espera aberta" else "Assistindo agora  ·  $it" },
-                        color = ProfileWhite)
+                    if (live) {
+                        val position = if (streams.size > 1) "${index + 1}/${streams.size}  ·  " else ""
+                        val label = current?.let { position + it.str("name") + "  ·  " + it.obj("stream").str("title") }
+                            ?: group.str("title").ifBlank { "Sessão aberta" }
+                        Text(label, color = ProfileWhite, style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                 }
                 if (hero) Row(Modifier.align(Alignment.Top), horizontalArrangement = Arrangement.spacedBy(6.dp), content = controls)
                 if (open != null) Box(Modifier.size(32.dp).background(Color.Black.copy(.55f), CircleShape),

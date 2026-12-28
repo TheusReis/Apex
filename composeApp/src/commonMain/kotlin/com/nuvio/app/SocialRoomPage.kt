@@ -78,7 +78,7 @@ private data class Seat(val person: SocialPerson, val host: Boolean)
 @Composable
 private fun seats(rooms: SocialRooms?, party: ActiveParty?): List<Seat> {
     val avatars by AvatarRepository.avatars.collectAsState()
-    if (party != null) return party.members.map {
+    if (party != null && rooms?.activeGroup.isNullOrEmpty()) return party.members.map {
         Seat(SocialPerson(it.id, it.displayName, partyPhoto(it, party).orEmpty()), it.id == party.hostMemberId)
     }.sortedByDescending { it.host }
     return rooms?.snapshot?.roomRows("members").orEmpty().map {
@@ -227,9 +227,6 @@ private fun Waiting(rooms: SocialRooms, choose: () -> Unit) {
             RoomHeading("Sala de espera")
             RoomAction(if (rooms.host) "Encerrar" else "Sair", enabled = !rooms.busy) { rooms.act("leave") }
         }
-        rooms.groups.firstOrNull { it.str("id") == rooms.activeGroup }?.let {
-            RoomHint(it.str("name") + if (rooms.host) "  ·  Convites enviados aos integrantes" else "")
-        }
         val code = rooms.snapshot.str("code")
         RoomAction(if (copied) "Copiado · $code" else "Copiar código · $code") {
             clipboard.setText(AnnotatedString(code)); copied = true
@@ -349,6 +346,12 @@ internal fun SocialRoomPage(back: () -> Unit, watch: (PartyMedia) -> Unit, choos
         PartyScreen("", back, watch, entry)
         return
     }
+    if (rooms.activeGroup.isNotBlank()) {
+        Column(Modifier.widthIn(max = 640.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            GroupStreams(rooms, state, watch, choose)
+        }
+        return
+    }
     BoxWithConstraints(Modifier.fillMaxSize().padding(bottom = 12.dp)) {
         val narrow = maxWidth < 680.dp
         var directory by remember { mutableStateOf(false) }
@@ -385,6 +388,10 @@ internal fun BoxScope.RoomOverlay(watch: (PartyMedia) -> Unit) {
                     RoomHeading("Sessão em grupo")
                     RoomAction("Fechar") { rooms.expanded = false }
                 }
+                if (rooms.activeGroup.isNotBlank()) {
+                    GroupStreams(rooms, state, watch)
+                    return@Column
+                }
                 state.party?.let { party ->
                     val live = PartySync.playingElsewhere(party, playback)
                     Column(Modifier.fillMaxWidth().roomPanel(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -416,5 +423,61 @@ internal fun BoxScope.RoomOverlay(watch: (PartyMedia) -> Unit) {
                 RoomAction("Depois") { rooms.readyMedia = null }
             } else if (invite != null) Invite(rooms, invite, true)
         }
+    }
+}
+
+@Composable
+private fun ColumnScope.GroupStreams(
+    rooms: SocialRooms, state: PartyUiState, watch: (PartyMedia) -> Unit, choose: (() -> Unit)? = null
+) {
+    val people = seats(rooms, null)
+    val members = rooms.snapshot.roomRows("members")
+    val count = members.count { it.obj("stream").str("playback").isNotEmpty() }
+    val enabled = !rooms.busy && !state.busy
+    val group = rooms.groups.find { it.str("id") == rooms.activeGroup }
+    var switching by remember(rooms.room) { mutableStateOf("") }
+    Column(Modifier.fillMaxWidth().weight(1f, fill = false).roomPanel().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        RoomHint(listOfNotNull(group?.str("name"), when (count) {
+            0 -> "Sessão aberta"
+            1 -> "1 transmissão"
+            else -> "$count transmissões"
+        }).joinToString("  ·  "), color = Color(0xFFFF914F))
+        RoomHeading("Participantes · ${people.size}")
+        members.forEachIndexed { i, member ->
+            val stream = member.obj("stream")
+            val code = stream.str("playback")
+            val self = member.yes("self")
+            if (i > 0) Spacer(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(.08f)))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SocialAvatar(people[i].person, 38.dp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(member.str("name") + if (self) " · Você" else "", color = ProfileWhite, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                    Text(stream.str("title").ifBlank { "Na sessão" }, color = ProfileMuted, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                }
+                if (code.isNotEmpty()) RoomAction("Assistir", primary = !self, enabled = enabled) {
+                    if (!self && rooms.ownStream.isNotEmpty()) switching = code
+                    else rooms.selectStream(code, watch)
+                }
+            }
+        }
+        if (count == 0) RoomHint("Abra um título no player e escolha este grupo para transmitir.")
+    }
+    if (rooms.offline) RoomHint("Tentando reconectar…")
+    else if (rooms.problem.isNotBlank()) RoomHint(rooms.problem, color = Color(0xFFFFB6AD))
+    if (switching.isNotEmpty()) {
+        RoomHint("Sua transmissão vai terminar ao assistir com outra pessoa.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            RoomAction("Cancelar") { switching = "" }
+            RoomAction("Trocar", true, enabled) { rooms.selectStream(switching, watch); switching = "" }
+        }
+    } else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        RoomAction("Sair da sessão", enabled = enabled) { rooms.act("leave") }
+        if (state.party != null) RoomAction(if (rooms.ownStream.isEmpty()) "Parar de assistir" else "Parar transmissão",
+            enabled = enabled) { rooms.selectStream("", watch) }
+        else if (rooms.chooseFor.isNotEmpty()) RoomAction("Cancelar transmissão") { rooms.chooseFor = "" }
+        else if (choose != null) RoomAction("Transmitir", true, enabled) { rooms.chooseFor = rooms.room; choose() }
     }
 }

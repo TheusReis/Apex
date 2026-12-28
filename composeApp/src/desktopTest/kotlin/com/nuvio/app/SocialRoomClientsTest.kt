@@ -33,6 +33,10 @@ class SocialRoomClientsTest {
         override val canUse = true
         val joined = mutableListOf<String>()
         val removed = mutableListOf<String>()
+        override suspend fun disconnect(id: String) {
+            assertEquals(id, state.value.party?.id)
+            state.value = PartyUiState()
+        }
         override fun removedFromParty(partyId: String) {
             assertEquals(state.value.party?.id, partyId)
             removed += partyId
@@ -179,11 +183,24 @@ class SocialRoomClientsTest {
                 true
             }
         }
-        waitFor { !a.busy && a.snapshot.str("playback") == "ABC234" }
+        waitFor { !a.busy && a.ownStream == "ABC234" }
         compose.runOnIdle { b.act("poll") }
-        waitFor { !b.busy && b.incoming.any { it.str("title") == playing.title } }
+        waitFor { !b.busy }
+        assertTrue(b.incoming.isEmpty())
         compose.runOnIdle { b.act("group_join", "group", group) }
-        waitFor { bia.state.value.party?.id == "group-party" }
+        waitFor { !b.busy && b.activeGroup == group }
+        assertNull(bia.state.value.party)
+        compose.runOnIdle {
+            b.startPlayerGroup(group) {
+                bia.state.value = PartyUiState(ActiveParty("bia-party", "DEF567", "bia", "bia",
+                    listOf(PartyMember("bia", "bia")), emptyMap(), playing.copy(title = "Outro"), 8, true))
+                true
+            }
+        }
+        waitFor { !b.busy && b.ownStream == "DEF567" }
+        assertEquals(2, b.snapshot.roomRows("members").count { it.obj("stream").isNotEmpty() })
+        compose.runOnIdle { b.selectStream("ABC234") {} }
+        waitFor { !b.busy && bia.state.value.party?.id == "group-party" }
         assertEquals(b.room, a.room)
         assertEquals(group, b.activeGroup)
         assertEquals(playing, bia.state.value.party?.media)
@@ -193,8 +210,10 @@ class SocialRoomClientsTest {
         }
         waitFor { !b.busy && b.host && a.room.isEmpty() && ana.state.value.party == null }
         assertEquals(listOf("group-party"), ana.removed)
-        assertEquals("group-party", bia.state.value.party?.id)
+        assertEquals(group, b.activeGroup)
+        waitFor { bia.state.value.party == null }
         compose.runOnIdle {
+            b.act("leave")
             bia.joined.clear()
             bia.state.value = PartyUiState()
         }
