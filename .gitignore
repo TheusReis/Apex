@@ -33,8 +33,30 @@ AGENTS.md
 
 PERFORMANCE_FINDINGS.md
 scripts/*
+!scripts/preview-ui.ps1
 !scripts/sign-ios-device-app.py
 iosApp/Configuration/DeviceSigning.local.json
 
 # Local MPVKit iOS build environment (sparse APFS image, see MPVKit docs)
 .mpvkit-build.sparseimage
+
+# Local Apex builds, design exports and first-run screenshots
+/revisoes/
+/Nuvem-*/
+/Nuvem-*.zip
+/*.png
+/*.html
+/gerar-molduras-*.cjs
+**/supabase/.temp/
+**/supabase/.branches/
+.env
+.env.*
+!.env.example
+*.dpapi
+*.pfx
+*.p12
+*.jks
+*.msi
+*.msi.sig
+!scripts/apex-*.ps1
+!scripts/test-social-rooms.ps1
