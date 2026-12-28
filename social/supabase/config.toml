@@ -1,0 +1,3 @@
+project_id = "nuvio-social"
+[functions.social]
+verify_jwt = false
