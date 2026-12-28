@@ -1,0 +1,24 @@
+# Privacidade no Apex para Windows
+
+O Apex é um cliente de mídia de código aberto mantido por TheusReis. Esta política descreve a versão de testes distribuída no [repositório oficial](https://github.com/TheusReis/Apex).
+
+## Dados e finalidades
+
+- **No dispositivo.** O aplicativo mantém configurações, perfis, sessões de acesso, imagens em cache e dados de reprodução. Arquivos baixados permanecem no local escolhido pelo usuário.
+- **Catálogo e conta Trakt.** O catálogo pode consultar listas públicas sem login. Se você conectar o Trakt por código de dispositivo, o Apex usa a autorização para consultar dados da conta, recomendações, listas, histórico, notas e vínculos sociais. Conforme suas configurações e ações, pode atualizar listas, avaliações, histórico e progresso. Tokens de acesso e renovação ficam no dispositivo. O Apex não pede sua senha do Trakt.
+- **Nuvio.** Ao entrar na conta, o serviço recebe as informações necessárias para autenticação, perfis, biblioteca e sincronização de preferências e progresso. As sessões em grupo usam o serviço de reprodução compartilhada.
+- **Social do Apex.** Para validar sua identidade e consultar dados autorizados, o aplicativo envia o token de acesso do Trakt por HTTPS à função Social hospedada no Supabase. O serviço processa identificadores, vínculos com amigos, dados de perfil, preferências de compartilhamento, favoritos, conquistas e intervalos assistidos. A validação de sessões pode registrar títulos, tempo em comum e progresso por dupla. O armazenamento de fotos usa o ImageKit.
+- **Salas.** Participantes podem ver nome, foto, título, estado de reprodução e mensagens da sessão. O serviço processa convites e presença. Se habilitado pelo anfitrião, o compartilhamento de fonte pode transmitir aos participantes o endereço do vídeo e cabeçalhos associados. Use essa opção apenas com fontes que você possa compartilhar.
+- **Outros serviços.** O Apex consulta serviços de metadados e imagens, como TMDB, e verifica atualizações pelo GitHub. Fontes, complementos e integrações escolhidos por você recebem as consultas necessárias à sua operação. Serviços externos podem receber seu endereço IP e dados técnicos da conexão. Se habilitado na compilação, o Sentry recebe diagnósticos de falhas.
+
+## Visibilidade e controle
+
+Nome, foto, capa e favoritos podem ser exibidos no perfil. Ajuste a visibilidade de atividade e progresso nas preferências do Social. Uma foto acessível por link pode ser vista por quem tiver o endereço. Mensagens e imagens já recebidas por outras pessoas podem permanecer com elas.
+
+Você pode usar o catálogo sem conectar o Trakt, desconectar integrações nas configurações e revogar o acesso no [Trakt](https://app.trakt.tv/settings/apps). Revogar uma autorização interrompe o acesso futuro. Os dados já sincronizados permanecem nos serviços correspondentes até que sejam removidos conforme os controles e as políticas de cada serviço. Remover o programa não apaga automaticamente os dados remotos.
+
+## Contato
+
+Para solicitar informações, correção ou exclusão dos dados do Social do Apex, [abra um pedido de contato com o mantenedor](https://github.com/TheusReis/Apex/issues/new) sem incluir dados pessoais. O pedido é público. Combine um canal privado antes de fornecer detalhes da conta. Nunca publique senhas, tokens ou códigos de acesso. Para dados mantidos diretamente pelo Trakt, Nuvio ou outros serviços, use também os canais do respectivo provedor.
+
+Apex uses Trakt but is not endorsed or certified by Trakt.

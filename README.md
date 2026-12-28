@@ -4,6 +4,12 @@ Cliente de mídia para Windows x64 baseado no [Nuvio Desktop](https://github.com
 
 [Baixar o Apex nas versões publicadas](https://github.com/TheusReis/Apex/releases) · [Relatar problema](https://github.com/TheusReis/Apex/issues)
 
+## Trakt e privacidade
+
+Apex uses Trakt but is not endorsed or certified by Trakt.
+
+O Apex usa o Trakt e não tem endosso ou certificação do Trakt. Consulte a [política de privacidade do Apex](PRIVACIDADE.md).
+
 ## Primeiro acesso
 
 1. Baixe e instale **somente o arquivo que termina em `.msi`**. Nas atualizações, o próprio Apex baixa a assinatura `.msi.sig` e verifica o instalador.
