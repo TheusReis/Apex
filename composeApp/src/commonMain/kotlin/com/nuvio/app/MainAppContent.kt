@@ -2219,7 +2219,10 @@ internal fun MainAppContent(
                         searchFocusRequestCount = searchFocusRequestCount,
                     )
                 }
-                if (initialHomeReady && !profileSwitchLoading) RoomOverlay(::openPartyMedia)
+                if (initialHomeReady && !profileSwitchLoading) {
+                    RoomOverlay(::openPartyMedia)
+                    if (showHtpcChrome && socialRooms != null) InboxOverlay(socialRooms)
+                }
                 }
             }
             }

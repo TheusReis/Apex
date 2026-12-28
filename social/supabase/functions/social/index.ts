@@ -52,6 +52,39 @@ async function socialTarget(slug: string, token: string): Promise<string> {
   return aliases[String(numeric)] ?? id(user);
 }
 
+// Only commit complete Trakt lists to avoid treating a partial page as unfollows.
+async function syncFollowers(owner: string, token: string) {
+  const checked = new Date().toISOString();
+  const followers = new Map<string, { slug: string; name: string }>();
+  let expected: number | undefined;
+  for (let page = 1; page <= 100; page++) {
+    const res = await traktResponse(`users/me/followers?page=${page}&limit=100`, token);
+    const rows = await res.json();
+    if (!Array.isArray(rows)) throw new Error("followers");
+    const count = res.headers.get("x-pagination-item-count");
+    if (count !== null) {
+      if (expected !== undefined && expected !== Number(count)) throw new Error("followers changed");
+      expected = Number(count);
+    }
+    for (const row of rows) {
+      const user = row.user ?? row;
+      const key = String(traktId(user) ?? user.ids?.uuid ?? "");
+      const slug = user.ids?.slug || user.username;
+      if (!key || typeof slug !== "string" || !friendshipSlug.test(slug)) throw new Error("follower identity");
+      followers.set(key, { slug, name: String(user.username || slug).slice(0, 100) });
+    }
+    const pages = Number(res.headers.get("x-pagination-page-count"));
+    if (pages > 0 ? page >= pages : rows.length < 100) {
+      if (expected !== undefined && expected !== followers.size) throw new Error("incomplete followers");
+      const changed = await rpc("social_followers", {
+        p_owner: owner, p_checked: checked, p_followers: Object.fromEntries(followers),
+      });
+      return json({ changed });
+    }
+  }
+  throw new Error("followers pagination");
+}
+
 async function mutualFriends(token: string, requested?: Set<string>, directory?: Map<string, string>) {
   const friends = new Map<string, { owner: string; numeric?: number }>();
   for (let page = 1; page <= 100; page++) {
@@ -210,7 +243,7 @@ export async function handle(req: Request) {
     if (Number(req.headers.get("content-length")) > 720000) return json({}, 413);
     const input = await req.json();
     if (!["activate", "read", "save", "save_avatar", "sync", "start", "profile_catalog", "profile_covers",
-      "friendship_levels", "friendship_session", "friendship_ranking", "room_session", "feed_events"].includes(input.action)) {
+      "friendship_levels", "friendship_session", "friendship_ranking", "room_session", "sync_followers", "feed_events"].includes(input.action)) {
       return json({}, 400);
     }
     const me = (await api("users/settings", token)).user;
@@ -231,6 +264,9 @@ export async function handle(req: Request) {
     if (input.action === "feed_events") {
       try { return await feedEvents(input, token); }
       catch { return json({}, 503); }
+    }
+    if (input.action === "sync_followers") {
+      return await syncFollowers(numeric ? String(numeric) : who, token);
     }
     if (input.action === "room_session") {
       await bindFriendshipIdentity();

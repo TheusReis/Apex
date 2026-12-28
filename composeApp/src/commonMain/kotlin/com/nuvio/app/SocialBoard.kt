@@ -108,19 +108,11 @@ internal fun SocialTabsFrame(
             rooms.showOnNextVisit = false
         }
     }
-    var inInbox by remember(rooms) { mutableStateOf(false) }
     val groupsSelected = inGroups && groupContent != null
     val selected = inParty && partyContent != null
     LaunchedEffect(partyContent != null) { if (partyContent == null) inParty = false }
     SocialFrame(topChromePadding) { wide ->
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Social", Modifier.weight(1f), color = ProfileWhite, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-            if (rooms != null) InboxButton(rooms.unread, inInbox) { inInbox = !inInbox }
-        }
-        if (inInbox && rooms != null) {
-            SocialInbox(rooms) { inInbox = false }
-            return@SocialFrame
-        }
+        Text("Social", color = ProfileWhite, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             SocialTab("Feed", !selected && !groupsSelected && feedSelected) { inGroups = false; inParty = false; onTab(true) }

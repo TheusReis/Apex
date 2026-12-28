@@ -113,6 +113,69 @@ internal class SocialRooms(
 
     suspend fun refreshInbox() = guarded { request("poll") }
 
+    var followerProblem by mutableStateOf("")
+        private set
+    var followBusy by mutableStateOf(false)
+        private set
+    private var lastFollowers: kotlin.time.TimeMark? = null
+    private val followerMutex = Mutex()
+    var followStates by mutableStateOf(emptyMap<String, SocialData.FollowStatus>())
+        private set
+
+    suspend fun syncFollowers() {
+        if (services !== AppRoomServices || !current || !followerMutex.tryLock()) return
+        try {
+            if ((lastFollowers?.elapsedNow()?.inWholeSeconds ?: 15) < 15) return
+            val result = SocialSync.call("sync_followers", profile, user)
+            if (!current) return
+            lastFollowers = TimeSource.Monotonic.markNow()
+            followerProblem = ""
+            if (result.str("changed").toBoolean() || inboxVisible) refreshInbox()
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { followerProblem = "Não foi possível atualizar os seguidores." }
+        finally { followerMutex.unlock() }
+    }
+
+    suspend fun loadFollowStates(slugs: Set<String>) {
+        if (!current || services !== AppRoomServices || slugs.isEmpty()) return
+        try {
+            val states = SocialData.followStatuses(slugs)
+            if (current && !followBusy) followStates = states
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { followerProblem = "Não foi possível consultar os vínculos do Trakt." }
+    }
+
+    fun followBack(notice: JsonObject) {
+        if (followBusy || busy || !current || services !== AppRoomServices) return
+        val slug = notice.str("slug").lowercase()
+        if (slug.isBlank()) return
+        followBusy = true
+        scope.launch {
+            try {
+                followerProblem = ""
+                val status = SocialData.followStatus(slug)
+                if (!current) return@launch
+                if (status == SocialData.FollowStatus.None) {
+                    val target = SocialData.findUser(slug).single().obj("ids")
+                    check(target.str("trakt").ifBlank { target.str("uuid") } == notice.str("follower"))
+                    if (!current) return@launch
+                    SocialData.changeFollow(slug, true) { current }
+                    boardCache?.forgetVisitor(slug)
+                    boardCache?.invalidatePeople()
+                    refreshFriends()
+                }
+                if (!current) return@launch
+                followStates = followStates + (slug to if (status == SocialData.FollowStatus.None)
+                    SocialData.followStatus(slug) else status)
+                if (followStates[slug] == SocialData.FollowStatus.None) {
+                    followerProblem = "O Trakt ainda não confirmou o vínculo. Atualize a caixa de entrada."
+                } else guarded { request("inbox_read", mapOf("ids" to notice.str("id"))) }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { followerProblem = "Não foi possível confirmar o vínculo. Tente novamente." }
+            finally { followBusy = false }
+        }
+    }
+
     var dismissed by mutableStateOf(setOf<String>())
     var groups by mutableStateOf(initial.roomRows("groups"))
         private set
@@ -202,6 +265,7 @@ internal class SocialRooms(
         val includeDirectory = directoryUsers > 0 || boardVisible
         val feed = if (action == "poll" && foreground && !watching && room.isBlank()) boardCache?.hints() else null
         val result = services.request(ticket, action, buildJsonObject {
+            put("followers", true)
             if (inboxVisible) put("inbox", true)
             put("watching", watching)
             put("party", services.state.value.party != null)
@@ -390,6 +454,14 @@ internal fun rememberRooms(
         }
         SideEffect { rooms.watching = watching }
         LaunchedEffect(rooms) { rooms.monitor() }
+        LaunchedEffect(rooms, rooms.inboxVisible, lifecycle) {
+            if (services === AppRoomServices && lifecycle.isAtLeast(Lifecycle.State.STARTED)) {
+                while (isActive) {
+                    rooms.syncFollowers()
+                    delay(if (rooms.inboxVisible) 60_000L else 180_000L)
+                }
+            }
+        }
         LaunchedEffect(rooms.room, rooms.host, rooms.snapshot.str("playback"), state.party?.id, state.party?.isHost, state.party?.media?.key,
             state.busy, rooms.offline) {
             if (rooms.room.isNotEmpty() && !rooms.offline) scope.launch { rooms.reconcile(open) }

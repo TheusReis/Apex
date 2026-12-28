@@ -1,6 +1,10 @@
 package com.nuvio.app
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,32 +29,40 @@ internal fun SocialUnreadDot(modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun InboxButton(unread: Boolean, open: Boolean, toggle: () -> Unit) {
-    Box {
-        ProfileAction("social_inbox", if (open) "Fechar caixa de entrada" else "Caixa de entrada",
-            icon = if (open) Icons.Outlined.Close else Icons.Outlined.Notifications,
-            iconOnly = true, background = ProfileActionBackground.Subtle, action = toggle)
-        if (unread && !open) SocialUnreadDot(Modifier.align(Alignment.TopEnd))
+internal fun InboxOverlay(rooms: SocialRooms) {
+    DisposableEffect(rooms) { onDispose { rooms.inboxVisible = false } }
+    if (!rooms.inboxVisible) return
+    val close = { rooms.inboxVisible = false }
+    PlatformBackHandler(true, close)
+    Box(Modifier.fillMaxSize().zIndex(22f).background(Color.Black.copy(alpha = .42f))
+        .clickable(interactionSource = null, indication = null, onClick = close)) {
+        Column(Modifier.align(Alignment.TopEnd).padding(top = HtpcChromeHeight, end = 16.dp, start = 16.dp, bottom = 16.dp)
+            .widthIn(max = 440.dp).clip(ProfileDrawerShape).background(ProfileDrawerSurface)
+            .clickable(interactionSource = null, indication = null) {}.padding(14.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { RoomHeading("Caixa de entrada") }
+                ProfileAction("close_inbox", "Fechar caixa de entrada", icon = Icons.Outlined.Close,
+                    iconOnly = true, background = ProfileActionBackground.Subtle, action = close)
+            }
+            SocialInbox(rooms, close)
+        }
     }
 }
 
 @Composable
-internal fun SocialInbox(rooms: SocialRooms, close: () -> Unit) {
-    PlatformBackHandler(true, close)
-    DisposableEffect(rooms) {
-        rooms.inboxVisible = true
-        onDispose { rooms.inboxVisible = false }
-    }
+private fun SocialInbox(rooms: SocialRooms, close: () -> Unit) {
     LaunchedEffect(rooms) { rooms.refreshInbox() }
+    val followers = rooms.inbox.filter { it.str("kind") == "follow" }
+        .map { it.str("slug").lowercase() }.filter { it.isNotEmpty() }.toSet()
+    LaunchedEffect(rooms, followers) { rooms.loadFollowStates(followers) }
     val unread = rooms.inbox.filterNot { it.str("read").toBoolean() }
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp),
+    LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp),
         contentPadding = PaddingValues(bottom = 28.dp)) {
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    RoomHeading("Caixa de entrada")
                     RoomHint(when (unread.size) {
-                        0 -> "Convites de grupos e sessões"
+                        0 -> "Convites e seguidores"
                         1 -> "1 notificação não lida"
                         else -> "${unread.size} notificações não lidas"
                     })
@@ -60,6 +72,7 @@ internal fun SocialInbox(rooms: SocialRooms, close: () -> Unit) {
                 }
             }
         }
+        if (rooms.followerProblem.isNotBlank()) item { RoomHint(rooms.followerProblem) }
         if (rooms.offline) item { RoomHint("Sem conexão. Tentando atualizar…") }
         if (rooms.problem.isNotEmpty()) item { RoomHint(rooms.problem) }
         if (rooms.inbox.isEmpty() && !rooms.offline) item {
@@ -74,6 +87,7 @@ internal fun SocialInbox(rooms: SocialRooms, close: () -> Unit) {
 @Composable
 private fun InboxNotice(rooms: SocialRooms, notice: JsonObject, close: () -> Unit) {
     val id = notice.str("id")
+    val follower = notice.str("kind") == "follow"
     val group = notice.str("kind") == "group"
     val active = notice.str("active").toBoolean()
     val unread = !notice.str("read").toBoolean()
@@ -93,10 +107,24 @@ private fun InboxNotice(rooms: SocialRooms, notice: JsonObject, close: () -> Uni
     }
     Row(Modifier.fillMaxWidth().roomPanel(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(40.dp).background(ProfileControlFill, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(if (group) Icons.Outlined.Group else Icons.Outlined.PlayCircleOutline, null, tint = ProfileWhite)
+            Icon(if (follower) Icons.Outlined.Person else if (group) Icons.Outlined.Group else Icons.Outlined.PlayCircleOutline, null, tint = ProfileWhite)
             if (unread) SocialUnreadDot(Modifier.align(Alignment.TopEnd))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (follower) {
+                RoomHint("Novo seguidor  ·  " + age)
+                RoomHeading("@$actor começou a seguir você")
+                val slug = notice.str("slug").lowercase()
+                if (slug.isBlank()) RoomHint("Não segue mais você")
+                else when (rooms.followStates[slug]) {
+                    SocialData.FollowStatus.Following -> RoomHint("Você já segue essa pessoa")
+                    SocialData.FollowStatus.Pending -> RoomHint("Solicitação pendente")
+                    else -> RoomAction("Seguir de volta", true, !rooms.busy && !rooms.followBusy) {
+                        rooms.followBack(notice)
+                    }
+                }
+                return@Column
+            }
             RoomHint((if (group) "Grupo" else "Sessão") + "  ·  " + age)
             RoomHeading(title.ifBlank { "Sessão rápida" })
             RoomHint(when {

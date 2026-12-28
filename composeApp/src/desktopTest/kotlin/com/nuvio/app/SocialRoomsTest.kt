@@ -18,6 +18,38 @@ import kotlin.test.*
 class SocialRoomsTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun searchAndInboxCirclesFlankDockAndCollapseWithIt() {
+        com.nuvio.app.controller.ControllerManager.forceDeactivateController()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.setContent {
+                val scope = rememberCoroutineScope()
+                val rooms = remember { SocialRooms(-1, "demo", scope) }
+                NuvioTheme {
+                    CompositionLocalProvider(LocalSocialRooms provides rooms) {
+                        TvModernSidebar(HtpcTab.Home, {}, collapseAfterMillis = 400)
+                    }
+                }
+            }
+            val dock = compose.onNodeWithTag("htpc_icon_dock", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val button = compose.onNodeWithTag("htpc_inbox_button", useUnmergedTree = true)
+            val circle = button.fetchSemanticsNode().boundsInRoot
+            val search = compose.onNodeWithTag("htpc_search_surface", useUnmergedTree = true)
+            val left = search.fetchSemanticsNode().boundsInRoot
+            assertTrue(left.right < dock.left && circle.left > dock.right)
+            assertEquals(circle.left - dock.right, dock.left - left.right, 1f)
+            assertEquals(circle.width, left.width, 1f)
+            assertEquals(circle.height, left.height, 1f)
+            assertEquals(circle.center.y, left.center.y, 1f)
+            assertEquals(circle.width, circle.height, 1f)
+            assertEquals(dock.height, circle.height, 1f)
+            assertEquals(dock.center.y, circle.center.y, 1f)
+            compose.mainClock.advanceTimeBy(950)
+            button.assertDoesNotExist()
+            search.assertDoesNotExist()
+        } finally { compose.mainClock.autoAdvance = true }
+    }
+
     @OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)
     @Test fun groupsAndQuickSessionShareNavigation() {
         val preview = System.getenv("NUVIO_GROUP_PREVIEW") == "1"
@@ -26,6 +58,7 @@ class SocialRoomsTest {
             if (!preview || !file.isFile) null else person to file.readBytes().decodeToImageBitmap()
         }.toMap()
         val data = """{"unread":true,"inbox":[
+            {"id":"f","kind":"follow","actor":"marina","slug":"marina","minutes":1,"follower":"42"},
             {"id":"a","kind":"session","title":"Cinema de sexta","actor":"Bia","minutes":2,"active":true},
             {"id":"b","kind":"group","title":"Clube do terror","actor":"João","minutes":48,"active":true},
             {"id":"c","kind":"session","actor":"Ana","minutes":210,"read":true}
@@ -53,8 +86,12 @@ class SocialRoomsTest {
             NuvioTheme {
                 CompositionLocalProvider(LocalSocialRooms provides rooms, LocalDemoPortraits provides portraits) {
                     Box(Modifier.size(1140.dp, 874.dp).testTag("groups")) {
-                        SocialTabsFrame(0.dp, true, {}, partyContent = { SocialRoomPage(it, {}, {}) },
+                        SocialTabsFrame(HtpcChromeHeight, true, {}, partyContent = { SocialRoomPage(it, {}, {}) },
                             groupContent = { SocialGroupsPage(rooms, { _,_,_ -> }, it, mapOf("bia" to FriendshipLevel(108000000, 6), "joão" to FriendshipLevel(270000000, 15))) }) {}
+                        var tab by remember { mutableStateOf(HtpcTab.Social) }
+                        val search = remember { com.nuvio.app.features.search.DockSearchState(mutableStateOf("")) }
+                        TvModernSidebar(tab, { tab = it }, collapseAfterMillis = 120_000, dockSearch = search)
+                        InboxOverlay(rooms)
                     }
                 }
             }
@@ -69,22 +106,40 @@ class SocialRoomsTest {
             javax.imageio.ImageIO.write(compose.onNodeWithTag("groups").captureToImage().toAwtImage(),
                 "png", java.io.File("build/social-$name.png"))
         }
-        compose.onNodeWithContentDescription("Não lida").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Não lida", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithContentDescription("Caixa de entrada").performClick()
-        compose.onNodeWithText("2 notificações não lidas").assertIsDisplayed()
-        compose.onAllNodesWithContentDescription("Marcar como lida").assertCountEquals(2)
+        compose.onNodeWithText("Seguir de volta").assertIsDisplayed()
+        compose.onNodeWithText("3 notificações não lidas").assertIsDisplayed()
+        compose.onAllNodesWithContentDescription("Marcar como lida").assertCountEquals(3)
         capture("inbox")
         compose.onNodeWithContentDescription("Fechar caixa de entrada").performClick()
         compose.onNodeWithText("Grupos").performClick()
         compose.onNodeWithText("Cinema de sexta").assertIsDisplayed()
         capture("groups")
+        capture("inbox-circle")
+        fun captureDock(name: String) {
+            compose.waitForIdle()
+            javax.imageio.ImageIO.write(compose.onNodeWithTag("htpc_navigation_header").captureToImage().toAwtImage(),
+                "png", java.io.File("build/social-dock-$name.png"))
+        }
+        captureDock("circles")
+        compose.onNodeWithTag("tv_sidebar_search").performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("Interestelar")
+        compose.onNodeWithText("Interestelar").assertIsDisplayed()
+        captureDock("expanded")
+        compose.onNodeWithTag("tv_sidebar_social").performClick()
+        compose.onNodeWithTag("tv_sidebar_search").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Caixa de entrada").performClick()
+        capture("followers")
+        compose.onNodeWithContentDescription("Fechar caixa de entrada").performClick()
         compose.onNodeWithTag("social_group_card_1").performClick()
         compose.onNodeWithText("Retomar").assertIsDisplayed()
         capture("group-detail")
         val poster = if (preview) "tt1160419" else "demo1160419"
         compose.onNodeWithTag("group_poster_$poster").performTouchInput { click() }
         compose.onNodeWithText("Ver detalhes").assertIsDisplayed().performClick()
-        compose.onNodeWithContentDescription("Opções de Duna").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Opções de Duna").performScrollTo()
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         compose.onNodeWithText("Remover da lista").performClick()
         compose.onNodeWithText("Cancelar").performClick()
         compose.onNodeWithText("Integrantes e convites").performScrollTo()

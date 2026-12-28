@@ -20,6 +20,8 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -228,20 +230,23 @@ internal fun TvModernSidebar(
         val tabWidth = if (glass) 41 else 37
         val iconWidth = tabWidth.dp * scale
         val tabSpacing = 3.dp * scale
-        val remainingDockWidth = (5 * tabWidth + 6 * 3 + 1 + 8).dp * scale + 24.dp
         val rooms = LocalSocialRooms.current
+        val bell = rooms != null && !preview
+        val sideSize = 39.dp * scale
+        val dockGap = 9.dp * scale
+        val remainingDockWidth = (5 * tabWidth + 4 * 3 + 8).dp * scale + 24.dp + dockGap + if (bell) sideSize + dockGap else 0.dp
         val partyState by com.nuvio.app.features.party.PartyRepository.state.collectAsStateWithLifecycle()
         val showRoom = !preview && (rooms?.room?.isNotEmpty() == true || partyState.party != null)
         val roomWidth = if (showRoom) 90.dp * scale else 0.dp
         val searchWidth by animateDpAsState(
             targetValue = if (activeSearch != null) {
-                (maxWidth - remainingDockWidth - roomWidth).coerceIn(iconWidth, 298.dp * scale)
-            } else iconWidth,
+                (maxWidth - remainingDockWidth - roomWidth).coerceIn(sideSize, 298.dp * scale)
+            } else sideSize,
             animationSpec = tween(240, easing = FastOutSlowInEasing),
             label = "dock_search_width",
         )
         val bubbleTab by animateFloatAsState(
-            targetValue = selectedTab.ordinal.toFloat(),
+            targetValue = (selectedTab.ordinal - HtpcTab.Home.ordinal).coerceAtLeast(0).toFloat(),
             animationSpec = spring(dampingRatio = .86f, stiffness = 460f),
             label = "dock_selected_bubble",
         )
@@ -286,88 +291,108 @@ internal fun TvModernSidebar(
                     }
                 }
             } else if (open) {
-                Row(
-                    Modifier.testTag("htpc_icon_dock").clip(shape)
-                        .then(if (hazeState == null) Modifier else Modifier.hazeEffect(state = hazeState) {
-                            backgroundColor = if (preferences.style == TvDockStyle.Frosted) Color(0xFFE8EDF0) else Color(0xFF171619)
-                            blurRadius = palette.blur
-                            tints = listOf(HazeTint(palette.hazeTint))
-                        })
-                        .background(Brush.linearGradient(palette.surface))
-                        .then(if (glass) Modifier.softDockOutline(palette.edge, dockRadius)
-                            else Modifier.border(.65.dp, palette.edge, shape))
-                        .padding(horizontal = 4.dp * scale, vertical = 3.dp * scale)
-                        .drawBehind {
-                            val tab = bubbleTab.coerceIn(0f, HtpcTab.entries.lastIndex.toFloat())
-                            val firstStep = (searchWidth + tabSpacing * 2 + 1.dp).toPx()
-                            val start = firstStep * tab.coerceAtMost(1f) +
-                                (iconWidth + tabSpacing).toPx() * (tab - 1f).coerceAtLeast(0f)
-                            val width = (iconWidth + (searchWidth - iconWidth) * (1f - tab.coerceAtMost(1f))).toPx()
-                            val left = if (layoutDirection == LayoutDirection.Rtl) size.width - start - width else start
-                            val bubbleSize = Size(width, size.height)
-                            val radius = CornerRadius(size.height / 2f)
-                            val topLeft = Offset(left, 0f)
-                            drawRoundRect(bubbleBrush, topLeft, bubbleSize, radius)
-                            if (glass) drawRoundRect(bubbleRim, topLeft, bubbleSize, radius, style = Stroke(.7.dp.toPx()))
-                        },
-                    horizontalArrangement = Arrangement.spacedBy(tabSpacing),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    HtpcTab.entries.forEach { tab ->
-                        if (tab == HtpcTab.Search && activeSearch != null) {
-                            TvSearchInput(
-                                state = activeSearch,
-                                width = searchWidth,
-                                scale = scale,
-                                ink = palette.selectedInk,
-                                edge = palette.edge,
-                                focusRing = palette.focus,
-                                focusRequestCount = searchFocusRequestCount,
-                            )
-                            Box(Modifier.width(1.dp).height(18.dp * scale)
-                                .background(palette.ink.copy(alpha = .18f)))
-                            return@forEach
+                val dockSurface = Modifier.clip(shape)
+                    .then(if (hazeState == null) Modifier else Modifier.hazeEffect(state = hazeState) {
+                        backgroundColor = if (preferences.style == TvDockStyle.Frosted) Color(0xFFE8EDF0) else Color(0xFF171619)
+                        blurRadius = palette.blur
+                        tints = listOf(HazeTint(palette.hazeTint))
+                    })
+                    .background(Brush.linearGradient(palette.surface))
+                    .then(if (glass) Modifier.softDockOutline(palette.edge, dockRadius)
+                        else Modifier.border(.65.dp, palette.edge, shape))
+                @Composable
+                fun DockTab(tab: HtpcTab, modifier: Modifier) {
+                    val label = when (tab) {
+                        HtpcTab.Home -> stringResource(Res.string.compose_nav_home)
+                        HtpcTab.Library -> stringResource(Res.string.compose_nav_library)
+                        HtpcTab.Achievements -> htpcText("Conquistas", "Achievements")
+                        HtpcTab.Social -> "Social"
+                        HtpcTab.Search -> stringResource(Res.string.compose_nav_search)
+                        HtpcTab.Profile -> stringResource(Res.string.compose_nav_profile)
+                    }
+                    val active = selectedTab == tab
+                    val tabIcon = TvDockIcons.forTab(tab, active)
+                    val action = { onSelectTab(tab) }
+                    val itemShape = RoundedCornerShape(20.dp)
+                    var keyboardFocus by remember(tab) { mutableStateOf(false) }
+                    // Compose can retain keyboard focus after the controller moves into the page.
+                    val focused = navigating && if (usingController) focus == tab.focusId() else keyboardFocus || focus == tab.focusId()
+                    Box(
+                        modifier
+                            .testTag(if (tab == HtpcTab.Profile) "htpc_profile_menu" else tab.focusId())
+                            .then(if (preview) Modifier else Modifier.controllerFocusable(id = tab.focusId(), zone = ControllerFocusZone.Navigation,
+                                groupKey = "top_nav", shape = itemShape, isDefaultFocus = active, hideFocusRing = true,
+                                selectLabel = label, onSelect = action))
+                            .onFocusChanged {
+                                keyboardFocus = it.isFocused
+                                if (it.isFocused) focusedTab = tab else if (focusedTab == tab) focusedTab = null
+                            }
+                            .clip(itemShape)
+                            .border(1.dp, if (focused) palette.focus else Color.Transparent, itemShape)
+                            .clickable(enabled = !preview, role = Role.Tab, onClick = action)
+                            .semantics { selected = active; contentDescription = label },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (tabIcon != null) Icon(tabIcon, null, Modifier.size(19.dp * scale),
+                            tint = if (active) palette.selectedInk else palette.ink)
+                        else HtpcAvatar(profileState.activeProfile, 20.dp * scale, describe = false)
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(dockGap), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.testTag("htpc_search_surface").size(searchWidth, sideSize).then(dockSurface),
+                        contentAlignment = Alignment.Center) {
+                        if (activeSearch == null) {
+                            DockTab(HtpcTab.Search, Modifier.fillMaxSize())
+                        } else {
+                            Box(Modifier.padding(3.dp * scale).clip(CircleShape).background(bubbleBrush)) {
+                                TvSearchInput(
+                                    state = activeSearch,
+                                    width = searchWidth - 6.dp * scale,
+                                    scale = scale,
+                                    ink = palette.selectedInk,
+                                    edge = palette.edge,
+                                    focusRing = palette.focus,
+                                    focusRequestCount = searchFocusRequestCount,
+                                )
+                            }
                         }
-                        val label = when (tab) {
-                            HtpcTab.Home -> stringResource(Res.string.compose_nav_home)
-                            HtpcTab.Library -> stringResource(Res.string.compose_nav_library)
-                            HtpcTab.Achievements -> htpcText("Conquistas", "Achievements")
-                            HtpcTab.Social -> "Social"
-                            HtpcTab.Search -> stringResource(Res.string.compose_nav_search)
-                            HtpcTab.Profile -> stringResource(Res.string.compose_nav_profile)
+                    }
+                    Row(
+                        Modifier.testTag("htpc_icon_dock").then(dockSurface)
+                            .padding(horizontal = 4.dp * scale, vertical = 3.dp * scale)
+                            .drawBehind {
+                                if (selectedTab == HtpcTab.Search) return@drawBehind
+                                val start = (iconWidth + tabSpacing).toPx() * bubbleTab
+                                val width = iconWidth.toPx()
+                                val left = if (layoutDirection == LayoutDirection.Rtl) size.width - start - width else start
+                                val bubbleSize = Size(width, size.height)
+                                val radius = CornerRadius(size.height / 2f)
+                                val topLeft = Offset(left, 0f)
+                                drawRoundRect(bubbleBrush, topLeft, bubbleSize, radius)
+                                if (glass) drawRoundRect(bubbleRim, topLeft, bubbleSize, radius, style = Stroke(.7.dp.toPx()))
+                            },
+                        horizontalArrangement = Arrangement.spacedBy(tabSpacing),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        HtpcTab.entries.forEach { tab ->
+                            if (tab != HtpcTab.Search) DockTab(tab, Modifier.size(iconWidth, 33.dp * scale))
                         }
-                        val active = selectedTab == tab
-                        val tabIcon = TvDockIcons.forTab(tab, active)
-                        val action = { onSelectTab(tab) }
-                        val itemShape = RoundedCornerShape(20.dp)
-                        var keyboardFocus by remember(tab) { mutableStateOf(false) }
-                        // Compose can retain keyboard focus after the controller moves into the page.
-                        val focused = navigating && if (usingController) focus == tab.focusId() else keyboardFocus || focus == tab.focusId()
-                        Box(
-                            Modifier.size(if (tab == HtpcTab.Search) searchWidth else iconWidth, 33.dp * scale)
-                                .testTag(if (tab == HtpcTab.Profile) "htpc_profile_menu" else tab.focusId())
-                                .then(if (preview) Modifier else Modifier.controllerFocusable(id = tab.focusId(), zone = ControllerFocusZone.Navigation,
-                                    groupKey = "top_nav", shape = itemShape, isDefaultFocus = active, hideFocusRing = true,
-                                    selectLabel = label, onSelect = action))
-                                .onFocusChanged {
-                                    keyboardFocus = it.isFocused
-                                    if (it.isFocused) focusedTab = tab else if (focusedTab == tab) focusedTab = null
-                                }
-                                .clip(itemShape)
-                                .border(1.dp, if (focused) palette.focus else Color.Transparent, itemShape)
-                                .clickable(enabled = !preview, role = Role.Tab, onClick = action)
-                                .semantics { selected = active; contentDescription = label },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (tabIcon != null) Icon(tabIcon, null, Modifier.size(19.dp * scale),
-                                tint = if (active) palette.selectedInk else palette.ink)
-                            else HtpcAvatar(profileState.activeProfile, 20.dp * scale, describe = false)
-                            if (tab == HtpcTab.Social && rooms?.unread == true)
-                                SocialUnreadDot(Modifier.align(Alignment.TopEnd).padding(4.dp * scale))
+                    }
+                    if (bell && rooms != null) {
+                        val openInbox = {
+                            ControllerFocusEngine.setNavigationZoneExpanded(false)
+                            rooms.expanded = false
+                            rooms.inboxVisible = true
                         }
-                        if (tab == HtpcTab.Search) {
-                            Box(Modifier.width(1.dp).height(18.dp * scale)
-                                .background(palette.ink.copy(alpha = .18f)))
+                        val label = "Caixa de entrada"
+                        Box(Modifier.testTag("htpc_inbox_button").size(sideSize)
+                            .controllerFocusable(id = "tv_sidebar_inbox", zone = ControllerFocusZone.Navigation,
+                                groupKey = "top_nav", shape = CircleShape, actionLabel = label, onSelect = openInbox)
+                            .then(dockSurface).clickable(role = Role.Button, onClick = openInbox)
+                            .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.Notifications, null, Modifier.size(19.dp * scale), tint = palette.ink)
+                            if (rooms.unread) SocialUnreadDot(Modifier.align(Alignment.TopEnd).padding(6.dp * scale))
                         }
                     }
                 }

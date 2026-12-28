@@ -42,32 +42,46 @@ internal object SocialData {
     enum class FollowStatus { Following, Pending, None }
 
     suspend fun followStatus(slug: String): FollowStatus {
-        if (includesUser("users/me/following", slug)) return FollowStatus.Following
-        if (includesUser("users/requests/following", slug)) return FollowStatus.Pending
-        return FollowStatus.None
+        return followStatuses(setOf(slug.lowercase())).getValue(slug.lowercase())
     }
 
-    private suspend fun includesUser(path: String, slug: String): Boolean {
+    suspend fun followStatuses(slugs: Set<String>): Map<String, FollowStatus> {
+        val following = matchingUsers("users/me/following", slugs)
+        val pending = matchingUsers("users/requests/following", slugs - following)
+        return slugs.associateWith {
+            when (it) {
+                in following -> FollowStatus.Following
+                in pending -> FollowStatus.Pending
+                else -> FollowStatus.None
+            }
+        }
+    }
+
+    private suspend fun matchingUsers(path: String, slugs: Set<String>): Set<String> {
+        val found = mutableSetOf<String>()
+        if (slugs.isEmpty()) return found
         for (page in 1..1000) {
             val response = traktRequest("$path?page=$page&limit=100")
             check(response.status == 200)
             val entries = Json.parseToJsonElement(response.body).jsonArray
-            if (entries.any { entry ->
-                    val row = entry.jsonObject
-                    val user = row.obj("user").ifEmpty { row }
-                    user.obj("ids").str("slug").equals(slug, ignoreCase = true)
-                }) return true
+            for (entry in entries) {
+                val row = entry.jsonObject
+                val user = row.obj("user").ifEmpty { row }
+                val slug = user.obj("ids").str("slug").ifBlank { user.str("username") }.lowercase()
+                if (slug in slugs) found.add(slug)
+            }
+            if (found.size == slugs.size) return found
             val pageCount = response.headers.entries.firstOrNull {
                 it.key.equals("x-pagination-page-count", ignoreCase = true)
             }?.value?.substringBefore(',')?.trim()?.toIntOrNull()
-            if (entries.isEmpty() || (pageCount != null && page >= pageCount)) return false
-            if (pageCount == null && entries.size < 100) return false
+            if (entries.isEmpty() || (pageCount != null && page >= pageCount)) return found
+            if (pageCount == null && entries.size < 100) return found
         }
         error("Trakt follow pagination limit")
     }
 
-    suspend fun changeFollow(slug: String, follow: Boolean) {
-        val res = traktRequest(user(slug) + "/follow", if (follow) "POST" else "DELETE")
+    suspend fun changeFollow(slug: String, follow: Boolean, validAccount: () -> Boolean = { true }) {
+        val res = traktRequest(user(slug) + "/follow", if (follow) "POST" else "DELETE", validAccount = validAccount)
         check(res.status in 200..299 || (follow && res.status == 409))
     }
 
@@ -81,8 +95,9 @@ internal object SocialData {
         return listOf(profile).filter { it.obj("ids").str("slug").isNotBlank() }
     }
 
-    private suspend fun traktRequest(path: String, method: String = "GET", maxBytes: Int = 1024 * 1024): com.nuvio.app.features.addons.RawHttpResponse {
+    private suspend fun traktRequest(path: String, method: String = "GET", maxBytes: Int = 1024 * 1024, validAccount: () -> Boolean = { true }): com.nuvio.app.features.addons.RawHttpResponse {
         val h=TraktAuthRepository.authorizedHeaders() ?: error("Trakt")
+        check(validAccount())
         return httpRequestRaw(method,"https://api.trakt.tv/"+path,h+("Content-Type" to "application/json"),if(method=="POST") "{}" else "",false,maxBytes)
     }
 
