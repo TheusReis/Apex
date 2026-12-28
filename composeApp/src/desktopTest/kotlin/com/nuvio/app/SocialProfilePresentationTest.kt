@@ -52,6 +52,45 @@ class SocialProfilePresentationTest {
     ).jsonObject
 
     @Test
+    fun visitorDoesNotRenderPartialIdentityWhileLoading() {
+        var loading by mutableStateOf(true)
+        compose.setContent {
+            NuvioTheme {
+                SocialProfilePage(remote, "amigo", "Amigo", "", "", SocialProfileCounts(), loading, "",
+                    onBack = {}, onTitle = { _, _, _ -> }, onSave = null, showVisitorBack = true)
+            }
+        }
+        compose.onNodeWithTag("visitor_loading").assertIsDisplayed()
+        compose.onNodeWithTag("profile_header").assertDoesNotExist()
+        compose.runOnIdle { loading = false }
+        compose.onNodeWithTag("profile_header").assertIsDisplayed()
+        compose.onNodeWithText("Amigo").assertIsDisplayed()
+    }
+
+    @Test
+    fun visitorReopeningIsBoundedFreshAndAccountScoped() = runBlocking {
+        val board = SocialBoardCache(this)
+        val snapshot = OwnProfileSnapshot(remote, "Ana", "Bio", null)
+        val clock = kotlin.time.TestTimeSource()
+        val ana = board.visitor("ana")
+        ana.save(snapshot, clock.markNow())
+        ana.followStatus = SocialData.FollowStatus.Following
+        assertEquals(snapshot, board.visitor("ANA").recent())
+        assertEquals(SocialData.FollowStatus.Following, board.visitor("ana").followStatus)
+        assertEquals(null, board.visitor("bia").recent())
+        assertEquals(null, SocialBoardCache(this).visitor("ana").recent())
+        clock += kotlin.time.Duration.parse("30s")
+        assertEquals(null, board.visitor("ana").recent())
+        assertEquals(null, board.visitor("ana").followStatus)
+        board.visitor("ana").save(snapshot)
+        board.forgetVisitor("ana")
+        assertEquals(null, board.visitor("ana").recent())
+        board.visitor("ana").save(snapshot)
+        repeat(8) { board.visitor("friend$it").save(snapshot) }
+        assertEquals(null, board.visitor("ana").recent())
+    }
+
+    @Test
     fun friendshipRankingShowsSelectedPairWithoutTrophyCount() {
         var opened = ""
         val entries = listOf(

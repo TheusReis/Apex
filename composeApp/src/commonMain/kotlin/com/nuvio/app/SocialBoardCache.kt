@@ -46,7 +46,37 @@ internal class SocialRefresh(private val interval: Long) {
 
 internal data class SocialPageKey(val path: String, val number: Int, val query: String = "")
 
+// Only complete reads are reusable. Time is measured from the read, not the last visit.
+internal class VisitorProfile {
+    private var loadedAt: TimeMark? = null
+    private var snapshot: OwnProfileSnapshot? = null
+    var genres: List<GenreTime>? = null
+    var ranking: List<FriendshipRankEntry>? = null
+    var followStatus: SocialData.FollowStatus? = null
+
+    fun recent(): OwnProfileSnapshot? = snapshot?.takeIf {
+        (loadedAt?.elapsedNow()?.inWholeSeconds ?: 30) < 30
+    }
+
+    fun save(value: OwnProfileSnapshot, now: TimeMark = TimeSource.Monotonic.markNow()) {
+        snapshot = value
+        loadedAt = now
+    }
+}
+
 internal class SocialBoardCache(val scope: CoroutineScope) {
+    private val visitors = mutableMapOf<String, VisitorProfile>()
+
+    fun visitor(slug: String): VisitorProfile {
+        val key = slug.lowercase()
+        val entry = visitors.remove(key)?.takeIf { it.recent() != null } ?: VisitorProfile()
+        if (visitors.size >= 8) visitors.remove(visitors.keys.first())
+        visitors[key] = entry
+        return entry
+    }
+
+    fun forgetVisitor(slug: String) { visitors.remove(slug.lowercase()) }
+
     private val pages = mutableMapOf<SocialPageKey, SocialPage>()
     val activation = SocialRefresh(180_000)
     val activitySlots = Semaphore(3)

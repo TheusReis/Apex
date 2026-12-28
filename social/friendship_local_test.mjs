@@ -32,6 +32,10 @@ try {
   const { handle } = await import("./supabase/functions/social/index.ts");
   const worker = async (request) => {
     const { pathname } = new URL(request.url);
+    if (Deno.args.includes("--room-clients") && pathname === "/fixture/mutual") {
+      mutual = (await request.json()).enabled === true;
+      return Response.json({});
+    }
     if (pathname === "/functions/v1/social") return handle(request);
     if (pathname === "/rest/v1/rpc/social_group") {
       const {p_ticket, p_action, p_data} = await request.json();
@@ -134,6 +138,7 @@ try {
   }
 
   if (Deno.args.includes("--room-clients")) {
+    mutual = false;
     // The desktop test owns this child process. Never print real credentials or accept remote clients.
     console.log(localhost);
     await Deno.stdin.read(new Uint8Array(1));

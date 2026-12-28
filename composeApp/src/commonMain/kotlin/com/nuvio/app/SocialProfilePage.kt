@@ -168,6 +168,20 @@ internal fun SocialProfilePage(
         val contentWidth = minOf(maxWidth, maxHeight * (16f / 9f))
         val sideMargin = (maxWidth - contentWidth) / 2
         val inset = (contentWidth * .048f).coerceIn(16.dp, 88.dp)
+        if (showVisitorBack && loading) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = sideMargin + inset)
+                .padding(top = topChromePadding + 4.dp).testTag("visitor_loading")) {
+                LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
+                ProfileNavigationButton(
+                    modifier = Modifier.padding(top = 10.dp),
+                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                    label = stringResource(Res.string.action_back),
+                    focusId = "profile_back",
+                    action = closeOrBack,
+                )
+            }
+            return@BoxWithConstraints
+        }
         val compact = contentWidth < 710.dp
         val coverHeight = (maxHeight * .61f).coerceIn(250.dp, 550.dp)
         val headerHeight = (maxHeight * .41f).coerceIn(174.dp, 365.dp)

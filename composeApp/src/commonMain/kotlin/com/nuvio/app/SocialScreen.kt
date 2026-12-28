@@ -34,6 +34,11 @@ internal fun SocialButton(label:String,selected:Boolean=false,action:()->Unit) {
         color=if(selected) Color(0xFF101112) else Color.White,maxLines=1)
 }
 
+internal fun SocialPerson.socialPortrait(info: JsonObject?, searchAvatar: Pair<String, String>?): SocialProfileAvatar {
+    val ref = searchAvatar?.takeIf { it.first == slug }?.second ?: info?.str("avatar").orEmpty()
+    return SocialProfileAvatar(ref, info?.str("photo")?.toTraktImageUrl().orEmpty().ifBlank { photo })
+}
+
 private class InactiveSocialProfile(val status: JsonObject) : Exception()
 
 internal data class PreviewBoardRequest(
@@ -65,6 +70,14 @@ internal fun SocialScreen(
     val profile=ProfileRepository.activeProfileId
     val screenActive = LocalScreenActive.current
     val username=account.username.orEmpty()
+    val focused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(profile, connected, screenActive, initialTab, focused) {
+        if (connected && screenActive && focused) {
+            try { TraktAuthRepository.refreshUserSettings(profile) }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { /* Keep the signed-in identity while offline. */ }
+        }
+    }
     val verified = verifiedCinemaForActiveProfile()
     val cinema = verified?.cinema
     key(profile,username,connected) {
@@ -78,11 +91,15 @@ internal fun SocialScreen(
         val own = visited.isEmpty() || visited.equals(username, ignoreCase = true)
         val inProfile = visited.isNotEmpty() || initialTab == "Meu perfil"
         val cache = session?.forOwner(profile, username, own && inProfile && connected)
-        val saved = cache?.snapshot
+
         var page by rememberSaveable { mutableIntStateOf(1) }
         var retry by remember { mutableIntStateOf(0) }
         val scope = rememberCoroutineScope()
         val board = session?.forOwner(profile, username, connected)?.board ?: remember { SocialBoardCache(scope) }
+        val visitor = remember(board, person, own, connected, screenActive, retry) {
+            if (connected && screenActive && !own) board.visitor(person) else null
+        }
+        val saved = cache?.snapshot ?: visitor?.recent()
         val feed = tab == "Feed"
         val search = !feed && group == "Buscar"
         val path = when {
@@ -104,51 +121,53 @@ internal fun SocialScreen(
             onDispose { if (boardActive) rooms?.board(false) }
         }
         val statuses = rooms?.directorySnapshot
-        val portraits = remember(directory, statuses, catalog) {
+        var searchAvatar by remember(content) { mutableStateOf<Pair<String, String>?>(null) }
+        val portraits = remember(directory, statuses, catalog, searchAvatar) {
             directory.mapValues { (slug, person) ->
                 val info = statuses?.obj(slug.lowercase())
-                val photo = SocialProfileAvatar(info?.str("avatar").orEmpty(),
-                    info?.str("photo")?.let { it.toTraktImageUrl() }.orEmpty().ifBlank { person.photo })
+                val photo = person.socialPortrait(info, searchAvatar)
                 person.copy(photo = photo.photo(catalog) ?: person.photo)
             }
         }
-        var remote by remember(tab, person) { mutableStateOf<JsonObject?>(saved?.data) }
-        var editing by remember(tab, person) { mutableStateOf(false) }
-        var followStatus by remember(visited) { mutableStateOf<SocialData.FollowStatus?>(null) }
-        var followLoading by remember(visited) { mutableStateOf(true) }
+        var remote by remember(tab, person, visitor) { mutableStateOf<JsonObject?>(saved?.data) }
+        var editing by remember(tab, person, visitor) { mutableStateOf(false) }
+        var followStatus by remember(visited, visitor) { mutableStateOf(visitor?.followStatus) }
+        var followLoading by remember(visited, visitor) { mutableStateOf(visitor?.followStatus == null) }
         var followMessage by remember(visited) { mutableStateOf("") }
         val cachedAvatar = if (own && SocialSync.configured) SocialProfileAvatars.cachedForProfile(profile) else null
         val latestAvatar by rememberUpdatedState(cachedAvatar)
-        var avatar by remember(person) { mutableStateOf(saved?.avatar) }
+        var avatar by remember(person, visitor) { mutableStateOf(saved?.avatar) }
         var compare by remember(person) { mutableStateOf(false) }
         var message by remember { mutableStateOf("") }
-        var about by remember(person) { mutableStateOf(saved?.about.orEmpty()) }
-        var displayName by remember(person) { mutableStateOf(saved?.name.orEmpty()) }
+        var about by remember(person, visitor) { mutableStateOf(saved?.about.orEmpty()) }
+        var displayName by remember(person, visitor) { mutableStateOf(saved?.name.orEmpty()) }
         val needsInitialLoad = if (inProfile) saved == null else !content.loaded ||
             (feed && people.isNotEmpty() && content.events.isEmpty() && content.feed.remaining == 0L)
-        var busy by remember(content, person, feed) { mutableStateOf(needsInitialLoad) }
+        var busy by remember(content, person, feed, visitor) { mutableStateOf(needsInitialLoad) }
         val favoriteLogos = cache?.logos ?: remember { mutableMapOf<Pair<String, String>, String?>() }
         val listState = if (feed) content.scroll else content.peopleScroll
-        var genreTimes by remember(person, own) { mutableStateOf(cache?.genres.orEmpty()) }
+        var genreTimes by remember(person, own, visitor) { mutableStateOf((cache?.genres ?: visitor?.genres).orEmpty()) }
         LaunchedEffect(inProfile, person, own, retry, screenActive) {
             if (!inProfile || !screenActive || !connected) return@LaunchedEffect
             try {
-                if (cache?.genresTime?.elapsedNow()?.inWholeSeconds?.let { it < 60 } == true) return@LaunchedEffect
+                if (visitor?.genres != null || cache?.genresTime?.elapsedNow()?.inWholeSeconds?.let { it < 60 } == true) return@LaunchedEffect
                 val history = SocialData.rows(SocialData.user(if (own) "me" else person) + "/history?limit=100&extended=full")
                 genreTimes = watchedGenreTimes(history)
+                visitor?.genres = genreTimes
                 cache?.genres = genreTimes
                 cache?.genresTime = kotlin.time.TimeSource.Monotonic.markNow()
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { /* History may be private. */ }
         }
-        var friendshipRanking by remember(person, own) {
-            mutableStateOf<List<FriendshipRankEntry>?>(cache?.ranking)
+        var friendshipRanking by remember(person, own, visitor) {
+            mutableStateOf(cache?.ranking ?: visitor?.ranking)
         }
         LaunchedEffect(inProfile, person, own, retry, screenActive) {
             if (!inProfile || !screenActive || !connected || !SocialSync.configured) return@LaunchedEffect
             try {
-                if (cache?.rankingTime?.elapsedNow()?.inWholeSeconds?.let { it < 60 } == true) return@LaunchedEffect
+                if (visitor?.ranking != null || cache?.rankingTime?.elapsedNow()?.inWholeSeconds?.let { it < 60 } == true) return@LaunchedEffect
                 friendshipRanking = fetchFriendshipRanking(profile, username, if (own) "me" else person)
+                visitor?.ranking = friendshipRanking
                 cache?.ranking = friendshipRanking
                 cache?.rankingTime = kotlin.time.TimeSource.Monotonic.markNow()
             } catch (error: CancellationException) {
@@ -157,13 +176,15 @@ internal fun SocialScreen(
                 // The rest of the profile can load independently of the ranking.
             }
         }
-        LaunchedEffect(visited, retry) {
+        LaunchedEffect(visited, retry, visitor) {
+            if (!screenActive || visitor?.followStatus != null) return@LaunchedEffect
             if (visited.isBlank() || visited.equals(username, ignoreCase = true)) return@LaunchedEffect
             followStatus = null
             followLoading = true
             followMessage = ""
             try {
                 followStatus = SocialData.followStatus(visited)
+                visitor?.followStatus = followStatus
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -174,7 +195,7 @@ internal fun SocialScreen(
         }
         LaunchedEffect(content, feed, visited, retry, screenActive, partyVisible) {
             if (!connected || !screenActive || (!inProfile && partyVisible)) return@LaunchedEffect
-            if (saved != null && retry == 0) {
+            if (saved != null && (!own || retry == 0)) {
                 busy = false
                 message = ""
                 return@LaunchedEffect
@@ -212,7 +233,12 @@ internal fun SocialScreen(
                     }
                     displayName = data.str("name")
                     about=data.str("about")
-                    remote?.let { cache?.snapshot = OwnProfileSnapshot(it, displayName, about, avatar) }
+                    ensureActive()
+                    remote?.let {
+                        val snapshot = OwnProfileSnapshot(it, displayName, about, avatar)
+                        cache?.snapshot = snapshot
+                        visitor?.save(snapshot)
+                    }
                 } else {
                     if (search && pageKey.query.isBlank()) return@LaunchedEffect
                     content.directory.run(board.scope) {
@@ -225,6 +251,16 @@ internal fun SocialScreen(
                     if (users.isEmpty()) return@LaunchedEffect
                     if (!feed) busy = false
                     coroutineScope {
+                        // Trakt search returns one exact profile, including non-mutual users.
+                        if (search && SocialSync.configured) launch {
+                            val slug = users.single().slug
+                            try {
+                                val result = SocialSync.call("read", profile, username) { put("slug", slug) }
+                                ensureActive()
+                                searchAvatar = slug to result.obj("prefs").str("avatar")
+                            } catch (e: CancellationException) { throw e }
+                            catch (_: Exception) { /* Keep the Trakt search result available. */ }
+                        }
                         if (path == "users/me/friends" && SocialSync.configured) launch {
                             try {
                                 content.friendships.run(board.scope) {
@@ -253,6 +289,7 @@ internal fun SocialScreen(
                 }
             } catch(e:CancellationException){throw e}
             catch (_: SocialAccessDenied) {
+                if (!own) board.forgetVisitor(person)
                 content.updatePeople(emptyList())
                 content.directory.invalidate()
                 message = "Confira as permissões do Trakt para acessar estes dados."
@@ -367,6 +404,7 @@ internal fun SocialScreen(
                                             scope.launch {
                                                 try {
                                                     SocialData.changeFollow(target, follow)
+                                                    board.forgetVisitor(target)
                                                     board.invalidatePeople()
                                                     if (visited == target) retry++
                                                 } catch (e: CancellationException) {

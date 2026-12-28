@@ -3,6 +3,7 @@ package com.nuvio.app
 import androidx.compose.foundation.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
@@ -129,7 +130,17 @@ private fun People(rooms: SocialRooms?, party: ActiveParty?) {
 }
 
 @Composable
-private fun Friends(rooms: SocialRooms, party: ActiveParty?, modifier: Modifier, showPeople: Boolean) {
+internal fun InviteDirectoryHeading(rooms: SocialRooms, label: String, id: String) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { RoomHeading(label) }
+        ProfileAction(id, "Atualizar amigos", icon = Icons.Filled.Refresh, iconOnly = true,
+            enabled = !rooms.refreshingFriends, action = rooms::refreshFriends)
+    }
+    if (rooms.refreshingFriends) RoomHint("Atualizando amigos…")
+}
+
+@Composable
+private fun Friends(rooms: SocialRooms, party: ActiveParty?, modifier: Modifier, showPeople: Boolean, drawer: Boolean = false) {
     DisposableEffect(rooms) {
         rooms.directory(true)
         onDispose { rooms.directory(false) }
@@ -140,10 +151,11 @@ private fun Friends(rooms: SocialRooms, party: ActiveParty?, modifier: Modifier,
     val canInvite = party?.isHost ?: rooms.host
     LazyColumn(modifier.roomPanel(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (showPeople) item { People(rooms, party) }
-        item { RoomHeading(if (canInvite) "Convidar amigos" else "Amigos mútuos") }
+        item { InviteDirectoryHeading(rooms, if (canInvite) "Convidar amigos" else "Amigos mútuos",
+            if (drawer) "refresh_drawer" else "refresh_session") }
         if (rooms.offline) item { RoomHint("Social indisponível. Tentando reconectar…") }
         if (rooms.problem.isNotBlank()) item { RoomHint(rooms.problem, color = Color(0xFFFFB6AD)) }
-        if (rooms.friends.isEmpty() && !rooms.offline) item {
+        if (rooms.friends.isEmpty() && !rooms.offline && !rooms.refreshingFriends) item {
             RoomHint(if (rooms.snapshot.isEmpty()) "Carregando amigos…" else "Nenhum amigo mútuo no Trakt.")
         }
         items(rooms.friends, key = { it.slug }) { friend ->
@@ -394,7 +406,7 @@ internal fun BoxScope.RoomOverlay(watch: (PartyMedia) -> Unit) {
                         rooms.act("leave") { rooms.expanded = false }
                     }
                 }
-                Friends(rooms, state.party, Modifier.fillMaxWidth().weight(1f, fill = false), true)
+                Friends(rooms, state.party, Modifier.fillMaxWidth().weight(1f, fill = false), true, drawer = true)
             }
         }
     } else if (ready != null || (invite != null && rooms.room.isBlank() && state.party == null)) {

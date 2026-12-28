@@ -37,6 +37,10 @@ internal fun SocialGroupsPage(rooms: SocialRooms, onTitle: (String,String,String
     val catalog by AvatarRepository.avatars.collectAsState()
     val memberSlugs = group?.roomRows("members").orEmpty().filter { it.yes("accepted") && !it.yes("self") }
         .map { it.groupAliases().firstOrNull() ?: it.str("name").lowercase() }
+    if (mode == "people" && group != null) DisposableEffect(rooms, id) {
+        rooms.directory(true)
+        onDispose { rooms.directory(false) }
+    }
     val memberLevels by produceState(levels, id, memberSlugs, mode == "people") {
         value = levels
         if (mode == "people") try {
@@ -192,7 +196,7 @@ internal fun SocialGroupsPage(rooms: SocialRooms, onTitle: (String,String,String
                     }
                 }
                 if (removing.isEmpty()) {
-                    item { RoomHeading("Convidar amigos mútuos") }
+                    item { InviteDirectoryHeading(rooms, "Convidar amigos mútuos", "refresh_group") }
                     val invited = members.flatMap { member ->
                         (member["aliases"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content } +
                             member.str("name").lowercase()
@@ -200,7 +204,7 @@ internal fun SocialGroupsPage(rooms: SocialRooms, onTitle: (String,String,String
                     val candidates = rooms.friends.filterNot { it.slug.lowercase() in invited }
                     val removed = (group["removedFriends"] as? JsonArray).orEmpty()
                         .map { it.jsonPrimitive.content }.toSet()
-                    if (candidates.isEmpty()) item { RoomHint("Nenhum outro amigo mútuo disponível no Trakt.") }
+                    if (candidates.isEmpty() && !rooms.refreshingFriends && !rooms.offline) item { RoomHint("Nenhum outro amigo mútuo disponível no Trakt.") }
                     items(candidates) { friend ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             val info = rooms.directorySnapshot.obj(friend.slug.lowercase())

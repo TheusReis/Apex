@@ -226,6 +226,7 @@ object TraktAuthRepository : TrackingAuthProvider {
 
     suspend fun refreshUserSettings(profileId: Int = currentProfileId): String? {
         ensureLoaded(profileId)
+        val generation = profileGeneration
         val headers = authorizedHeaders(profileId) ?: return null
         val response = runCatching {
             httpGetTextWithHeaders(
@@ -241,10 +242,12 @@ object TraktAuthRepository : TrackingAuthProvider {
             json.decodeFromString<TraktUserSettingsResponse>(response)
         }.getOrNull() ?: return null
 
-        authState = authState.copy(
-            username = parsed.user?.username,
-            userSlug = parsed.user?.ids?.slug,
-        )
+        if (generation != profileGeneration || currentProfileId != profileId ||
+            ProfileRepository.activeProfileId != profileId) return null
+        val updated = authState.withTraktIdentity(headers["Authorization"], parsed.user?.username, parsed.user?.ids?.slug)
+            ?: return null
+        if (updated == authState) return authState.username
+        authState = updated
         persist(profileId)
         publish()
         return authState.username
@@ -954,6 +957,12 @@ private data class TraktTokenResponse(
     @SerialName("expires_in") val expiresIn: Int,
     @SerialName("created_at") val createdAt: Long,
 )
+
+// A delayed settings response must not overwrite a newly connected account.
+internal fun TraktAuthState.withTraktIdentity(authorization: String?, name: String?, slug: String?): TraktAuthState? {
+    if (!isAuthenticated || authorization != "Bearer ${accessToken?.trim()}" || name.isNullOrBlank()) return null
+    return copy(username = name, userSlug = slug)
+}
 
 @Serializable
 private data class TraktUserSettingsResponse(

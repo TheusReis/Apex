@@ -6,7 +6,26 @@ import com.nuvio.app.features.cinema.medalRank
 import com.nuvio.app.features.cinema.MedalRank
 import com.nuvio.app.features.profiles.AvatarCatalogItem
 
+import com.nuvio.app.features.trakt.TraktAuthState
+import com.nuvio.app.features.trakt.withTraktIdentity
+
 class SocialTest {
+    @Test fun usernameChangeKeepsLoginAndIgnoresStaleResponses() {
+        val account = TraktAuthState(accessToken = "current", refreshToken = "refresh", username = "old")
+        val updated = account.withTraktIdentity("Bearer current", "New", "new")
+        assertEquals(account.copy(username = "New", userSlug = "new"), updated)
+        assertNull(account.withTraktIdentity("Bearer previous", "Other", "other"))
+        assertNull(account.withTraktIdentity("Bearer current", "", null))
+    }
+
+    @Test fun searchUsesApexPortraitWithoutFriendshipAndFallsBackToTrakt() {
+        val user = SocialPerson("ana", "Ana", "https://trakt.tv/ana.jpg")
+        val catalog = listOf(AvatarCatalogItem("custom", storagePath = "https://example.org/custom.png"))
+        assertEquals("https://example.org/custom.png", user.socialPortrait(null, "ana" to "custom").photo(catalog))
+        assertEquals(user.photo, user.socialPortrait(null, "bia" to "custom").photo(catalog))
+        assertEquals(user.photo, user.socialPortrait(null, "ana" to "").photo(catalog))
+    }
+
     @Test fun groupedEpisodesKeepTheirOwnRatingsAndNewestActivityFirst() {
         val a = SocialEvent("ana","2026-10-10T10:00","Assistiu","The Simpsons","tt1","series","T2 E21",episode="T2 E21")
         val b = a.copy(date="2026-10-10T11:00",note="T2 E22",episode="T2 E22")

@@ -55,6 +55,9 @@ class SocialRoomClientsTest {
                 Json.parseToJsonElement(conn.inputStream.bufferedReader().use { it.readText() }).jsonObject
             } finally { conn.disconnect() }
         }
+        fun mutual(enabled: Boolean) = kotlinx.coroutines.runBlocking {
+            post("fixture/mutual", buildJsonObject { put("enabled", enabled) })
+        }
         override suspend fun session(profile: Int, user: String) = post("functions/v1/social", buildJsonObject {
             put("action", "room_session")
             put("username", user)
@@ -146,7 +149,15 @@ class SocialRoomClientsTest {
                 File("build/social-$name.png"))
         }
 
-        waitFor { a.friends.size == 1 && b.friends.size == 1 }
+        waitFor { a.snapshot.isNotEmpty() && b.snapshot.isNotEmpty() && !a.refreshingFriends }
+        assertTrue(a.friends.isEmpty() && b.friends.isEmpty())
+        // Both tickets predate the follow-back. Opening invitations must renew authorization.
+        ana.mutual(true)
+        compose.runOnIdle { b.directory(true) }
+        waitFor { !b.refreshingFriends && b.friends.singleOrNull()?.slug == "ana-canonical" }
+        compose.runOnIdle { b.directory(false) }
+        compose.onNodeWithContentDescription("Atualizar amigos").performClick()
+        waitFor { !a.refreshingFriends && a.friends.singleOrNull()?.slug == "bia-canonical" }
         compose.runOnIdle { b.act("group_create", "name", "Cinema") }
         waitFor { !b.busy && b.selectedGroup.isNotEmpty() }
         val group = b.selectedGroup
@@ -197,8 +208,12 @@ class SocialRoomClientsTest {
         compose.onNodeWithText("Entrar").assertIsEnabled()
         capture("code")
         compose.onNodeWithText("Voltar").performClick()
+        ana.mutual(false)
+        compose.onNodeWithContentDescription("Atualizar amigos").performClick()
+        waitFor { !a.refreshingFriends && a.friends.isEmpty() }
+        ana.mutual(true)
         compose.onNodeWithText("Criar sala").performClick()
-        waitFor { a.waiting && !a.busy }
+        waitFor { a.waiting && !a.busy && !a.refreshingFriends && a.friends.size == 1 }
         compose.onNodeWithText("Convidar").performClick()
         waitFor { !a.busy && a.snapshot["sent"] is JsonArray }
         compose.runOnIdle { active = bia; home = true }

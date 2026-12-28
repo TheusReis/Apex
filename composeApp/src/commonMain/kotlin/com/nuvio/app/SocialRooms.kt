@@ -53,7 +53,13 @@ private object AppRoomServices : RoomServices {
     override val canUse get() = PartyRepository.canUse
     override fun current(profile: Int, user: String) = profile == ProfileRepository.activeProfileId &&
         TraktAuthRepository.snapshot(profile).username == user
-    override suspend fun session(profile: Int, user: String) = SocialSync.call("room_session", profile, user)
+    override suspend fun session(profile: Int, user: String) = try {
+        SocialSync.call("room_session", profile, user)
+    } catch (denied: SocialAccessDenied) {
+        // The Social service rejects the previous username after a Trakt rename.
+        if (current(profile, user)) TraktAuthRepository.refreshUserSettings(profile)
+        throw denied
+    }
     override suspend fun request(ticket: String, action: String, data: JsonObject) = SocialSync.room(ticket, action, data)
     override suspend fun join(code: String) = PartyRepository.join(code)
     override fun removedFromParty(partyId: String) = PartyRepository.leaveRemovedParty(partyId)
@@ -156,15 +162,37 @@ internal class SocialRooms(
     val incoming get() = snapshot.roomRows("incoming")
     private val current get() = scope.isActive && services.current(profile, user)
 
-    fun directory(open: Boolean) {
-        directoryUsers += if (open) 1 else -1
-        if (open && directoryUsers == 1) scope.launch { guarded { request("poll") } }
+    var refreshingFriends by mutableStateOf(false)
+        private set
+
+    fun refreshFriends() {
+        if (refreshingFriends || !current) return
+        refreshingFriends = true
+        scope.launch {
+            try {
+                guarded {
+                    // Invitations are authorized by the friend list stored on the ticket.
+                    // Renew both together, retaining the old ticket if Trakt is unavailable.
+                    if (request("poll", renewFriends = true) && selectedGroup.isNotBlank()) {
+                        request("group_list", mapOf("group" to selectedGroup))
+                    }
+                }
+            } finally { refreshingFriends = false }
+        }
     }
 
-    private suspend fun request(action: String, fields: Map<String, String> = emptyMap()): Boolean {
+    fun directory(open: Boolean) {
+        directoryUsers += if (open) 1 else -1
+        if (open && directoryUsers == 1) refreshFriends()
+    }
+
+    private suspend fun request(
+        action: String, fields: Map<String, String> = emptyMap(), renewFriends: Boolean = false,
+    ): Boolean {
         if (!current) return false
-        if (ticket.isEmpty() || issued.elapsedNow().inWholeSeconds >= 480) {
+        if (renewFriends || ticket.isEmpty() || issued.elapsedNow().inWholeSeconds >= 480) {
             val session = services.session(profile, user)
+            if (!current) return false
             ticket = session.str("ticket").also { check(it.isNotBlank()) }
             issued = TimeSource.Monotonic.markNow()
             val names = session.obj("directory")
@@ -320,6 +348,7 @@ internal class SocialRooms(
                         publishedKey = party.media.key
                     }
                     if (request(action, if (key.isEmpty()) extra else extra + (key to value))) {
+                        if (action == "create" && directoryUsers > 0) refreshFriends()
                         if (action == "accept") {
                             expanded = true
                             showOnNextVisit = true
