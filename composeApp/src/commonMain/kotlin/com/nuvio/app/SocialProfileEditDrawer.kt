@@ -4,14 +4,19 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.border
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import kotlin.math.roundToInt
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.shape.CircleShape
@@ -35,7 +40,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nuvio.app.controller.ControllerFocusEngine
-import com.nuvio.app.controller.ProvideControllerRowLazyListState
 import com.nuvio.app.controller.controllerFocusable
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.features.cinema.CinemaImage
@@ -60,6 +64,7 @@ internal fun BoxScope.ProfileEditDrawer(
     apply: () -> Unit,
 ) {
 
+    var added by remember(picker) { mutableStateOf<ProfileFavorite?>(null) }
     var query by remember(picker) { mutableStateOf("") }
     var results by remember(picker) { mutableStateOf(emptyList<ProfileFavorite>()) }
     var title by remember(picker) { mutableStateOf<ProfileFavorite?>(null) }
@@ -90,6 +95,7 @@ internal fun BoxScope.ProfileEditDrawer(
                 try {
                     results = fetchTitles(term)
                     searched = true
+                    if (picker == ProfilePicker.Favorites && results.isNotEmpty()) pickerList.requestScrollToItem(1)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -104,7 +110,7 @@ internal fun BoxScope.ProfileEditDrawer(
     Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .48f)).clickable(onClick = close))
     BoxWithConstraints(Modifier.matchParentSize()) {
         val margin = (maxHeight * .04f).coerceIn(10.dp, 30.dp)
-        val panelWidth = minOf(440.dp, (maxWidth - margin * 2).coerceAtLeast(0.dp))
+        val panelWidth = minOf(if (picker == ProfilePicker.Favorites) 520.dp else 440.dp, (maxWidth - margin * 2).coerceAtLeast(0.dp))
         val shape = ProfileDrawerShape
         Column(
             Modifier.align(Alignment.CenterEnd).padding(end = margin, top = margin, bottom = margin)
@@ -127,7 +133,7 @@ internal fun BoxScope.ProfileEditDrawer(
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
                         ProfileTextField("profile_picker_search", "Buscar filme ou série", query, enabled = !loading,
-                            submit = search) { query = it.take(100) }
+                            submit = search) { query = it.take(100); searched = false; results = emptyList() }
                     }
                     ProfileAction("profile_search_submit", "Buscar", enabled = !loading && query.isNotBlank(), action = search)
                 }
@@ -137,10 +143,10 @@ internal fun BoxScope.ProfileEditDrawer(
                     listState = if (adjustingCover) coverEditorList else pickerList,
                     transparentBackground = true, showDesktopScrollbar = false) {
                     if (picker == ProfilePicker.Favorites) item(key = "selected") {
-                        SelectedFavorites(draft.favorites) { change(draft.copy(favorites = it)) }
+                        SelectedFavorites(draft.favorites, added?.key) { change(draft.copy(favorites = it)) }
                     }
                     if (title == null && (picker == ProfilePicker.Favorites || picker == ProfilePicker.Cover && !adjustingCover)) {
-                        item(key = "result_heading") {
+                        if (searched || loading) item(key = "result_heading") {
                             Text(if (picker == ProfilePicker.Favorites) "Adicionar" else "Resultados",
                                 color = ProfileWhite, style = MaterialTheme.typography.titleMedium)
                         }
@@ -159,7 +165,9 @@ internal fun BoxScope.ProfileEditDrawer(
                                         ProfileAction("favorite_add_${result.key}", if (selected) "Adicionado: ${result.title}" else "Adicionar ${result.title}",
                                             icon = if (selected) Icons.Filled.Check else Icons.Filled.Add, iconOnly = true,
                                             enabled = !selected, background = ProfileActionBackground.Subtle) {
+                                            added = result
                                             change(draft.copy(favorites = draft.favorites + result))
+                                            pickerList.requestScrollToItem(0)
                                         }
                                     } else ProfileAction("profile_images_${result.key}", "Ver imagens", enabled = !loading,
                                         trailingIcon = Icons.Outlined.ChevronRight) {
@@ -273,6 +281,10 @@ internal fun BoxScope.ProfileEditDrawer(
                     }
                 }
             }
+            added?.takeIf { it in draft.favorites }?.let { item ->
+                Text("Adicionado · ${item.title}", Modifier.padding(bottom = 6.dp), maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Color(0xFFFF914F))
+            }
             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 5.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 if (loading) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
@@ -283,45 +295,79 @@ internal fun BoxScope.ProfileEditDrawer(
 }
 
 @Composable
-private fun SelectedFavorites(favorites: List<ProfileFavorite>, change: (List<ProfileFavorite>) -> Unit) {
-    val state = rememberLazyListState()
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+internal fun SelectedFavorites(favorites: List<ProfileFavorite>, added: String? = null, change: (List<ProfileFavorite>) -> Unit) {
+    val accent = Color(0xFFFF914F)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Selecionados (${favorites.size})", color = ProfileWhite, style = MaterialTheme.typography.titleMedium)
-        if (favorites.isEmpty()) Text("Busque um título para adicionar.", color = ProfileMuted)
-        else {
-            Text("Os três primeiros aparecem no perfil.", color = ProfileMuted, style = MaterialTheme.typography.bodySmall)
-            BoxWithConstraints {
-                val tileWidth = ((maxWidth - 16.dp) / 3).coerceAtLeast(82.dp)
-                ProvideControllerRowLazyListState(state) {
-                    LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        itemsIndexed(favorites, key = { _, favorite -> favorite.key }) { index, favorite ->
-                            Column(Modifier.width(tileWidth), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Box(Modifier.fillMaxWidth().aspectRatio(1.52f).clip(RoundedCornerShape(8.dp))
-                                    .background(Color.White.copy(alpha = .06f)).semantics { contentDescription = favorite.title }) {
-                                    val image = favorite.image
-                                    if (image != null) CinemaImage(image, "w500", Modifier.fillMaxSize())
-                                    else Text(favorite.title, Modifier.align(Alignment.Center).padding(6.dp), color = ProfileWhite, maxLines = 2)
-                                    ProfileAction("favorite_remove_${favorite.key}", "Remover ${favorite.title}",
-                                        Modifier.align(Alignment.TopEnd), icon = Icons.Filled.Close, iconOnly = true,
-                                        background = ProfileActionBackground.Subtle) {
-                                        change(favorites.filterNot { it.key == favorite.key })
-                                    }
+        if (favorites.isEmpty()) {
+            Text("Busque um filme ou uma série para começar.", color = ProfileMuted)
+            return@Column
+        }
+        Text("Arraste para reordenar. Os três primeiros aparecem no perfil.",
+            color = ProfileMuted, style = MaterialTheme.typography.bodySmall)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val columns = if (maxWidth < 320.dp) 2 else 3
+            val gap = 9.dp
+            val width = (maxWidth - gap * (columns - 1)) / columns
+            val height = width / 1.56f
+            val rows = (favorites.size + columns - 1) / columns
+            val density = LocalDensity.current
+            val dx = with(density) { (width + gap).toPx() }
+            val dy = with(density) { (height + gap).toPx() }
+            var dragging by remember(favorites) { mutableIntStateOf(-1) }
+            var delta by remember(favorites) { mutableStateOf(Offset.Zero) }
+            val latestChange by rememberUpdatedState(change)
+            fun target(index: Int): Int {
+                val x = (index % columns + (delta.x / dx).roundToInt()).coerceIn(0, columns - 1)
+                val y = (index / columns + (delta.y / dy).roundToInt()).coerceIn(0, rows - 1)
+                return minOf(favorites.lastIndex, y * columns + x)
+            }
+            Box(Modifier.fillMaxWidth().height((height + gap) * rows - gap)) {
+                favorites.forEachIndexed { index, item ->
+                    key(item.key) {
+                        val active = dragging == index
+                        val destination = if (dragging >= 0) target(dragging) == index else added == item.key
+                        val shape = RoundedCornerShape(11.dp)
+                        fun move(to: Int) {
+                            if (to in favorites.indices && index != to) latestChange(favorites.moveProfileFavorite(index, to - index))
+                        }
+                        Box(Modifier.offset((width + gap) * (index % columns), (height + gap) * (index / columns))
+                            .zIndex(if (active) 1f else 0f)
+                            .offset { if (active) IntOffset(delta.x.roundToInt(), delta.y.roundToInt()) else IntOffset.Zero }
+                            .size(width, height).testTag("favorite_tile_${item.key}")
+                            .clip(shape).background(ProfileDrawerSurface)
+                            .border(if (active || destination) 2.dp else 1.dp,
+                                if (active || destination) accent else ProfileControlFill, shape)
+                            .semantics {
+                                contentDescription = item.title
+                                customActions = buildList {
+                                    if (index > 0) add(CustomAccessibilityAction("Mover antes") { move(index - 1); true })
+                                    if (index < favorites.lastIndex) add(CustomAccessibilityAction("Mover depois") { move(index + 1); true })
                                 }
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text((index + 1).toString(), Modifier.padding(start = 5.dp), color = ProfileMuted,
-                                        style = MaterialTheme.typography.labelSmall)
-                                    Row {
-                                        ProfileAction("favorite_earlier_${favorite.key}", "Mover ${favorite.title} antes",
-                                            icon = Icons.Outlined.ChevronLeft, iconOnly = true, enabled = index > 0) {
-                                            change(favorites.moveProfileFavorite(index, -1))
-                                        }
-                                        ProfileAction("favorite_later_${favorite.key}", "Mover ${favorite.title} depois",
-                                            icon = Icons.Outlined.ChevronRight, iconOnly = true, enabled = index < favorites.lastIndex) {
-                                            change(favorites.moveProfileFavorite(index, 1))
-                                        }
-                                    }
-                                }
+                            }
+                            .pointerInput(favorites, index, dx, dy) {
+                                detectDragGestures(
+                                    onDragStart = { dragging = index; delta = Offset.Zero },
+                                    onDragCancel = { dragging = -1; delta = Offset.Zero },
+                                    onDragEnd = {
+                                        val to = target(index)
+                                        dragging = -1
+                                        delta = Offset.Zero
+                                        move(to)
+                                    },
+                                ) { pointer, amount -> pointer.consume(); delta += amount }
+                            }) {
+                            item.image?.let { CinemaImage(it, "w500", Modifier.fillMaxSize()) }
+                            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(.87f)))))
+                            Text((index + 1).toString(), Modifier.padding(6.dp).background(
+                                if (index < 3) accent else Color(0xCC242429), CircleShape).padding(horizontal = 7.dp, vertical = 2.dp),
+                                color = if (index < 3) ProfileBackground else ProfileWhite, style = MaterialTheme.typography.labelSmall)
+                            Text(item.title, Modifier.align(Alignment.BottomStart).padding(7.dp),
+                                color = ProfileWhite, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+                            ProfileAction("favorite_remove_${item.key}", "Remover ${item.title}",
+                                Modifier.align(Alignment.TopEnd).padding(3.dp).background(Color.Black.copy(.55f), CircleShape),
+                                icon = Icons.Filled.Close, iconOnly = true) {
+                                latestChange(favorites.filterNot { it.key == item.key })
                             }
                         }
                     }
