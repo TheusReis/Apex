@@ -83,8 +83,8 @@ private fun SocialFrame(topChromePadding: Dp, content: @Composable ColumnScope.(
 @Composable
 internal fun SocialStatusPage(topChromePadding: Dp = 0.dp, content: @Composable ColumnScope.() -> Unit) {
     SocialFrame(topChromePadding) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-            .background(ProfilePanelBrush, ProfileCardShape).padding(16.dp),
+        Column(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 680.dp).fillMaxWidth()
+            .verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
     }
 }
@@ -162,7 +162,7 @@ internal fun SocialBoard(
     apexWatching: Map<String, SocialPlayback> = emptyMap(),
 ) {
     val liveByPerson = linkedMapOf<String, LiveActivity>()
-    watching.forEach { liveByPerson[it.person.lowercase()] = LiveActivity(it.person, it, it.name) }
+    watching.forEach { liveByPerson[it.person.lowercase()] = LiveActivity(it.person, it, it.name, "Assistindo a ${it.name}") }
     apexWatching.forEach { (slug, playback) ->
         val artwork = playback.media.takeIf { it.isNotBlank() }?.let {
             SocialEvent(slug, "", "Assistindo agora", playback.title, it, if (playback.series) "series" else "movie")
@@ -363,9 +363,7 @@ private fun SocialFriendCard(
     }
 }
 
-private data class LiveActivity(val slug: String, val event: SocialEvent?, val label: String) {
-    val friendLabel get() = if (event != null && label == event.name) "Assistindo a $label" else label
-}
+private data class LiveActivity(val slug: String, val event: SocialEvent?, val label: String, val friendLabel: String = label)
 
 @Composable
 private fun SocialWatching(rows: List<LiveActivity>, person: (String) -> SocialPerson, onPerson: (String) -> Unit) {

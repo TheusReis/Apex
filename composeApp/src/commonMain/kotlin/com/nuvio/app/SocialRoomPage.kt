@@ -151,13 +151,6 @@ private fun Friends(rooms: SocialRooms, party: ActiveParty?, modifier: Modifier,
     val canInvite = party?.isHost ?: rooms.host
     LazyColumn(modifier.roomPanel(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (showPeople) item { People(rooms, party) }
-        if (!drawer && !canInvite) item {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                RoomHint("Mostrar título e pausa aos amigos mútuos neste dispositivo", Modifier.weight(1f))
-                RoomAction(if (rooms.sharesPlayback) "Ativado" else "Ativar", primary = rooms.sharesPlayback,
-                    run = rooms::togglePlaybackSharing)
-            }
-        }
         item { InviteDirectoryHeading(rooms, if (canInvite) "Convidar amigos" else "Amigos mútuos",
             if (drawer) "refresh_drawer" else "refresh_session") }
         if (rooms.offline) item { RoomHint("Social indisponível. Tentando reconectar…") }

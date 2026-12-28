@@ -466,7 +466,9 @@ internal fun SocialScreen(
                 people = people.map { portraits[it.slug] ?: it },
                 friendshipLevels = content.levels,
                 events = content.events,
-                watching = board.liveEvents(liveUsers),
+                watching = board.liveEvents(liveUsers).filterNot {
+                    statuses?.obj(it.person.lowercase())?.yes("activityHidden") == true
+                },
                 apexWatching = activePlayback,
                 onPartyVisibilityChanged = { partyVisible = it },
                 directory = portraits,

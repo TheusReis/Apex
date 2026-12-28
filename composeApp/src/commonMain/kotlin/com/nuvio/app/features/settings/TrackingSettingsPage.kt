@@ -53,6 +53,7 @@ import com.nuvio.app.features.trakt.normalizeTraktContinueWatchingDaysCap
 import com.nuvio.app.features.watchprogress.WatchProgressSourceCoordinator
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.JsonObject
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.tracking_source_mdblist
@@ -225,7 +226,7 @@ private fun SocialPrivacySettings(isTablet: Boolean, profile: Int, username: Str
             prefs = null
             message = ""
             try {
-                val result = SocialSync.call("read", profile, username)
+                val result = SocialSync.call("read", profile, username) { put("prefsOnly", true) }
                 if (result.str("active") == "true") prefs = result
                 else message = inactiveMessage
             } catch (cancelled: CancellationException) {
@@ -235,10 +236,10 @@ private fun SocialPrivacySettings(isTablet: Boolean, profile: Int, username: Str
             }
         }
     }
-    SettingsSection(title = "Nuvio Social", isTablet = isTablet) {
+    SettingsSection(title = "Apex Social", isTablet = isTablet) {
         SettingsNavigationRow(
             title = htpcText("Privacidade", "Privacy"),
-            description = htpcText("Controle o compartilhamento de conquistas e progresso.", "Manage achievement and progress sharing."),
+            description = htpcText("Gerencie sua atividade, conquistas e progresso.", "Manage your activity, achievements and progress."),
             isTablet = isTablet,
             onClick = { open = !open },
         )

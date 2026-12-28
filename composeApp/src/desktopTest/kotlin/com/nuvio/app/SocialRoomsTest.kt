@@ -18,6 +18,62 @@ import kotlin.test.*
 class SocialRoomsTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun privacyDefaultsHonorOptOutAndHidePause() {
+        val empty = buildJsonObject {}
+        assertEquals(PresencePrivacy(true, true, true), PresencePrivacy.read(empty, null))
+        assertFalse(PresencePrivacy.read(empty, false).playback)
+        assertFalse(PresencePrivacy.read(buildJsonObject { put("showPlayback", false) }, true).playback)
+        val masked = buildJsonObject {
+            put("status", "watching")
+            put("activity", buildJsonObject { put("title", "Dark"); put("state", "active") })
+        }
+        assertEquals("Dark", masked.socialPlayback()?.label)
+    }
+
+    @Test fun socialPrivacyAndActivation() {
+        var initial by mutableStateOf(true)
+        var cancelled = false
+        compose.setContent {
+            CompositionLocalProvider(LocalDesktopTvMode provides DesktopTvMode(true) {}) {
+                NuvioTheme {
+                    Box(Modifier.size(1024.dp, 768.dp).testTag("privacy")) {
+                        SocialStatusPage {
+                            key(initial) {
+                                SocialEditor(buildJsonObject {
+                                    put("active", !initial)
+                                    put("prefs", buildJsonObject { put("share", !initial) })
+                                }, -1, "ana", { cancelled = true }, {})
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        fun capture(name: String) {
+            compose.waitForIdle()
+            javax.imageio.ImageIO.write(compose.onNodeWithTag("privacy").captureToImage().toAwtImage(),
+                "png", java.io.File("build/social-$name.png"))
+        }
+        compose.onNodeWithText("Ativar Social").assertIsDisplayed()
+        compose.onNodeWithText("Mostrar quando estou online").assertIsOn()
+        compose.onNodeWithText("Mostrar o que estou assistindo").assertIsOn()
+        compose.onNodeWithText("Mostrar quando pauso o vídeo").assertIsOn()
+        capture("activation")
+        compose.onNodeWithText("Agora não").performClick()
+        assertTrue(cancelled)
+        compose.runOnIdle { initial = false }
+        compose.onNodeWithText("Salvar alterações").assertIsDisplayed()
+        capture("privacy")
+        compose.onNodeWithText("Mostrar quando estou online").performClick()
+        compose.onNodeWithText("Mostrar o que estou assistindo").assertIsOff().assertIsNotEnabled()
+        compose.onNodeWithText("Mostrar quando pauso o vídeo").assertIsOff().assertIsNotEnabled()
+        capture("privacy-hidden")
+        compose.onNodeWithText("Mostrar quando estou online").performClick()
+        compose.onNodeWithText("Mostrar quando pauso o vídeo").assertIsOn()
+        compose.onNodeWithText("Mostrar o que estou assistindo").performClick()
+        compose.onNodeWithText("Mostrar quando pauso o vídeo").assertIsNotEnabled()
+    }
+
     @Test fun playbackPresenceOnlySharesDisplayMetadata() {
         val media = com.nuvio.app.features.party.PartyMedia("series", "tt5753856", "series",
             "secret-video", 2, 5, "Dark", poster = "https://example.invalid")

@@ -24,11 +24,15 @@ internal object SocialSync {
 
     fun imdbFor(media: String): String? = load("imdb:$media")
 
-    fun sharesPlayback(profile: Int, user: String) =
-        load("playback-presence:$projectRef:$profile:${user.lowercase()}") == "true"
+    fun legacyPlayback(profile: Int, user: String) =
+        load("playback-presence:$projectRef:$profile:${user.lowercase()}")?.toBooleanStrictOrNull()
 
-    fun sharePlayback(profile: Int, user: String, enabled: Boolean) =
-        save("playback-presence:$projectRef:$profile:${user.lowercase()}", enabled.toString())
+    fun firstPrivacyNotice(profile: Int, user: String): Boolean {
+        val key = "presence-notice:$projectRef:$profile:${user.lowercase()}"
+        if (load(key) == "true") return false
+        save(key, "true")
+        return true
+    }
 
     fun rememberImdb(media: String, imdb: String) {
         if (imdbFor(media) != imdb) runCatching { save("imdb:$media", imdb) }

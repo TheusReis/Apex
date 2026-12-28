@@ -15,12 +15,26 @@ import kotlin.time.TimeSource
 
 internal val LocalSocialRooms = staticCompositionLocalOf<SocialRooms?> { null }
 
-internal data class SocialPlayback(val title: String, val paused: Boolean, val media: String, val series: Boolean) {
-    val label get() = if (paused) "Pausado · $title" else "Assistindo · $title"
+internal data class PresencePrivacy(val online: Boolean, val playback: Boolean, val pause: Boolean) {
+    companion object {
+        fun read(prefs: JsonObject, legacy: Boolean?) = PresencePrivacy(
+            prefs.str("showOnline") != "false",
+            prefs.str("showPlayback").toBooleanStrictOrNull() ?: legacy ?: true,
+            prefs.str("showPause") != "false"
+        )
+    }
+}
+
+internal data class SocialPlayback(val title: String, val paused: Boolean?, val media: String, val series: Boolean) {
+    val label get() = when (paused) {
+        true -> "Pausado · $title"
+        false -> "Assistindo · $title"
+        null -> title
+    }
 
     fun payload() = buildJsonObject {
         put("title", title)
-        put("state", if (paused) "paused" else "playing")
+        put("state", if (paused == true) "paused" else "playing")
         put("media", media)
         put("series", series)
     }
@@ -37,8 +51,9 @@ internal fun JsonObject.socialPlayback(): SocialPlayback? {
     if (str("status") !in listOf("watching", "here", "room")) return null
     val activity = obj("activity")
     val state = activity.str("state")
-    if (state !in listOf("playing", "paused") || activity.str("title").isBlank()) return null
-    return SocialPlayback(activity.str("title"), state == "paused", activity.str("media"), activity.yes("series"))
+    if (state !in listOf("playing", "paused", "active") || activity.str("title").isBlank()) return null
+    return SocialPlayback(activity.str("title"), (state == "paused").takeUnless { state == "active" },
+        activity.str("media"), activity.yes("series"))
 }
 
 internal fun JsonObject.roomRows(key: String) =
@@ -122,16 +137,25 @@ internal class SocialRooms(
     var friends by mutableStateOf(emptyList<SocialPerson>())
         private set
     var watching = false
-    var sharesPlayback by mutableStateOf(profile >= 0 && SocialSync.sharesPlayback(profile, user))
-        private set
+    private var privacy by mutableStateOf<PresencePrivacy?>(null)
+    val sharesPlayback get() = privacy?.let { it.online && it.playback } == true
+    private var checkedNotice = false
+    private val legacy = SocialSync.legacyPlayback(profile, user)
+    fun usePrivacy(prefs: JsonObject?) {
+        privacy = prefs?.let { PresencePrivacy.read(it, legacy) }
+        if (!sharesPlayback) updatePlayback(null)
+        if (!checkedNotice && prefs != null && services === AppRoomServices) {
+            checkedNotice = true
+            if (SocialSync.firstPrivacyNotice(profile, user) && "showPlayback" !in prefs) {
+                com.nuvio.app.core.ui.NuvioToastController.show(
+                    if (sharesPlayback) "Amigos mútuos podem ver sua atividade. Ajuste em Social → Privacidade."
+                    else "Sua escolha de ocultar o título foi mantida. Ajuste em Social → Privacidade."
+                )
+            }
+        }
+    }
     private var playback: SocialPlayback? = null
     private var presenceJob: Job? = null
-
-    fun togglePlaybackSharing() {
-        SocialSync.sharePlayback(profile, user, !sharesPlayback)
-        sharesPlayback = !sharesPlayback
-        if (!sharesPlayback) updatePlayback(null)
-    }
 
     fun updatePlayback(next: SocialPlayback?) {
         if (next == playback || (next != null && !sharesPlayback)) return
@@ -350,7 +374,9 @@ internal class SocialRooms(
             put("followers", true)
             if (inboxVisible) put("inbox", true)
             put("watching", playback != null && sharesPlayback)
-            if (sharesPlayback) playback?.let { put("activity", it.payload()) }
+            if (sharesPlayback) playback?.let {
+                put("activity", (if (privacy?.pause == true) it else it.copy(paused = null)).payload())
+            }
             put("party", services.state.value.party != null)
             put("directory", includeDirectory)
             if (feed != null) put("feed", feed)
@@ -365,6 +391,7 @@ internal class SocialRooms(
             problem = roomFailure(error)
             return false
         }
+        if ("presencePrefs" in result) usePrivacy(result["presencePrefs"] as? JsonObject)
         if ("unread" in result) unread = result.str("unread").toBoolean()
         if ("inbox" in result) {
             inbox = result.roomRows("inbox")
