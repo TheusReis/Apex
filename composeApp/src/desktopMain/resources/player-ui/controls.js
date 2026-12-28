@@ -591,7 +591,10 @@ const syncFullscreenButtons = () => {
   const label = isFullscreen ? "Exit fullscreen" : "Enter fullscreen";
   if (fullscreenIcon) setAttr(fullscreenIcon, "href", icon);
   if (openingFullscreenIcon) setAttr(openingFullscreenIcon, "href", icon);
-  if (fullscreenButton) setAttr(fullscreenButton, "aria-label", label);
+  if (fullscreenButton) {
+    setAttr(fullscreenButton, "aria-label", label);
+    setAttr(fullscreenButton, "title", label);
+  }
   if (openingFullscreenButton) setAttr(openingFullscreenButton, "aria-label", label);
 };
 
@@ -2950,7 +2953,13 @@ const syncActionGroups = () => {
   const grouped = !!state.tvLayout && !state.isInPip;
   if (grouped === groupedActions) return;
   groupedActions = grouped;
+  // Reuse the native controls and their listeners across TV, windowed and PiP layouts.
+  fullscreenButton.classList.toggle("header-button", !grouped);
+  fullscreenButton.classList.toggle("action", grouped);
+  volumeButton.classList.toggle("action", grouped);
   if (!grouped) {
+    backButton.before(fullscreenButton);
+    timeLabel.before(volumeControl);
     actionBar.replaceChildren(...desktopActions);
     root.classList.remove("tv-more-open");
     tvMoreActions.setAttribute("aria-expanded", "false");
@@ -2977,13 +2986,13 @@ const syncActionGroups = () => {
   };
   const command = name => desktopActions.find(button => button.dataset.command === name);
   actionBar.replaceChildren(
-    group("tv-left", document.getElementById("tvPartyButton"), command("sources"), command("episodes")),
+    group("tv-left", document.getElementById("tvPartyButton"), command("sources"), command("episodes"), volumeControl),
     group("tv-transport", jump(false), toggle, jump(true)),
     group("tv-right",
       group("tv-tools", command("playNextEpisode"), command("chapters")),
       group("tv-tracks", command("subtitles"), command("audio")),
       group("tv-extra", command("brightness"), command("speed"), command("resize"), command("streamInfo")),
-      tvMoreActions)
+      tvMoreActions, fullscreenButton)
   );
 };
 
@@ -4997,6 +5006,7 @@ document.addEventListener("keyup", event => {
 });
 
 document.addEventListener("keydown", event => {
+  if (event.target === volumeSlider && event.code.startsWith("Arrow")) return;
   if (state.tvLayout && !state.isInPip && !event.altKey && !event.ctrlKey && !event.metaKey &&
       (event.code === "Escape" || !isTextEntryTarget(event.target))) {
     const tvKey = { ArrowLeft: 0, ArrowRight: 1, ArrowUp: 2, ArrowDown: 3, Enter: 4, NumpadEnter: 4, Escape: 5 }[event.code];
