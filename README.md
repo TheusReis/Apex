@@ -6,10 +6,16 @@ Cliente de mídia para Windows x64 baseado no [Nuvio Desktop](https://github.com
 
 ## Primeiro acesso
 
-1. Instale o arquivo `Apex-Windows-x64-<versão>.msi`. O arquivo `.msi.sig` acompanha o instalador para o atualizador do app.
+1. Baixe e instale **somente o arquivo que termina em `.msi`**. Nas atualizações, o próprio Apex baixa a assinatura `.msi.sig` e verifica o instalador.
 2. Entre com uma conta Nuvio para sincronizar a biblioteca e o progresso ou use o modo convidado. Crie seu perfil.
-3. Conecte o Trakt para usar os recursos sociais. Você pode fazer isso depois.
+3. Conecte o Trakt para receber recomendações personalizadas e usar os recursos sociais. Você pode fazer isso depois.
 4. Escolha o padrão do TMDB ou use uma chave pessoal. O Apex não inclui fontes de reprodução. Configure suas próprias fontes autorizadas.
+
+## Home
+
+Perfis novos recebem recomendações de filmes e séries, títulos populares, filmes em cartaz e coleções de Streaming, Gêneros, Estúdios e Anime. O Apex consulta o Trakt diretamente e usa títulos em alta enquanto não houver recomendações pessoais. A fileira “Assistindo” aparece quando há algo para continuar.
+
+As coleções de Streaming agrupam séries por emissora ou plataforma de origem. A presença de uma série na coleção não garante disponibilidade no catálogo brasileiro. Quem já configurou o Xperience mantém sua organização.
 
 Nos títulos com progresso registrado pelo Social, o relógio laranja mostra quanto falta para atingir 90% de cobertura. Clique nele para conferir os horários sem registro. O final usa a duração do catálogo, que pode variar entre edições. Uma lacuna pode indicar uma falha de sincronização.
 
