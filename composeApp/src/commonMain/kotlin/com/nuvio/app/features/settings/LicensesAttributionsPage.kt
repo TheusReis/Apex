@@ -211,7 +211,9 @@ private fun AttributionRow(
     val title = stringResource(item.titleRes)
     LinkedPlainRow(
         title = title,
-        body = stringResource(item.bodyRes),
+        body = if (item.logo == IntegrationLogo.Trakt && com.nuvio.app.LocalApexBrand.current) {
+            "Apex uses Trakt but is not endorsed or certified by Trakt."
+        } else stringResource(item.bodyRes),
         link = item.link,
         isTablet = isTablet,
         leading = when {

@@ -20,6 +20,7 @@ import com.nuvio.app.controller.controllerFocusable
 import com.nuvio.app.core.ui.LocalScreenActive
 import com.nuvio.app.features.cinema.*
 import com.nuvio.app.features.trakt.TraktAuthRepository
+import com.nuvio.app.features.trakt.toTraktImageUrl
 import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
@@ -81,7 +82,26 @@ internal fun SocialScreen(
         var retry by remember { mutableIntStateOf(0) }
         var people by remember { mutableStateOf(emptyList<SocialPerson>()) }
         val directory = remember { mutableStateMapOf<String, SocialPerson>() }
-        val loadedPhotos = remember { mutableSetOf<String>() }
+        val rooms = LocalSocialRooms.current
+        val catalog by com.nuvio.app.features.profiles.AvatarRepository.avatars.collectAsState()
+        val boardActive = screenActive && connected && !inProfile
+        DisposableEffect(rooms, boardActive) {
+            if (boardActive) rooms?.board(true)
+            onDispose { if (boardActive) rooms?.board(false) }
+        }
+        val statuses = rooms?.snapshot?.obj("friends")
+        val portraits = remember(directory.toMap(), statuses, catalog) {
+            directory.mapValues { (slug, person) ->
+                val info = statuses?.obj(slug.lowercase())
+                val photo = SocialProfileAvatar(info?.str("avatar").orEmpty(),
+                    info?.str("photo")?.let { it.toTraktImageUrl() }.orEmpty().ifBlank { person.photo })
+                person.copy(photo = photo.photo(catalog) ?: person.photo)
+            }
+        }
+        var activatedAt by remember { mutableStateOf<kotlin.time.TimeMark?>(null) }
+        val pages = remember { mutableMapOf<List<Any>, SocialPage>() }
+        val pageKey = if (tab == "Feed") listOf(tab, page) else listOf(tab, group, submittedQuery, page)
+        val cachedPage = pages[pageKey]
         var events by remember(tab, person) { mutableStateOf(emptyList<SocialEvent>()) }
         var watching by remember { mutableStateOf(emptyList<SocialEvent>()) }
         var remote by remember(tab, person) { mutableStateOf<JsonObject?>(saved?.data) }
@@ -155,8 +175,8 @@ internal fun SocialScreen(
                 if (isActive) followLoading = false
             }
         }
-        LaunchedEffect(tab,group,visited,page,retry) {
-            if(!connected) return@LaunchedEffect
+        LaunchedEffect(tab,group,visited,page,retry,boardActive,submittedQuery) {
+            if(!connected || !inProfile && !boardActive) return@LaunchedEffect
             if (saved != null && retry == 0) {
                 busy = false
                 message = ""
@@ -168,18 +188,21 @@ internal fun SocialScreen(
             compare=false
             avatar=null
             message=""
-            people=emptyList()
-            events=emptyList()
-            watching=emptyList()
+            people = cachedPage?.people.orEmpty()
+            events = cachedPage?.events.orEmpty()
+            watching = cachedPage?.watching.orEmpty()
             about=""
             displayName = ""
             try {
                 if(SocialSync.configured) {
-                    val status = SocialSync.call("read", profile, username) { put("statusOnly", true) }
-                    if (status.str("active") != "true") {
-                        remote = status
-                        editing=true
-                        return@LaunchedEffect
+                    if (activatedAt?.elapsedNow()?.inWholeSeconds?.let { it < 180 } != true) {
+                        val status = SocialSync.call("read", profile, username) { put("statusOnly", true) }
+                        if (status.str("active") != "true") {
+                            remote = status
+                            editing = true
+                            return@LaunchedEffect
+                        }
+                        activatedAt = kotlin.time.TimeSource.Monotonic.markNow()
                     }
                     if(inProfile) {
                         remote = SocialSync.call("read", profile, username) {
@@ -220,56 +243,54 @@ internal fun SocialScreen(
                             photo = person.photo.ifBlank { cached?.photo.orEmpty() },
                         )
                     }
-                    val all=mutableListOf<SocialEvent>()
-                    for(user in people) {
-                        ensureActive()
-                        val slug = user.slug
-                        if (directory[slug]?.photo.isNullOrBlank() && slug !in loadedPhotos) {
-                            try {
-                                val details = SocialData.request(SocialData.user(slug) + "?extended=full")
-                                (details as? JsonObject)?.toSocialPerson()?.let { directory[slug] = it.copy(slug = slug) }
-                                loadedPhotos.add(slug)
-                            } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Initials remain visible. */ }
+                    val users = people
+                    watching = watching.filter { event -> users.any { it.slug == event.person } }
+                    val feed = tab == "Feed"
+                    events = events.filter { event -> users.any { it.slug == event.person } }
+                    val cacheKey = pageKey
+                    var refreshed = cachedPage?.feedTime
+                    fun savePage() {
+                        if (pages.size >= 8 && cacheKey !in pages) pages.remove(pages.keys.first())
+                        pages[cacheKey] = SocialPage(users, events, watching, refreshed)
+                    }
+                    savePage()
+                    coroutineScope {
+                        launch {
+                            while (isActive && users.isNotEmpty()) {
+                                refreshWatching(users) { slug, event ->
+                                    watching = watching.filterNot { it.person == slug } + listOfNotNull(event)
+                                    savePage()
+                                }
+                                delay(30_000)
+                            }
                         }
-                        try {
-                            val current=SocialData.request(SocialData.user(slug)+"/watching?extended=full")
-                            if(current is JsonObject) SocialData.media(current,slug,"Assistindo agora")?.let { watching=watching+it }
-                        } catch(e:CancellationException){throw e} catch(_:Exception){}
-                        if(tab=="Feed") {
-                            try {
-                                all+=SocialData.activity(slug)
-                                if(SocialSync.configured) {
-                                    val other=SocialSync.call("read",profile,username){put("slug",slug);put("eventsOnly",true)}
-                                    for(event in (other["events"] as? JsonArray).orEmpty()) {
-                                        val row=event.jsonObject
-                                        all+=SocialEvent(slug,row.str("happened"),"Conquista",row.str("name"),row.str("collection"),
-                                            "medal",socialRank(row.str("rank")), medalLevel = row.str("rank").toIntOrNull())
-                                    }
+                        if (feed && users.isNotEmpty()) {
+                            if (cachedPage?.people?.map { it.slug } == users.map { it.slug } && retry == 0) {
+                                val remaining = 60_000L - (refreshed?.elapsedNow()?.inWholeMilliseconds ?: 60_000L)
+                                if (remaining > 0L) {
+                                    busy = false
+                                    delay(remaining)
                                 }
                             }
-                            catch(e:CancellationException){throw e} catch(_:Exception){message="Algumas atividades não estão disponíveis."}
-                            events=groupedFeed(all)
-                        }
+                            while (isActive) {
+                                val entries = mutableMapOf<String, List<SocialEvent>>()
+                                loadFeed(users, profile, username, { message = "Algumas atividades não estão disponíveis." }) { slug, rows ->
+                                    entries[slug] = rows
+                                    val pending = events.filter { it.person !in entries && users.any { u -> u.slug == it.person } }
+                                    events = (groupedFeed(entries.values.flatten()) + pending).sortedByDescending { it.date }
+                                    savePage()
+                                }
+                                refreshed = kotlin.time.TimeSource.Monotonic.markNow()
+                                savePage()
+                                busy = false
+                                delay(300_000)
+                            }
+                        } else busy = false
                     }
                 }
             } catch(e:CancellationException){throw e}
             catch(_:Exception){message="Dados indisponíveis. Confira sua conexão e as permissões do Trakt."}
             finally { if(isActive) busy=false }
-        }
-        LaunchedEffect(people,tab,visited,busy){
-            if(busy || people.isEmpty() || inProfile)return@LaunchedEffect
-            while(isActive) {
-                delay(120_000)
-                val live=mutableListOf<SocialEvent>()
-                for(user in people){
-                    val slug = user.slug
-                    try {
-                        val current=SocialData.request(SocialData.user(slug)+"/watching?extended=full")
-                        if(current is JsonObject)SocialData.media(current,slug,"Assistindo agora")?.let(live::add)
-                    }catch(e:CancellationException){throw e}catch(_:Exception){}
-                }
-                watching=live
-            }
         }
         val showProfile = connected && inProfile && !editing
         if (showProfile) {
@@ -424,11 +445,11 @@ internal fun SocialScreen(
                 group = group,
                 query = query,
                 searched = submittedQuery.isNotEmpty(),
-                people = people.map { directory[it.slug] ?: it },
+                people = people.map { portraits[it.slug] ?: it },
                 friendshipLevels = friendshipLevels.takeIf { group == "Amigos mútuos" }.orEmpty(),
                 events = events,
                 watching = watching,
-                directory = directory,
+                directory = portraits,
                 busy = busy,
                 message = message.ifBlank {
                     if (SocialSync.configured) "" else "Sincronização do Nuvio Social indisponível."

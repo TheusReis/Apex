@@ -4,6 +4,7 @@ import androidx.compose.foundation.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
@@ -77,7 +78,7 @@ private data class Seat(val person: SocialPerson, val host: Boolean)
 private fun seats(rooms: SocialRooms?, party: ActiveParty?): List<Seat> {
     val avatars by AvatarRepository.avatars.collectAsState()
     if (party != null) return party.members.map {
-        Seat(SocialPerson(it.id, it.displayName, it.avatarUrl.orEmpty()), it.id == party.hostMemberId)
+        Seat(SocialPerson(it.id, it.displayName, partyPhoto(it, party).orEmpty()), it.id == party.hostMemberId)
     }.sortedByDescending { it.host }
     return rooms?.snapshot?.roomRows("members").orEmpty().map {
         val photo = SocialProfileAvatar(it.str("avatar"), it.str("photo").toTraktImageUrl()).photo(avatars)
@@ -91,19 +92,23 @@ internal fun RoomCapsule(scale: Float, compact: Boolean, onOpen: () -> Unit) {
     val state by (rooms?.services?.state ?: PartyRepository.state).collectAsState()
     val people = seats(rooms, state.party)
     if (people.isEmpty()) return
-    val limit = if (compact) 1 else 3
+    val playback by PartyRepository.playback.collectAsState()
+    val live = state.party?.let { PartySync.playingElsewhere(it, playback) } == true
+    val limit = if (compact) 1 else 2
+    val unit = scale.coerceIn(.85f, 1.12f)
     val label = "Sessão em grupo · " + people.joinToString { it.person.displayName }
     Row(Modifier.testTag("room_capsule").padding(start = 9.dp).controllerFocusable(id = "tv_sidebar_room",
             zone = com.nuvio.app.controller.ControllerFocusZone.Navigation, groupKey = "top_nav",
             shape = CircleShape, actionLabel = label, onSelect = onOpen)
         .clip(CircleShape).background(ProfilePanelBrush).border(1.dp, ProfileControlFill, CircleShape)
-        .clickable(role = Role.Button, onClickLabel = label, onClick = onOpen).padding(5.dp * scale),
+        .clickable(role = Role.Button, onClickLabel = label, onClick = onOpen).padding(horizontal = 4.dp * unit, vertical = 3.dp * unit),
         verticalAlignment = Alignment.CenterVertically) {
-        Row(horizontalArrangement = Arrangement.spacedBy((-6).dp * scale)) {
+        Row(horizontalArrangement = Arrangement.spacedBy((-5).dp * unit)) {
             people.take(limit).forEach {
-                SocialAvatar(it.person, 31.dp * scale, Modifier.border(1.5.dp, ProfileDrawerSurface, CircleShape))
+                SocialAvatar(it.person, 22.dp * unit, Modifier.border(1.5.dp, ProfileDrawerSurface, CircleShape))
             }
         }
+        if (live) Icon(Icons.Filled.PlayArrow, "Em reprodução", Modifier.size(18.dp * unit), tint = Color(0xFFFF843D))
         if (people.size > limit) Hint("+${people.size - limit}", Modifier.padding(horizontal = 6.dp))
     }
 }
@@ -352,7 +357,8 @@ internal fun BoxScope.RoomOverlay(watch: (PartyMedia) -> Unit) {
     val rooms = LocalSocialRooms.current ?: return
     val state by rooms.services.state.collectAsState()
     val invite = rooms.incoming.firstOrNull { it.str("id") !in rooms.dismissed }
-    val ready = rooms.readyMedia
+    val ready = rooms.readyMedia?.let { state.party?.media }
+    val playback by PartyRepository.playback.collectAsState()
     if (rooms.expanded) {
         PlatformBackHandler(true) { rooms.expanded = false }
         Box(Modifier.fillMaxSize().zIndex(20f).background(Color.Black.copy(alpha = .42f))
@@ -364,6 +370,19 @@ internal fun BoxScope.RoomOverlay(watch: (PartyMedia) -> Unit) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Heading("Sessão em grupo")
                     Action("Fechar") { rooms.expanded = false }
+                }
+                state.party?.let { party ->
+                    val live = PartySync.playingElsewhere(party, playback)
+                    Column(Modifier.fillMaxWidth().roomPanel(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Hint(if (live) "Assistindo agora" else "Título da sessão", color = Color(0xFFFF914F))
+                        Heading(party.media.displayTitle())
+                        Action(if (live) "Entrar na reprodução" else "Assistir com a sessão",
+                            primary = true, modifier = Modifier.fillMaxWidth()) {
+                            rooms.expanded = false
+                            rooms.readyMedia = null
+                            watch(party.media)
+                        }
+                    }
                 }
                 if (rooms.waiting) {
                     Hint("Sala de espera · " + rooms.snapshot.str("code"))

@@ -4,6 +4,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.features.profiles.AvatarRepository
+import com.nuvio.app.features.party.ActiveParty
+import com.nuvio.app.features.party.PartyMember
+import com.nuvio.app.core.network.ServerConfigurationRepository
 import com.nuvio.app.features.profiles.AvatarCatalogItem
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.profiles.avatarImageUrl
@@ -108,3 +112,23 @@ internal object SocialProfileAvatars {
 @Composable
 internal fun rememberSocialProfilePhoto(profileId: Int?, avatars: List<AvatarCatalogItem>): String? =
     if (SocialSync.configured) SocialProfileAvatars.cachedForProfile(profileId)?.photo(avatars) else null
+
+@Composable
+internal fun partyPhoto(member: PartyMember, party: ActiveParty?): String? {
+    val catalog by AvatarRepository.avatars.collectAsStateWithLifecycle()
+    val rooms = LocalSocialRooms.current
+    val storage = "${ServerConfigurationRepository.active.value.backendUrl}/storage/v1/object/"
+    val fallback = member.avatarUrl?.takeIf { it.startsWith(storage) }
+    if (party == null || party.member(member.id) == null) return fallback
+    if (party.memberId == member.id) {
+        return rememberSocialProfilePhoto(ProfileRepository.activeProfileId, catalog) ?: fallback
+    }
+    // Presence carries an Apex reference, never a peer-supplied image URL.
+    val ref = party.presence[member.id]?.avatarRef?.takeIf { it.length <= 400 }
+    if (ref != null) SocialProfileAvatar(ref).photo(catalog)?.let { return it }
+    if (rooms?.snapshot?.str("playback") != party.code) return fallback
+    val peers = rooms.snapshot.roomRows("members").filter { it.str("self") != "true" }
+    val row = if (member.id == party.hostMemberId) peers.singleOrNull { it.str("host") == "true" }
+        else peers.singleOrNull { it.str("name").equals(member.displayName, true) }
+    return row?.let { SocialProfileAvatar(it.str("avatar"), it.str("photo").toTraktImageUrl()).photo(catalog) } ?: fallback
+}

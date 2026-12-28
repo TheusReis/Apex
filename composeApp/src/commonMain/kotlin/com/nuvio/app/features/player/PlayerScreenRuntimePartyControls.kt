@@ -7,7 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.nuvio.app.core.network.ServerConfigurationRepository
+import com.nuvio.app.partyPhoto
 import com.nuvio.app.core.format.formatLocalTime
 import com.nuvio.app.features.party.PartyChat
 import com.nuvio.app.features.party.PartyChatStatus
@@ -129,7 +129,6 @@ internal fun PlayerScreenRuntime.rememberPartyControlsState(): PlayerControlPart
     val playerMedia = currentPartyMedia()
     val elsewhere = playerMedia.key != party.media.key
     val selfBehindMs = if (partyBehind) partyBehindMs ?: 0L else null
-    val storage = "${ServerConfigurationRepository.active.value.backendUrl}/storage/v1/object/"
     val you = stringResource(Res.string.party_you)
     val members = party.members.map { member ->
         val isSelf = member.id == party.memberId
@@ -138,7 +137,7 @@ internal fun PlayerScreenRuntime.rememberPartyControlsState(): PlayerControlPart
             id = member.id,
             name = if (isSelf) "${member.displayName} ($you)" else member.displayName,
             initial = member.displayName.initial(),
-            imageUrl = member.avatarUrl?.takeIf { it.startsWith(storage) }.orEmpty(),
+            imageUrl = partyPhoto(member, party).orEmpty(),
             color = member.avatarColor.orEmpty(),
             isHost = member.id == party.hostMemberId,
             status = if (behindMs != null) {
@@ -169,7 +168,7 @@ internal fun PlayerScreenRuntime.rememberPartyControlsState(): PlayerControlPart
                     memberId = message.memberId,
                     name = member.displayName,
                     initial = member.displayName.initial(),
-                    imageUrl = member.avatarUrl?.takeIf { it.startsWith(storage) }.orEmpty(),
+                    imageUrl = partyPhoto(member, party).orEmpty(),
                     color = member.avatarColor.orEmpty(),
                     body = message.body,
                     time = if (row.showTime) formatLocalTime(message.sentAt) else "",
@@ -200,6 +199,7 @@ internal fun PlayerScreenRuntime.rememberPartyControlsState(): PlayerControlPart
         maxMembers = party.maxMembers,
         members = members,
         behindTitle = selfBehindMs?.let { stringResource(Res.string.party_behind_title, formatPlaybackTime(it)) }.orEmpty(),
+        sessionTitle = party.media.displayTitle(),
         nowWatching = if (elsewhere) stringResource(Res.string.party_now_watching, party.media.displayTitle()) else "",
         switchLabel = if (canSwitch) stringResource(Res.string.party_switch, playerMedia.displayTitle()) else "",
         switchMessage = if (canSwitch) stringResource(Res.string.party_switch_message, playerMedia.displayTitle()) else "",

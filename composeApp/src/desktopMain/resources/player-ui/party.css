@@ -1314,3 +1314,48 @@
   & .party-switch-row[aria-checked="true"]:focus-visible .party-switch { background: var(--theme-on-accent); }
   & .party-switch-row[aria-checked="true"]:focus-visible .party-switch::after { background: var(--theme-accent); }
 }
+
+/* Match the compact graphite and orange Apex desktop drawer. */
+.player .party-pill {
+  background: rgba(20,20,23,.92);
+  border: 1px solid #ffffff24;
+  padding: 4px 6px;
+  gap: 6px;
+}
+.player .party-pill:hover { border-color: #ff904e; }
+#partyModal .party-panel {
+  --theme-accent: #ff914f;
+  --theme-on-accent: #1b110c;
+  --reading-size: clamp(14px, 1.05vw, 21px);
+  align-self: center;
+  height: auto;
+  max-height: calc(100% - 2em);
+  width: min(94vw, clamp(384px, 30vw, 600px));
+  padding: 1.1em;
+  gap: .9em;
+  border-radius: 1.3em;
+  background: linear-gradient(155deg, #242327fa, #131316fc 65%);
+  border: 1px solid #ffffff1f;
+  box-shadow: 0 15px 55px #0006;
+}
+#partyModal .party-panel:has(.party-chat:not([hidden])) { height: min(80vh, 42em); }
+#partyModal .track-title { font-size: 1.27em; font-weight: 650; }
+#partyModal .party-body { margin: 0; padding: 0 .2em; }
+#partyModal .party-tabs { border-radius: .85em; background: #ffffff0a; }
+#partyModal .party-tab-indicator { border-radius: .72em; background: #ff914f24; }
+#partyModal .party-tab.selected, #partyModal .party-host-tag { color: #ffa56d; }
+#partyModal .party-host-tag { background: #ff914f1a; }
+#partyModal .party-session-title {
+  font-size: 1.03em;
+  font-weight: 600;
+  color: #faf9f7;
+  border-left: 3px solid #ff914f;
+  padding-left: .7em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+#partyModal .party-code-slot { height: 2.3em; border-radius: .65em; }
+#partyModal .party-seat-dot.filled, #partyModal .party-presence.watching::after { background: #ff914f; }
+#partyModal .party-member-row { padding: .5em; background: #ffffff08; border-radius: .82em; }
+#partyModal .party-actions .party-button { border-radius: .86em; }

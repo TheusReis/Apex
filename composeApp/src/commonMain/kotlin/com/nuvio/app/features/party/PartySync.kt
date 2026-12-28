@@ -15,6 +15,25 @@ internal sealed interface OwnSeek {
 }
 
 internal object PartySync {
+    fun shouldPublishTitle(party: ActiveParty, key: String, loaded: Boolean): Boolean =
+        loaded && party.isHost && key.isNotBlank() && key != party.media.key
+
+    fun playingElsewhere(party: ActiveParty, playback: PartyPlayback?): Boolean =
+        party.connected && playback != null && !playback.paused && !playback.waiting &&
+            (playback.mediaKey == null || playback.mediaKey == party.media.key) &&
+            party.members.any { member ->
+                val peer = party.presence[member.id]
+                member.id != party.memberId && peer?.mediaKey == party.media.key && peer.status == PartyMemberStatus.Ready
+            }
+
+    fun watchTarget(party: ActiveParty, expectedId: String): PartyMedia? {
+        if (party.id != expectedId) return null
+        val host = party.presence[party.hostMemberId]
+        if (host != null && host.status != PartyMemberStatus.Browsing &&
+            !host.mediaKey.isNullOrBlank() && host.mediaKey != party.media.key) return null
+        return party.media
+    }
+
     const val NUDGE_START_MS = 250L
     const val NUDGE_STOP_MS = 80L
     const val SEEK_THRESHOLD_MS = 1_500L

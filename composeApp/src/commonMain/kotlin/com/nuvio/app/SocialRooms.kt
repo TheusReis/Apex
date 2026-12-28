@@ -56,6 +56,11 @@ internal class SocialRooms(
     private var linked = ""
     private var publishedKey = ""
     private var directoryUsers = 0
+    private var boardVisible = false
+    fun board(open: Boolean) {
+        boardVisible = open
+        if (open && directoryUsers == 0) scope.launch { guarded { if (boardVisible) request("poll") } }
+    }
     var snapshot by mutableStateOf(initial)
         private set
     var friends by mutableStateOf(emptyList<SocialPerson>())
@@ -79,7 +84,7 @@ internal class SocialRooms(
 
     fun directory(open: Boolean) {
         directoryUsers += if (open) 1 else -1
-        if (open) scope.launch { guarded { request("poll") } }
+        if (open && directoryUsers == 1) scope.launch { guarded { request("poll") } }
     }
 
     private suspend fun request(action: String, fields: Map<String, String> = emptyMap()): Boolean {
@@ -95,7 +100,7 @@ internal class SocialRooms(
         val result = services.request(ticket, action, buildJsonObject {
             put("watching", watching)
             put("party", services.state.value.party != null)
-            put("directory", directoryUsers > 0)
+            put("directory", directoryUsers > 0 || boardVisible)
             put("room", room)
             fields.forEach { (key, value) -> put(key, value) }
         })
@@ -177,7 +182,8 @@ internal class SocialRooms(
                 if (failure == null && joined?.code == code) {
                     linked = joined.id
                     expanded = false
-                    if (watching) readyMedia = joined.media else onWatch(joined.media)
+                    if (watching) readyMedia = joined.media
+                    else if (!com.nuvio.app.isDesktop) onWatch(joined.media)
                 } else {
                     problem = "Não foi possível entrar na reprodução. Peça outro convite."
                     expanded = true
@@ -230,6 +236,12 @@ internal fun rememberRooms(
         val scope = rememberCoroutineScope()
         val rooms = remember { SocialRooms(profile, user, scope, services = services) }
         val state by services.state.collectAsState()
+        if (services === AppRoomServices) {
+            val ref = SocialProfileAvatars.cachedForProfile(profile)?.catalogId
+            LaunchedEffect(state.party?.id, ref) {
+                state.party?.let { PartyRepository.shareAvatar(it.id, ref) }
+            }
+        }
         val open by rememberUpdatedState(onWatch)
         var previousPlayer by remember { mutableStateOf(watching) }
         LaunchedEffect(watching) {

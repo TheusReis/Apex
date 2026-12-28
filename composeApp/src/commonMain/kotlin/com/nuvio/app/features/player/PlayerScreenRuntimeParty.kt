@@ -335,13 +335,13 @@ internal fun PlayerScreenRuntime.BindPartyEffects() {
         if (sharing) PartyRepository.shareStream(sharedStream)
     }
 
-    LaunchedEffect(key) {
-        partyBehind = false
-        val previous = partyPreviousKey
-        partyPreviousKey = key
+    LaunchedEffect(key) { partyBehind = false }
+    // A new player has no previous key. Publish only after the selected source actually loads.
+    LaunchedEffect(partyId, key, initialLoadCompleted) {
         val party = PartyRepository.state.value.party ?: return@LaunchedEffect
-        if (previous != null && previous != key && party.media.key == previous) {
-            PartyRepository.publishMedia(currentPartyMedia(), positionMs = 0L)
+        if (party.id == partyId && errorMessage == null &&
+            PartySync.shouldPublishTitle(party, key, initialLoadCompleted)) {
+            PartyRepository.publishMedia(currentPartyMedia(), playbackSnapshot.positionMs, paused = !shouldPlay)
         }
     }
 
@@ -389,7 +389,7 @@ internal fun PlayerScreenRuntime.BindPartyEffects() {
                 ?.takeIf { partyBehind && party.media.key == partyKey }
                 ?.let { PartySync.expectedPositionMs(it, PartyRepository.nowMs(), snapshot.durationMs) - currentPlaybackPositionMs() }
             val status = when {
-                errorMessage != null || awayFromPlayback -> PartyMemberStatus.Browsing
+                errorMessage != null || awayFromPlayback || snapshot.isEnded -> PartyMemberStatus.Browsing
                 behindGap != null -> PartyMemberStatus.Behind
                 !initialLoadCompleted -> PartyMemberStatus.Loading
                 snapshot.isLoading && !snapshot.isEnded -> {
@@ -479,6 +479,7 @@ internal fun PlayerScreenRuntime.BindPartyEffects() {
                 if (since.elapsedNow() > OUTSIDE_TOGGLE_DELAY) {
                     mismatchSince = null
                     when {
+                        isDesktop -> applyPartyPaused(playback.paused, force = true)
                         party.canControl -> {
                             shouldPlay = snapshot.isPlaying
                             PartyRepository.publishPlayback(
@@ -536,7 +537,7 @@ internal fun PlayerScreenRuntime.BindPartyEffects() {
             val othersWatching = party.presence.values.any {
                 it.memberId != party.memberId && it.mediaKey == party.media.key && it.status != PartyMemberStatus.Browsing
             }
-            if (party.media.key == partyKey && playback != null && !playback.paused && !othersWatching) {
+            if ((!isDesktop || party.isHost && party.members.size == 1) && party.media.key == partyKey && playback != null && !playback.paused && !othersWatching) {
                 PartyRepository.publishPlayback(paused = true, positionMs = playbackSnapshot.positionMs, rate = playback.rate)
             }
             PartyRepository.setLocalStatus(PartyMemberStatus.Browsing, null)

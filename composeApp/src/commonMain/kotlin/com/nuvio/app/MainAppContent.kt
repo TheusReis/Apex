@@ -1144,7 +1144,7 @@ internal fun MainAppContent(
             )
         }
 
-        fun openPartyMedia(media: PartyMedia) {
+        fun launchConfirmedMedia(media: PartyMedia) {
             if (navController.currentRoute is PlayerRoute) navController.popBackStack()
             val resumePositionMs = PartyRepository.playback.value
                 ?.takeIf { it.mediaKey == null || it.mediaKey == media.key }
@@ -1168,6 +1168,27 @@ internal fun MainAppContent(
                 manualSelection = true,
                 startFromBeginning = resumePositionMs == null,
             )
+        }
+
+        val pendingPartyOpen = remember { mutableStateOf(false) }
+        fun openPartyMedia(media: PartyMedia) {
+            val party = PartyRepository.state.value.party ?: return
+            if (pendingPartyOpen.value) return
+            val route = navController.currentRoute
+            pendingPartyOpen.value = true
+            coroutineScope.launch {
+                try {
+                    val current = PartyRepository.confirmedMedia(party.id)
+                    if (navController.currentRoute != route) return@launch
+                    if (current == null) {
+                        NuvioToastController.show("Não foi possível confirmar o título da sessão. Tente novamente.")
+                    } else {
+                        launchConfirmedMedia(current)
+                    }
+                } finally {
+                    pendingPartyOpen.value = false
+                }
+            }
         }
 
         val onPlay: ContentPlayAction =

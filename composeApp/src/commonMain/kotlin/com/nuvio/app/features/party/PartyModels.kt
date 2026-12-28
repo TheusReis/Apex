@@ -133,6 +133,7 @@ data class PartyPresence(
     val status: PartyMemberStatus = PartyMemberStatus.Browsing,
     @SerialName("media_key") val mediaKey: String? = null,
     @SerialName("behind_ms") val behindMs: Long? = null,
+    @SerialName("apex_avatar") val avatarRef: String? = null,
 )
 
 @Serializable

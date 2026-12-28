@@ -189,19 +189,34 @@ class SocialRoomClientsTest {
                 }
             }
         }
-        waitFor { bia.opened.size == 1 }
+        waitFor { bia.state.value.party != null }
         assertEquals(1, starts)
         assertEquals(listOf("XYZ789"), bia.joined)
-        assertEquals(listOf(media), bia.opened)
+        assertTrue(bia.opened.isEmpty())
+        assertEquals(media, bia.state.value.party?.media)
         assertEquals(ana.state.value.party?.id, bia.state.value.party?.id)
         assertEquals(2, bia.state.value.party?.members?.size)
         val play = PartyPlayback(1, "ana", false, 5000, at = 1000, mediaKey = media.key)
         val expected = PartySync.expectedPositionMs(play, 3500)
         assertEquals(PartyCorrection.Seek(7500), PartySync.correction(0, expected, play, false))
         assertEquals(7500L, PartySync.expectedPositionMs(play.copy(paused = true, positionMs = expected), 9000))
-        compose.runOnIdle { ana.state.value = PartyUiState() }
+        val second = media.copy(metaId = "tt002", title = "Outro filme")
+        compose.runOnIdle {
+            active = bia
+            val guest = requireNotNull(bia.state.value.party)
+            bia.state.value = PartyUiState(guest.copy(media = second))
+            b.expanded = true
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Outro filme").assertIsDisplayed()
+        capture("changed-title")
+        compose.onNodeWithText("Assistir com a sessão").performClick()
+        compose.runOnIdle {
+            assertEquals(listOf(second), bia.opened)
+            ana.state.value = PartyUiState()
+        }
         waitFor { a.room.isEmpty() && b.room.isEmpty() }
         assertEquals(1, bia.joined.size)
-        assertEquals(1, bia.opened.size)
+        assertEquals(listOf(second), bia.opened)
     }
 }

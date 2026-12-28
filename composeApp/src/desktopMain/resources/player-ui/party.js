@@ -222,7 +222,7 @@ const renderPartyChrome = () => {
   const stackKey = members.map(member => [member.id, member.initial, member.imageUrl, member.color].join(":")).join("|");
   if (stackKey !== partyPillKey) {
     partyPillKey = stackKey;
-    buildPartyStack(partyPillStack, members, 28);
+    buildPartyStack(partyPillStack, members, 22);
   }
   if (partyPillText.textContent !== message) {
     partyPillText.textContent = message;
@@ -417,6 +417,11 @@ const closeAndSendParty = type => {
 
 const buildPartyContent = party => {
   const content = partyElement("div", "party-content");
+  if (party.sessionTitle) {
+    const title = partyElement("div", "party-session-title", party.sessionTitle);
+    title.title = party.sessionTitle;
+    content.appendChild(title);
+  }
   const behind = String(party.behindTitle || "").trim();
   if (behind) {
     const section = partyElement("div", "party-section");

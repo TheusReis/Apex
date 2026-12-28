@@ -23,6 +23,7 @@ data class PlayerControlPartyState(
     val maxMembers: Int = 0,
     val members: List<PlayerControlPartyMember> = emptyList(),
     val behindTitle: String = "",
+    val sessionTitle: String = "",
     val nowWatching: String = "",
     val switchLabel: String = "",
     val switchMessage: String = "",

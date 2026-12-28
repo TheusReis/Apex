@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
-import com.nuvio.app.core.network.ServerConfigurationRepository
+import com.nuvio.app.partyPhoto
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.profiles.AvatarRepository
 import com.nuvio.app.features.profiles.ProfileRepository
@@ -97,10 +97,10 @@ internal fun PartyAvatar(
     presence: PartyPresenceState? = null,
     ringColor: Color = MaterialTheme.nuvio.colors.background,
 ) {
-    val storage = "${ServerConfigurationRepository.active.value.backendUrl}/storage/v1/object/"
+    val state by PartyRepository.state.collectAsStateWithLifecycle()
     PartyAvatar(
         name = member.displayName,
-        imageUrl = member.avatarUrl?.takeIf { it.startsWith(storage) },
+        imageUrl = partyPhoto(member, state.party),
         color = member.avatarColor,
         modifier = modifier,
         size = size,
@@ -312,7 +312,8 @@ internal fun rememberProfileAvatar(): ProfileAvatar {
     val avatar = profile?.avatarId?.let { id -> avatars.firstOrNull { it.id == id } }
     return ProfileAvatar(
         name = profile?.name.orEmpty(),
-        imageUrl = profile?.let { profileAvatarImageUrl(it, avatar) },
+        imageUrl = com.nuvio.app.rememberSocialProfilePhoto(profile?.profileIndex, avatars)
+            ?: profile?.let { profileAvatarImageUrl(it, avatar) },
         color = profile?.avatarColorHex,
     )
 }
