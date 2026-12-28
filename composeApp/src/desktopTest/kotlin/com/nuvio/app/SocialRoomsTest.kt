@@ -12,10 +12,100 @@ import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.features.party.LocalSocialParty
 import kotlinx.serialization.json.*
 import org.junit.Rule
+import org.jetbrains.compose.resources.decodeToImageBitmap
 import kotlin.test.*
 
 class SocialRoomsTest {
     @get:Rule val compose = createComposeRule()
+
+    @OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)
+    @Test fun groupsAndQuickSessionShareNavigation() {
+        val preview = System.getenv("NUVIO_GROUP_PREVIEW") == "1"
+        val portraits = listOf("Ana", "Bia", "João").mapIndexedNotNull { index, person ->
+            val file = java.io.File("../build/demo-avatars/avatar-$index.png")
+            if (!preview || !file.isFile) null else person to file.readBytes().decodeToImageBitmap()
+        }.toMap()
+        val data = """{"unread":true,"inbox":[
+            {"id":"a","kind":"session","title":"Cinema de sexta","actor":"Bia","minutes":2,"active":true},
+            {"id":"b","kind":"group","title":"Clube do terror","actor":"João","minutes":48,"active":true},
+            {"id":"c","kind":"session","actor":"Ana","minutes":210,"read":true}
+        ],"groups":[
+            {"id":"1","name":"Cinema de sexta","owner":true,"accepted":true,"cover":"tt0816692","picture":"tt1375666",
+             "members":[{"name":"Ana","self":true,"owner":true,"accepted":true,"online":true},
+              {"name":"Bia","memberId":"b","accepted":true,"online":true},{"name":"João","memberId":"j","accepted":true}],
+             "progress":{"name":"Dark","media":"tt5753856","kind":"series","season":2,"episode":5,"position":"1934000","duration":"3300000"},
+             "titles":[{"kind":"movie","media":"tt1160419","name":"Duna"},
+                       {"kind":"series","media":"tt0944947","name":"Game of Thrones"},
+                       {"kind":"movie","media":"tt1856101","name":"Blade Runner 2049"},
+                       {"kind":"movie","media":"tt6751668","name":"Parasita"},
+                       {"kind":"series","media":"tt2861424","name":"Rick e Morty"},
+                       {"kind":"movie","media":"tt0816692","name":"Interestelar"},
+                       {"kind":"movie","media":"tt0133093","name":"Matrix"}]},
+            {"id":"2","name":"Clube do terror","accepted":true,"room":"active","title":"Alien","cover":"tt0078748","picture":"tt1396484",
+             "members":[{"name":"Bia","accepted":true,"online":true},{"name":"Ana","accepted":true,"online":true}]},
+            {"id":"3","name":"Família","accepted":true,"cover":"tt0910970","picture":"tt1049413",
+             "members":[{"name":"João","accepted":true},{"name":"Bia","accepted":true,"online":true},{"name":"Ana","accepted":true},{"name":"Pedro","accepted":true}]}
+        ]}"""
+        val sample = Json.parseToJsonElement(if (preview) data else data.replace("tt", "demo")).jsonObject
+        compose.setContent {
+            val scope = rememberCoroutineScope()
+            val rooms = remember { SocialRooms(-1, "demo", scope, sample) }
+            NuvioTheme {
+                CompositionLocalProvider(LocalSocialRooms provides rooms, LocalDemoPortraits provides portraits) {
+                    Box(Modifier.size(1140.dp, 874.dp).testTag("groups")) {
+                        SocialTabsFrame(0.dp, true, {}, partyContent = { SocialRoomPage(it, {}, {}) },
+                            groupContent = { SocialGroupsPage(rooms, { _,_,_ -> }, it, mapOf("bia" to FriendshipLevel(108000000, 6), "joão" to FriendshipLevel(270000000, 15))) }) {}
+                    }
+                }
+            }
+        }
+        fun capture(name: String) {
+            if (preview) {
+                repeat(if (name in listOf("group-detail", "group-appearance", "groups")) 16 else 2) {
+                    compose.waitForIdle()
+                    Thread.sleep(300L)
+                }
+            }
+            javax.imageio.ImageIO.write(compose.onNodeWithTag("groups").captureToImage().toAwtImage(),
+                "png", java.io.File("build/social-$name.png"))
+        }
+        compose.onNodeWithContentDescription("Não lida").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Caixa de entrada").performClick()
+        compose.onNodeWithText("2 notificações não lidas").assertIsDisplayed()
+        compose.onAllNodesWithContentDescription("Marcar como lida").assertCountEquals(2)
+        capture("inbox")
+        compose.onNodeWithContentDescription("Fechar caixa de entrada").performClick()
+        compose.onNodeWithText("Grupos").performClick()
+        compose.onNodeWithText("Cinema de sexta").assertIsDisplayed()
+        capture("groups")
+        compose.onNodeWithTag("social_group_card_1").performClick()
+        compose.onNodeWithText("Retomar").assertIsDisplayed()
+        capture("group-detail")
+        val poster = if (preview) "tt1160419" else "demo1160419"
+        compose.onNodeWithTag("group_poster_$poster").performTouchInput { click() }
+        compose.onNodeWithText("Ver detalhes").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("Opções de Duna").performScrollTo().performClick()
+        compose.onNodeWithText("Remover da lista").performClick()
+        compose.onNodeWithText("Cancelar").performClick()
+        compose.onNodeWithText("Integrantes e convites").performScrollTo()
+        compose.onNodeWithText("Integrantes e convites").performClick()
+        capture("group-people")
+        compose.onNodeWithContentDescription("Opções de Bia").performClick()
+        compose.onNodeWithText("Remover do grupo").performClick()
+        compose.onNodeWithText("Remover Bia do grupo?").assertIsDisplayed()
+        compose.onNodeWithText("Só você poderá convidá-la de volta", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Confirmar remoção").assertIsDisplayed()
+        capture("group-remove")
+        compose.onNodeWithText("Cancelar").performClick()
+        compose.onNodeWithContentDescription("Opções de Bia").assertIsDisplayed()
+        compose.onNodeWithText("Voltar").performClick()
+        compose.onNodeWithText("Personalizar").performClick()
+        if (preview) capture("group-appearance")
+        compose.onNodeWithText("Foto do grupo").performClick()
+        compose.onNodeWithText("Cancelar").performClick()
+        compose.onNodeWithText("Sessão rápida").performClick()
+        compose.onNodeWithText("Criar sala").assertIsDisplayed()
+    }
 
     @Test fun hostCanBrowseAndInspectRoom() {
         val initial = Json.parseToJsonElement("""{"room":"demo","host":true,"code":"0123456789",

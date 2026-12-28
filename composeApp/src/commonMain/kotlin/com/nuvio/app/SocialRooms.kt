@@ -19,6 +19,16 @@ internal fun JsonObject.roomRows(key: String) =
     (get(key) as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
 
 internal fun roomFailure(code: String) = when (code) {
+    "membership" -> "Você não faz mais parte deste grupo."
+    "member" -> "Essa pessoa já está no grupo ou recebeu um convite."
+    "owner" -> "Só o criador pode remover integrantes ou cancelar convites."
+    "reinvite_owner" -> "Só o criador pode convidar essa pessoa de volta."
+    "appearance" -> "Escolha uma imagem do catálogo para o grupo."
+    "missing_member" -> "Esse integrante não está mais no grupo."
+    "removed" -> "Você foi removido desta sessão."
+    "active" -> "Já existe uma sessão ativa. Encerre ou saia da sala primeiro."
+    "limit" -> "Limite de grupos ou títulos atingido."
+    "title" -> "Este título não é compatível com a lista do grupo."
     "expired" -> "A sala ou o convite expirou."
     "busy" -> "Você já está em uma sala."
     "slow" -> "Aguarde um pouco antes de tentar novamente."
@@ -35,6 +45,7 @@ internal interface RoomServices {
     suspend fun session(profile: Int, user: String): JsonObject
     suspend fun request(ticket: String, action: String, data: JsonObject): JsonObject
     suspend fun join(code: String): PartyError?
+    fun removedFromParty(partyId: String)
 }
 
 private object AppRoomServices : RoomServices {
@@ -45,6 +56,7 @@ private object AppRoomServices : RoomServices {
     override suspend fun session(profile: Int, user: String) = SocialSync.call("room_session", profile, user)
     override suspend fun request(ticket: String, action: String, data: JsonObject) = SocialSync.room(ticket, action, data)
     override suspend fun join(code: String) = PartyRepository.join(code)
+    override fun removedFromParty(partyId: String) = PartyRepository.leaveRemovedParty(partyId)
 }
 
 @Stable
@@ -85,7 +97,57 @@ internal class SocialRooms(
         private set
     var expanded by mutableStateOf(false)
     var showOnNextVisit by mutableStateOf(false)
+    var inboxVisible by mutableStateOf(false)
+    var unread by mutableStateOf(initial.str("unread").toBoolean())
+        private set
+    var inbox by mutableStateOf(initial.roomRows("inbox"))
+        private set
+    var inboxLoaded by mutableStateOf("inbox" in initial)
+        private set
+
+    suspend fun refreshInbox() = guarded { request("poll") }
+
     var dismissed by mutableStateOf(setOf<String>())
+    var groups by mutableStateOf(initial.roomRows("groups"))
+        private set
+    var groupsLoaded by mutableStateOf("groups" in initial)
+        private set
+    var selectedGroup by mutableStateOf("")
+    var activeGroup by mutableStateOf("")
+        private set
+    var resumeGroup: ((PartyMedia, Long) -> Unit)? = null
+
+    suspend fun refreshGroups() = guarded {
+        request("group_list", mapOf("group" to selectedGroup).filterValues { it.isNotBlank() })
+    }
+
+    suspend fun groupLevels(slugs: List<String>): Map<String, FriendshipLevel> {
+        if (!current || services !== AppRoomServices) return emptyMap()
+        return slugs.distinct().chunked(10).fold(emptyMap<String, FriendshipLevel>()) { levels, batch ->
+            levels + fetchFriendshipLevels(profile, user, batch)
+        }
+    }
+
+    suspend fun groupArtwork(query: String) = fetchProfileCatalog(profile, user, query)
+
+    fun checkpoint(media: PartyMedia, position: Long, duration: Long = 0) {
+        val id = activeGroup
+        val expected = room
+        if (!host || id.isEmpty() || position <= 0) return
+        scope.launch {
+            guarded {
+                val party = services.state.value.party ?: return@guarded
+                if (expected != room || !party.isHost || party.media.key != media.key ||
+                    snapshot.str("playback") != party.code) return@guarded
+                request("group_progress", mapOf("group" to id, "playback" to party.code,
+                    "kind" to media.metaType, "media" to media.metaId, "name" to media.title.take(180),
+                    "video" to (media.videoId ?: media.metaId), "position" to position.toString(),
+                    "duration" to duration.toString(),
+                    "season" to media.season?.toString().orEmpty(), "episode" to media.episode?.toString().orEmpty()))
+            }
+        }
+    }
+
     var chooseFor by mutableStateOf("")
     var readyMedia by mutableStateOf<PartyMedia?>(null)
     val room get() = snapshot.str("room")
@@ -112,6 +174,7 @@ internal class SocialRooms(
         val includeDirectory = directoryUsers > 0 || boardVisible
         val feed = if (action == "poll" && foreground && !watching && room.isBlank()) boardCache?.hints() else null
         val result = services.request(ticket, action, buildJsonObject {
+            if (inboxVisible) put("inbox", true)
             put("watching", watching)
             put("party", services.state.value.party != null)
             put("directory", includeDirectory)
@@ -127,7 +190,28 @@ internal class SocialRooms(
             problem = roomFailure(error)
             return false
         }
+        if ("unread" in result) unread = result.str("unread").toBoolean()
+        if ("inbox" in result) {
+            inbox = result.roomRows("inbox")
+            inboxLoaded = true
+        }
+        if ("groups" in result) {
+            groups = result.roomRows("groups")
+            groupsLoaded = true
+            if (action == "group_create") selectedGroup = result.str("selected")
+            if (groups.none { it.str("id") == selectedGroup }) selectedGroup = ""
+        }
+        if (action.startsWith("group_") && "room" !in result) return true
+        if (room.isNotBlank() && result.str("removedRoom") == room && result.str("room") != room) {
+            val party = services.state.value.party
+            if (party != null && (party.id == linked || party.code == snapshot.str("playback"))) {
+                services.removedFromParty(party.id)
+            }
+            groups = groups.filterNot { it.str("room") == room || it.str("id") == activeGroup }
+            if (selectedGroup == activeGroup) selectedGroup = ""
+        }
         if (result.str("room") != room) {
+            activeGroup = if (action == "group_start" || action == "group_join") result.str("selected") else ""
             if (room.isNotBlank()) {
                 expanded = false
                 showOnNextVisit = false
@@ -137,6 +221,7 @@ internal class SocialRooms(
             chooseFor = ""
             readyMedia = null
         }
+        if (result.str("groupId").isNotBlank()) activeGroup = result.str("groupId")
         if (includeDirectory) {
             directorySnapshot = result.obj("friends")
             directoryAt = TimeSource.Monotonic.markNow()
@@ -194,8 +279,8 @@ internal class SocialRooms(
             }
             party != null && code == party.code -> linked = party.id
             party != null -> request("leave")
-            code.isNotEmpty() && host -> request("leave")
-            code.isNotEmpty() && !host -> {
+            code.isNotEmpty() && host && !snapshot.str("transferred").toBoolean() -> request("leave")
+            code.isNotEmpty() -> {
                 if (!services.canUse || !isValidPartyCode(code)) return@guarded
                 val failure = services.join(code)
                 val joined = services.state.value.party
@@ -214,7 +299,7 @@ internal class SocialRooms(
         }
     }
 
-    fun act(action: String, key: String = "", value: String = "", done: () -> Unit = {}) {
+    fun act(action: String, key: String = "", value: String = "", extra: Map<String, String> = emptyMap(), done: () -> Unit = {}) {
         if (busy) return
         busy = true
         val expected = room
@@ -224,7 +309,7 @@ internal class SocialRooms(
                     problem = ""
                     if (expected != room || !current) return@guarded
                     val party = services.state.value.party
-                    if (action in listOf("accept", "join", "create") && (party != null || !services.canUse)) {
+                    if (action in listOf("accept", "join", "create", "group_start", "group_join") && (party != null || !services.canUse)) {
                         problem = if (party != null) roomFailure("busy") else "Entre na sua conta do Nuvio para participar."
                         return@guarded
                     }
@@ -234,7 +319,7 @@ internal class SocialRooms(
                         if (!request("publish", publishFields(party))) return@guarded
                         publishedKey = party.media.key
                     }
-                    if (request(action, if (key.isEmpty()) emptyMap() else mapOf(key to value))) {
+                    if (request(action, if (key.isEmpty()) extra else extra + (key to value))) {
                         if (action == "accept") {
                             expanded = true
                             showOnNextVisit = true
@@ -276,7 +361,7 @@ internal fun rememberRooms(
         }
         SideEffect { rooms.watching = watching }
         LaunchedEffect(rooms) { rooms.monitor() }
-        LaunchedEffect(rooms.room, rooms.snapshot.str("playback"), state.party?.id, state.party?.media?.key,
+        LaunchedEffect(rooms.room, rooms.host, rooms.snapshot.str("playback"), state.party?.id, state.party?.isHost, state.party?.media?.key,
             state.busy, rooms.offline) {
             if (rooms.room.isNotEmpty() && !rooms.offline) scope.launch { rooms.reconcile(open) }
         }

@@ -32,6 +32,12 @@ class SocialRoomClientsTest {
         override val state = MutableStateFlow(PartyUiState())
         override val canUse = true
         val joined = mutableListOf<String>()
+        val removed = mutableListOf<String>()
+        override fun removedFromParty(partyId: String) {
+            assertEquals(state.value.party?.id, partyId)
+            removed += partyId
+            state.value = PartyUiState()
+        }
         val opened = mutableListOf<PartyMedia>()
         override fun current(profile: Int, user: String) = user == this.user
 
@@ -54,7 +60,7 @@ class SocialRoomClientsTest {
             put("username", user)
         })
         override suspend fun request(ticket: String, action: String, data: JsonObject) =
-            post("rest/v1/rpc/social_room", buildJsonObject {
+            post(if (action.startsWith("group_")) "rest/v1/rpc/social_group" else "rest/v1/rpc/social_room", buildJsonObject {
                 put("p_ticket", ticket)
                 put("p_action", action)
                 put("p_data", data)
@@ -141,6 +147,44 @@ class SocialRoomClientsTest {
         }
 
         waitFor { a.friends.size == 1 && b.friends.size == 1 }
+        compose.runOnIdle { b.act("group_create", "name", "Cinema") }
+        waitFor { !b.busy && b.selectedGroup.isNotEmpty() }
+        val group = b.selectedGroup
+        compose.runOnIdle { b.act("group_invite", "group", group, mapOf("slug" to "ana")) }
+        waitFor { !b.busy && b.groups.single().roomRows("members").size == 2 }
+        compose.runOnIdle { a.inboxVisible = true; a.act("poll") }
+        waitFor { !a.busy && a.unread && a.inbox.singleOrNull()?.str("group") == group }
+        val inviteId = a.inbox.single().str("id")
+        compose.runOnIdle { a.act("inbox_read", "ids", inviteId) }
+        waitFor { !a.busy && !a.unread && a.inbox.single().str("active") == "true" }
+        compose.runOnIdle { a.inboxVisible = false; a.act("group_accept", "group", group, mapOf("invite" to inviteId)) }
+        waitFor { !a.busy && a.groups.singleOrNull()?.str("accepted") == "true" }
+        compose.runOnIdle { a.act("group_start", "group", group) }
+        waitFor { !a.busy && a.waiting }
+        compose.runOnIdle { b.act("group_join", "group", group) }
+        waitFor { !b.busy && b.waiting }
+        assertEquals(b.room, a.room)
+        assertEquals(group, b.activeGroup)
+        compose.runOnIdle {
+            ana.state.value = PartyUiState(ActiveParty("group-party", "ABC234", "ana", "ana",
+                listOf(PartyMember("ana", "ana")), emptyMap(),
+                PartyMedia("movie", "tt001", "movie", title = "Grupo"), 8, true))
+        }
+        waitFor { bia.state.value.party?.id == "group-party" }
+        compose.runOnIdle {
+            val member = b.groups.single().roomRows("members").single { it.str("self") == "false" }
+            b.act("group_remove_member", "group", group, mapOf("memberId" to member.str("memberId")))
+        }
+        waitFor { !b.busy && b.host && a.room.isEmpty() && ana.state.value.party == null }
+        assertEquals(listOf("group-party"), ana.removed)
+        assertEquals("group-party", bia.state.value.party?.id)
+        compose.runOnIdle {
+            bia.joined.clear()
+            bia.state.value = PartyUiState()
+        }
+        waitFor { !b.busy && b.room.isEmpty() && a.room.isEmpty() }
+        assertEquals("", b.activeGroup)
+        assertEquals(group, b.groups.single().str("id"))
         compose.onNodeWithText("Código da sessão").assertDoesNotExist()
         compose.onNodeWithText("Para criar uma sessão, abra o player.").assertDoesNotExist()
         compose.onNode(hasSetTextAction()).assertDoesNotExist()

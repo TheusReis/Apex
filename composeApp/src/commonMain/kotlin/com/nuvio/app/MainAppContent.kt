@@ -1145,9 +1145,9 @@ internal fun MainAppContent(
             )
         }
 
-        fun launchConfirmedMedia(media: PartyMedia) {
+        fun launchConfirmedMedia(media: PartyMedia, groupPosition: Long? = null) {
             if (navController.currentRoute is PlayerRoute) navController.popBackStack()
-            val resumePositionMs = PartyRepository.playback.value
+            val resumePositionMs = groupPosition ?: PartyRepository.playback.value
                 ?.takeIf { it.mediaKey == null || it.mediaKey == media.key }
                 ?.let { PartySync.expectedPositionMs(it, PartyRepository.nowMs()) }
             launchPlaybackWithDownloadPreference(
@@ -1251,6 +1251,9 @@ internal fun MainAppContent(
             activeProfileIndex, socialAccount.first, currentRoute is PlayerRoute, ::openPartyMedia,
             boardCache = profileSession.board,
         )
+        androidx.compose.runtime.SideEffect {
+            socialRooms?.resumeGroup = { media, position -> launchConfirmedMedia(media, position) }
+        }
         val onCatalogClick: (HomeCatalogSection) -> Unit = { section ->
             val launchId = CatalogLaunchStore.put(
                 CatalogLaunch(

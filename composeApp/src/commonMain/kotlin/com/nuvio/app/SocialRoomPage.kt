@@ -40,20 +40,20 @@ import com.nuvio.app.features.profiles.AvatarRepository
 import com.nuvio.app.features.trakt.toTraktImageUrl
 import kotlinx.serialization.json.*
 
-private fun Modifier.roomPanel() = clip(ProfileCardShape).background(ProfilePanelBrush).padding(16.dp)
+internal fun Modifier.roomPanel() = clip(ProfileCardShape).background(ProfilePanelBrush).padding(16.dp)
 
 @Composable
-private fun Heading(text: String) {
+internal fun RoomHeading(text: String) {
     Text(text, color = ProfileWhite, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
 }
 
 @Composable
-private fun Hint(text: String, modifier: Modifier = Modifier, color: Color = ProfileMuted) {
+internal fun RoomHint(text: String, modifier: Modifier = Modifier, color: Color = ProfileMuted) {
     Text(text, modifier, color = color, style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
-private fun Action(label: String, primary: Boolean = false, enabled: Boolean = true, modifier: Modifier = Modifier, run: () -> Unit) {
+internal fun RoomAction(label: String, primary: Boolean = false, enabled: Boolean = true, modifier: Modifier = Modifier, run: () -> Unit) {
     Box(modifier.controllerFocusable(enabled = enabled, shape = CircleShape, actionLabel = label, onSelect = run)
         .clip(CircleShape).background(if (primary && enabled) ProfileWhite else ProfileControlFill)
         .clickable(enabled = enabled, role = Role.Button, onClick = run).padding(horizontal = 14.dp, vertical = 9.dp),
@@ -64,12 +64,12 @@ private fun Action(label: String, primary: Boolean = false, enabled: Boolean = t
 }
 
 @Composable
-private fun Input(value: String, hint: String, change: (String) -> Unit, submit: () -> Unit) {
+internal fun RoomInput(value: String, hint: String, change: (String) -> Unit, submit: () -> Unit) {
     BasicTextField(value, change, Modifier.fillMaxWidth().clip(ProfileFieldShape).background(ProfileControlFill)
         .padding(horizontal = 15.dp, vertical = 12.dp), singleLine = true,
         cursorBrush = SolidColor(ProfileWhite), textStyle = MaterialTheme.typography.bodyMedium.copy(color = ProfileWhite),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { submit() }),
-        decorationBox = { field -> Box { if (value.isEmpty()) Hint(hint); field() } })
+        decorationBox = { field -> Box { if (value.isEmpty()) RoomHint(hint); field() } })
 }
 
 private data class Seat(val person: SocialPerson, val host: Boolean)
@@ -109,7 +109,7 @@ internal fun RoomCapsule(scale: Float, compact: Boolean, onOpen: () -> Unit) {
             }
         }
         if (live) Icon(Icons.Filled.PlayArrow, "Em reprodução", Modifier.size(18.dp * unit), tint = Color(0xFFFF843D))
-        if (people.size > limit) Hint("+${people.size - limit}", Modifier.padding(horizontal = 6.dp))
+        if (people.size > limit) RoomHint("+${people.size - limit}", Modifier.padding(horizontal = 6.dp))
     }
 }
 
@@ -117,13 +117,13 @@ internal fun RoomCapsule(scale: Float, compact: Boolean, onOpen: () -> Unit) {
 private fun People(rooms: SocialRooms?, party: ActiveParty?) {
     val people = seats(rooms, party)
     if (people.isEmpty()) return
-    Heading("Participantes · ${people.size}")
+    RoomHeading("Participantes · ${people.size}")
     people.forEach { seat ->
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SocialAvatar(seat.person, 33.dp)
             Text(seat.person.displayName, Modifier.weight(1f), color = ProfileWhite, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-            if (seat.host) Hint("Anfitrião")
+            if (seat.host) RoomHint("Anfitrião")
         }
     }
 }
@@ -140,11 +140,11 @@ private fun Friends(rooms: SocialRooms, party: ActiveParty?, modifier: Modifier,
     val canInvite = party?.isHost ?: rooms.host
     LazyColumn(modifier.roomPanel(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (showPeople) item { People(rooms, party) }
-        item { Heading(if (canInvite) "Convidar amigos" else "Amigos mútuos") }
-        if (rooms.offline) item { Hint("Social indisponível. Tentando reconectar…") }
-        if (rooms.problem.isNotBlank()) item { Hint(rooms.problem, color = Color(0xFFFFB6AD)) }
+        item { RoomHeading(if (canInvite) "Convidar amigos" else "Amigos mútuos") }
+        if (rooms.offline) item { RoomHint("Social indisponível. Tentando reconectar…") }
+        if (rooms.problem.isNotBlank()) item { RoomHint(rooms.problem, color = Color(0xFFFFB6AD)) }
         if (rooms.friends.isEmpty() && !rooms.offline) item {
-            Hint(if (rooms.snapshot.isEmpty()) "Carregando amigos…" else "Nenhum amigo mútuo no Trakt.")
+            RoomHint(if (rooms.snapshot.isEmpty()) "Carregando amigos…" else "Nenhum amigo mútuo no Trakt.")
         }
         items(rooms.friends, key = { it.slug }) { friend ->
             val slug = friend.slug.lowercase()
@@ -156,7 +156,7 @@ private fun Friends(rooms: SocialRooms, party: ActiveParty?, modifier: Modifier,
                 Column(Modifier.weight(1f)) {
                     Text(friend.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyMedium, color = ProfileWhite)
-                    Hint(when (status) {
+                    RoomHint(when (status) {
                         "here" -> "Nesta sala"
                         "room" -> "Em outra sala"
                         "watching" -> "Assistindo"
@@ -167,7 +167,7 @@ private fun Friends(rooms: SocialRooms, party: ActiveParty?, modifier: Modifier,
                 }
                 if (canInvite && status != "here") {
                     val pending = slug in sent
-                    Action(if (pending) "Cancelar" else "Convidar", enabled = !rooms.busy) {
+                    RoomAction(if (pending) "Cancelar" else "Convidar", enabled = !rooms.busy) {
                         rooms.act(if (pending) "cancel" else "invite", "slug", slug)
                     }
                 }
@@ -185,17 +185,17 @@ private fun Invite(rooms: SocialRooms, invite: JsonObject, dismiss: Boolean) {
                 NuvioAsyncImage(it, null, Modifier.size(44.dp, 64.dp).clip(ProfileCardShape), contentScale = ContentScale.Crop)
             }
             Column {
-                Heading(invite.str("name") + " convidou você")
-                Hint(invite.str("title").ifBlank { "Sessão em grupo" })
+                RoomHeading(invite.str("name") + " convidou você")
+                RoomHint(invite.str("title").ifBlank { "Sessão em grupo" })
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Action("Aceitar", true, !rooms.busy) { rooms.act("accept", "id", id) }
-            Action("Recusar", enabled = !rooms.busy) { rooms.act("decline", "id", id) }
-            if (dismiss) Action("Depois") { rooms.dismissed += id }
+            RoomAction("Aceitar", true, !rooms.busy) { rooms.act("accept", "id", id) }
+            RoomAction("Recusar", enabled = !rooms.busy) { rooms.act("decline", "id", id) }
+            if (dismiss) RoomAction("Depois") { rooms.dismissed += id }
         }
-        if (dismiss && rooms.problem.isNotEmpty()) Hint(rooms.problem)
-        if (dismiss && rooms.offline) Hint("Não foi possível atualizar o convite. Tente novamente.")
+        if (dismiss && rooms.problem.isNotEmpty()) RoomHint(rooms.problem)
+        if (dismiss && rooms.offline) RoomHint("Não foi possível atualizar o convite. Tente novamente.")
     }
 }
 
@@ -213,26 +213,29 @@ private fun Waiting(rooms: SocialRooms, choose: () -> Unit) {
     }
     Column(Modifier.fillMaxSize().roomPanel(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Heading("Sala de espera")
-            Action(if (rooms.host) "Encerrar" else "Sair", enabled = !rooms.busy) { rooms.act("leave") }
+            RoomHeading("Sala de espera")
+            RoomAction(if (rooms.host) "Encerrar" else "Sair", enabled = !rooms.busy) { rooms.act("leave") }
+        }
+        rooms.groups.firstOrNull { it.str("id") == rooms.activeGroup }?.let {
+            RoomHint(it.str("name") + if (rooms.host) "  ·  Convites enviados aos integrantes" else "")
         }
         val code = rooms.snapshot.str("code")
-        Action(if (copied) "Copiado · $code" else "Copiar código · $code") {
+        RoomAction(if (copied) "Copiado · $code" else "Copiar código · $code") {
             clipboard.setText(AnnotatedString(code)); copied = true
         }
         if (rooms.host) {
-            Hint("Escolha um título para iniciar a reprodução em grupo.")
-            if (rooms.chooseFor == rooms.room) Action("Cancelar início automático") { rooms.chooseFor = "" }
-            else Action("Escolher título", true) { rooms.chooseFor = rooms.room; choose() }
-        } else Hint("Aguardando o anfitrião escolher um título…")
-        Heading("Chat da sala")
+            RoomHint("Escolha um título para iniciar a reprodução em grupo.")
+            if (rooms.chooseFor == rooms.room) RoomAction("Cancelar início automático") { rooms.chooseFor = "" }
+            else RoomAction("Escolher título", true) { rooms.chooseFor = rooms.room; choose() }
+        } else RoomHint("Aguardando o anfitrião escolher um título…")
+        RoomHeading("Chat da sala")
         LazyColumn(Modifier.weight(1f), state = scroll, verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            if (messages.isEmpty()) item { Hint("Conversem aqui enquanto escolhem o que assistir.") }
-            items(messages) { Hint(it.str("name") + "   " + it.str("body"), color = ProfileWhite) }
+            if (messages.isEmpty()) item { RoomHint("Conversem aqui enquanto escolhem o que assistir.") }
+            items(messages) { RoomHint(it.str("name") + "   " + it.str("body"), color = ProfileWhite) }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.weight(1f)) { Input(body, "Escreva uma mensagem", { body = it.take(300) }, ::send) }
-            Action("Enviar", enabled = body.isNotBlank() && !rooms.busy, run = ::send)
+            Box(Modifier.weight(1f)) { RoomInput(body, "Escreva uma mensagem", { body = it.take(300) }, ::send) }
+            RoomAction("Enviar", enabled = body.isNotBlank() && !rooms.busy, run = ::send)
         }
     }
 }
@@ -265,8 +268,8 @@ private fun RoomEntry(rooms: SocialRooms?, state: PartyUiState, joinPlayback: (S
                     Icon(Icons.Default.People, null, tint = ProfileWhite, modifier = Modifier.size(23.dp))
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Heading(if (entering) "Entrar na sala" else "Assistir juntos")
-                    Hint(when {
+                    RoomHeading(if (entering) "Entrar na sala" else "Assistir juntos")
+                    RoomHint(when {
                         rooms == null -> "Conecte o Trakt para criar uma sala e convidar amigos."
                         entering -> "Cole ou digite o código que você recebeu."
                         else -> "Reúna seus amigos e escolham o que assistir."
@@ -277,34 +280,34 @@ private fun RoomEntry(rooms: SocialRooms?, state: PartyUiState, joinPlayback: (S
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.weight(1f)) {
-                        Input(code, "Código da sala", {
+                        RoomInput(code, "Código da sala", {
                             code = it.uppercase().filterNot { c -> c.isWhitespace() || c == '-' }.take(11)
                             rooms?.problem = ""
                         }, ::submit)
                     }
-                    Action("Entrar", true, idle && type != null && (rooms != null || type == PARTY_CODE_LENGTH),
+                    RoomAction("Entrar", true, idle && type != null && (rooms != null || type == PARTY_CODE_LENGTH),
                         Modifier.height(44.dp), ::submit)
                 }
-                if (code.isNotEmpty() && type == null) Hint("Use um código de 6 ou 10 caracteres.")
-                if (type == 10 && rooms == null) Hint("Conecte o Trakt para entrar na sala de espera.")
+                if (code.isNotEmpty() && type == null) RoomHint("Use um código de 6 ou 10 caracteres.")
+                if (type == 10 && rooms == null) RoomHint("Conecte o Trakt para entrar na sala de espera.")
                 Row(Modifier.controllerFocusable(shape = CircleShape) { entering = false }
                     .clip(CircleShape).clickable { entering = false; rooms?.problem = "" }.padding(vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.ArrowBack, null, Modifier.size(16.dp), tint = ProfileMuted)
-                    Hint("Voltar")
+                    RoomHint("Voltar")
                 }
             } else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (rooms != null) Action("Criar sala", true, idle, Modifier.weight(1f).height(44.dp)) {
+                    if (rooms != null) RoomAction("Criar sala", true, idle, Modifier.weight(1f).height(44.dp)) {
                         rooms.act("create")
                     }
-                    Action("Entrar na sala", rooms == null, idle, Modifier.weight(1f).height(44.dp)) {
+                    RoomAction("Entrar na sala", rooms == null, idle, Modifier.weight(1f).height(44.dp)) {
                         entering = true
                         rooms?.problem = ""
                     }
                 }
             }
-            if (rooms?.problem?.isNotEmpty() == true) Hint(rooms.problem, color = Color(0xFFFFB6AD))
+            if (rooms?.problem?.isNotEmpty() == true) RoomHint(rooms.problem, color = Color(0xFFFFB6AD))
         }
         rooms?.incoming?.forEach { Invite(rooms, it, false) }
     }
@@ -340,7 +343,7 @@ internal fun SocialRoomPage(back: () -> Unit, watch: (PartyMedia) -> Unit, choos
         var directory by remember { mutableStateOf(false) }
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (narrow) Action(if (directory) "Voltar à sala" else "Amigos e participantes") { directory = !directory }
+                if (narrow) RoomAction(if (directory) "Voltar à sala" else "Amigos e participantes") { directory = !directory }
                 when {
                     narrow && directory -> Friends(rooms, state.party, Modifier.fillMaxSize(), true)
                     rooms.room.isNotEmpty() && state.party == null -> Waiting(rooms, choose)
@@ -356,7 +359,7 @@ internal fun SocialRoomPage(back: () -> Unit, watch: (PartyMedia) -> Unit, choos
 internal fun BoxScope.RoomOverlay(watch: (PartyMedia) -> Unit) {
     val rooms = LocalSocialRooms.current ?: return
     val state by rooms.services.state.collectAsState()
-    val invite = rooms.incoming.firstOrNull { it.str("id") !in rooms.dismissed }
+    val invite = rooms.incoming.firstOrNull { !rooms.inboxVisible && !it.str("read").toBoolean() && it.str("id") !in rooms.dismissed }
     val ready = rooms.readyMedia?.let { state.party?.media }
     val playback by PartyRepository.playback.collectAsState()
     if (rooms.expanded) {
@@ -368,15 +371,15 @@ internal fun BoxScope.RoomOverlay(watch: (PartyMedia) -> Unit) {
                 .clickable(interactionSource = null, indication = null) {}.padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Heading("Sessão em grupo")
-                    Action("Fechar") { rooms.expanded = false }
+                    RoomHeading("Sessão em grupo")
+                    RoomAction("Fechar") { rooms.expanded = false }
                 }
                 state.party?.let { party ->
                     val live = PartySync.playingElsewhere(party, playback)
                     Column(Modifier.fillMaxWidth().roomPanel(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Hint(if (live) "Assistindo agora" else "Título da sessão", color = Color(0xFFFF914F))
-                        Heading(party.media.displayTitle())
-                        Action(if (live) "Entrar na reprodução" else "Assistir com a sessão",
+                        RoomHint(if (live) "Assistindo agora" else "Título da sessão", color = Color(0xFFFF914F))
+                        RoomHeading(party.media.displayTitle())
+                        RoomAction(if (live) "Entrar na reprodução" else "Assistir com a sessão",
                             primary = true, modifier = Modifier.fillMaxWidth()) {
                             rooms.expanded = false
                             rooms.readyMedia = null
@@ -385,9 +388,9 @@ internal fun BoxScope.RoomOverlay(watch: (PartyMedia) -> Unit) {
                     }
                 }
                 if (rooms.waiting) {
-                    Hint("Sala de espera · " + rooms.snapshot.str("code"))
-                    if (rooms.chooseFor.isNotBlank()) Action("Cancelar início automático") { rooms.chooseFor = "" }
-                    Action(if (rooms.host) "Encerrar sala" else "Sair da sala") {
+                    RoomHint("Sala de espera · " + rooms.snapshot.str("code"))
+                    if (rooms.chooseFor.isNotBlank()) RoomAction("Cancelar início automático") { rooms.chooseFor = "" }
+                    RoomAction(if (rooms.host) "Encerrar sala" else "Sair da sala") {
                         rooms.act("leave") { rooms.expanded = false }
                     }
                 }
@@ -397,9 +400,9 @@ internal fun BoxScope.RoomOverlay(watch: (PartyMedia) -> Unit) {
     } else if (ready != null || (invite != null && rooms.room.isBlank() && state.party == null)) {
         Box(Modifier.align(Alignment.TopEnd).zIndex(19f).padding(top = 66.dp, end = 20.dp).widthIn(max = 365.dp)) {
             if (ready != null) Column(Modifier.roomPanel()) {
-                Heading(ready.title)
-                Action("Assistir com o grupo") { rooms.readyMedia = null; watch(ready) }
-                Action("Depois") { rooms.readyMedia = null }
+                RoomHeading(ready.title)
+                RoomAction("Assistir com o grupo") { rooms.readyMedia = null; watch(ready) }
+                RoomAction("Depois") { rooms.readyMedia = null }
             } else if (invite != null) Invite(rooms, invite, true)
         }
     }

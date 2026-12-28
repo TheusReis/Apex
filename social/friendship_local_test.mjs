@@ -33,6 +33,11 @@ try {
   const worker = async (request) => {
     const { pathname } = new URL(request.url);
     if (pathname === "/functions/v1/social") return handle(request);
+    if (pathname === "/rest/v1/rpc/social_group") {
+      const {p_ticket, p_action, p_data} = await request.json();
+      return Response.json(await scalar("public.social_group($1,$2,$3)",
+        [p_ticket, p_action, JSON.stringify(p_data)]));
+    }
     if (pathname === "/rest/v1/rpc/social_room") {
       const {p_ticket, p_action, p_data} = await request.json();
       return Response.json(await scalar("public.social_room($1,$2,$3)",

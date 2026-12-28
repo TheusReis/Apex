@@ -297,6 +297,16 @@ internal fun PlayerScreenRuntime.BindPartyEffects() {
     BindFriendshipPlayback(partyState.party)
 
     val rooms = com.nuvio.app.LocalSocialRooms.current
+    LaunchedEffect(rooms, rooms?.activeGroup, partyId, key, initialLoadCompleted) {
+        if (rooms == null || rooms.activeGroup.isEmpty() || !initialLoadCompleted || partyId == null) return@LaunchedEffect
+        while (isActive) {
+            delay(15_000)
+            val party = PartyRepository.state.value.party ?: break
+            if (party.isHost && party.media.key == key) {
+                rooms.checkpoint(party.media, playbackSnapshot.positionMs, playbackSnapshot.durationMs)
+            }
+        }
+    }
     LaunchedEffect(rooms, partyId, key, initialLoadCompleted, rooms?.chooseFor, partyState.busy) {
         rooms?.startSelectedTitle(initialLoadCompleted, partyState) { startParty() }
     }

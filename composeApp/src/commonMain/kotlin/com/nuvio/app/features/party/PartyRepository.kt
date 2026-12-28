@@ -153,11 +153,17 @@ object PartyRepository {
             }
         }
 
-    fun leave() {
+    fun leave() = leaveSession(null)
+
+    internal fun leaveRemovedParty(partyId: String) = leaveSession(partyId)
+
+    private fun leaveSession(removedPartyId: String?) {
         scope.launch {
             mutex.withLock {
                 val party = _state.value.party ?: return@withLock
+                if (removedPartyId != null && party.id != removedPartyId) return@withLock
                 stopSession()
+                if (removedPartyId != null) _events.tryEmit(PartyEvent.Removed)
                 runRemote { PartyApi.leave(party.id, deviceId()) }
             }
         }

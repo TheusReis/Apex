@@ -8,6 +8,26 @@ O projeto Nuvio Social em São Paulo usa a referência nihqzetdwhygkggitivy. As 
 
 A aplicação [Nuvio Social](https://developer.trakt.tv/apps/294199) está em desenvolvimento e aceita o titular e até 16 convidados. A versão Windows usa o fluxo de dispositivo em auth.trakt.tv. O build lê TRAKT_CLIENT_ID de local.properties na raiz, sem exigir TRAKT_CLIENT_SECRET no desktop. Não versionar esse arquivo. O redirecionamento registrado é nuvio://auth/trakt. Ao solicitar produção, atualizar o ID público no cliente e na função para o novo aplicativo.
 
+## Grupos permanentes
+
+Aplique [a migração de grupos](supabase/migrations/20261228120000_social_groups.sql) depois de `20261228090000` no projeto Social. O cliente usa o mesmo ticket de sala e a RPC `social_group`. Não é preciso republicar a Edge Function. A sessão rápida continua usando `social_room`.
+
+Todo integrante confirmado pode convidar seus amigos mútuos do Trakt, editar a lista, iniciar uma sala ou entrar na sala ativa. Só o criador pode cancelar convites, remover integrantes ou excluir o grupo. Um convite pendente só mostra o nome do grupo e do criador ao destinatário. Há até 12 vagas por grupo contando convites pendentes, 20 grupos criados por conta e 100 títulos por lista. A sala mantém os limites do serviço de reprodução.
+
+Ao iniciar, os integrantes recebem convites temporários da sala. Entrar por código ou convite da sala não concede acesso ao grupo. A cada 15 segundos o player do anfitrião envia identificadores do último título, nome, temporada, episódio e posição. Não envia URLs de reprodução, cabeçalhos ou dados do provedor ao grupo. Encerrar a sala preserva o grupo. Excluir o grupo remove integrantes, convites de grupo, lista e progresso.
+
+Após as migrações de [remoção](supabase/migrations/20261228150000_social_group_remove_member.sql) e [sessões de grupo](supabase/migrations/20261228170000_social_group_sessions.sql), o criador pode abrir **Integrantes e convites**, selecionar **Remover do grupo** e confirmar. A remoção cancela o convite pendente da sala e mantém a lista e o progresso. Um novo convite aceito cria outro vínculo, protegido de confirmações antigas.
+
+O Social retira a pessoa da sala e bloqueia a reentrada pelo código dessa sala até que ela aceite um novo convite para o grupo. Se o anfitrião sair por remoção, o criador assume a sala se estiver presente. Caso contrário, outro integrante presente assume. Sem integrantes disponíveis, a sala fecha. O cliente atualizado sai da reprodução sincronizada vinculada ao receber a remoção na próxima consulta, normalmente em até três segundos. A reprodução usa um serviço separado e o desligamento depende da conexão do cliente. Sessões rápidas independentes ficam intactas.
+
+A [migração de readmissão](supabase/migrations/20261228190000_social_group_reinvites.sql) registra as remoções por grupo e conta. Somente o criador pode convidar a pessoa removida de volta, mantendo o requisito de amizade mútua no Trakt. A restrição sobrevive ao encerramento da sala, a cancelamentos e a recusas. Ela termina quando a pessoa aceita o convite ou o grupo é excluído. Sair voluntariamente não cria restrição. A migração recupera as remoções ainda registradas nas salas existentes.
+
+A [migração de aparência](supabase/migrations/20261228200000_social_group_appearance.sql) permite ao criador escolher a capa e a foto do grupo em **Personalizar**. O servidor aceita referências do catálogo e rejeita URLs arbitrárias. A lista de integrantes usa as fotos e os avatares do Social. Quando o player informa a duração, o ponto salvo inclui esse valor em milissegundos para a barra de progresso. Registros antigos continuam mostrando o tempo decorrido.
+
+A [caixa de entrada](supabase/migrations/20261228210000_social_inbox.sql) guarda os 50 convites mais recentes por conta. A consulta da sala inclui `unread`. Envie `inbox: true` para receber também o histórico. A ação `inbox_read` recebe em `ids` os UUIDs exibidos separados por vírgula. Marcar como lido preserva o convite. O histórico permanece quando a sessão ou o grupo é excluído. Teste com `deno run -A --config social/deno.json social/inbox_test.mjs`.
+
+Para testar localmente, execute `deno run -A --config social/deno.json social/groups_test.mjs` na raiz e `./scripts/test-social-rooms.ps1` no Windows. Com `NUVIO_GROUP_PREVIEW=1`, o teste desktop também renderiza as capas e os pôsteres do catálogo na demonstração. Os retratos locais opcionais ficam em `build/demo-avatars/avatar-0.png` até `avatar-2.png`.
+
 ## Reprodução em ambiente novo
 
 1. Verificar a franquia disponível em uma organização Free. Criar um projeto vazio para o Social. Confirmar a referência do projeto antes de executar qualquer migração.

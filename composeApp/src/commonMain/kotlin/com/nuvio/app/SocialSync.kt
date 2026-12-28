@@ -66,6 +66,10 @@ internal object SocialSync {
         if (action == "poll" && "feed" in data) post("/rest/v1/rpc/social_room_poll", buildJsonObject {
             put("p_ticket", ticket)
             put("p_data", data)
+        }).jsonObject else if (action.startsWith("group_")) post("/rest/v1/rpc/social_group", buildJsonObject {
+            put("p_ticket", ticket)
+            put("p_action", action)
+            put("p_data", data)
         }).jsonObject else post("/rest/v1/rpc/social_room", buildJsonObject {
             put("p_ticket", ticket)
             put("p_action", action)

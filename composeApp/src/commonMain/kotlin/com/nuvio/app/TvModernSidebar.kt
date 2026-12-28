@@ -362,6 +362,8 @@ internal fun TvModernSidebar(
                             if (tabIcon != null) Icon(tabIcon, null, Modifier.size(19.dp * scale),
                                 tint = if (active) palette.selectedInk else palette.ink)
                             else HtpcAvatar(profileState.activeProfile, 20.dp * scale, describe = false)
+                            if (tab == HtpcTab.Social && rooms?.unread == true)
+                                SocialUnreadDot(Modifier.align(Alignment.TopEnd).padding(4.dp * scale))
                         }
                         if (tab == HtpcTab.Search) {
                             Box(Modifier.width(1.dp).height(18.dp * scale)

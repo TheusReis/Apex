@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
@@ -94,27 +95,46 @@ internal fun SocialTabsFrame(
     feedSelected: Boolean,
     onTab: (Boolean) -> Unit,
     partyContent: (@Composable (() -> Unit) -> Unit)?,
+    groupContent: (@Composable (() -> Unit) -> Unit)? = null,
     content: @Composable ColumnScope.(Boolean) -> Unit,
 ) {
     var inParty by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var inGroups by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val rooms = LocalSocialRooms.current
     LaunchedEffect(rooms?.showOnNextVisit, partyContent != null) {
         if (rooms?.showOnNextVisit == true && partyContent != null) {
+            inGroups = false
             inParty = true
             rooms.showOnNextVisit = false
         }
     }
+    var inInbox by remember(rooms) { mutableStateOf(false) }
+    val groupsSelected = inGroups && groupContent != null
     val selected = inParty && partyContent != null
     LaunchedEffect(partyContent != null) { if (partyContent == null) inParty = false }
     SocialFrame(topChromePadding) { wide ->
-        Text("Social", color = ProfileWhite, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            SocialTab("Feed", !selected && feedSelected) { inParty = false; onTab(true) }
-            SocialTab("Amigos", !selected && !feedSelected) { inParty = false; onTab(false) }
-            if (partyContent != null) SocialTab(stringResource(Res.string.party_title), selected) { inParty = true }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Social", Modifier.weight(1f), color = ProfileWhite, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+            if (rooms != null) InboxButton(rooms.unread, inInbox) { inInbox = !inInbox }
         }
-        if (selected && partyContent != null) {
+        if (inInbox && rooms != null) {
+            SocialInbox(rooms) { inInbox = false }
+            return@SocialFrame
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            SocialTab("Feed", !selected && !groupsSelected && feedSelected) { inGroups = false; inParty = false; onTab(true) }
+            SocialTab("Amigos", !selected && !groupsSelected && !feedSelected) { inGroups = false; inParty = false; onTab(false) }
+            if (groupContent != null) SocialTab("Grupos", groupsSelected) { inGroups = true; inParty = false }
+            if (partyContent != null) SocialTab(when {
+                groupContent == null -> stringResource(Res.string.party_title)
+                rooms?.room?.isNotBlank() == true -> "Sessão atual"
+                else -> "Sessão rápida"
+            }, selected) { inGroups = false; inParty = true }
+        }
+        if (groupsSelected && groupContent != null) {
+            groupContent { inGroups = false; inParty = true }
+        } else if (selected && partyContent != null) {
             CompositionLocalProvider(com.nuvio.app.features.party.LocalSocialParty provides true) {
                 partyContent { inParty = false }
             }
@@ -159,7 +179,17 @@ internal fun SocialBoard(
             panel(close)
         }
     }
-    SocialTabsFrame(topChromePadding, feedSelected, onTab, party) { wide ->
+    val rooms = LocalSocialRooms.current
+    val groups: (@Composable (() -> Unit) -> Unit)? = if (rooms == null || party == null) null else {
+        { openSession ->
+            DisposableEffect(rooms) {
+                onPartyVisibilityChanged(true)
+                onDispose { onPartyVisibilityChanged(false) }
+            }
+            SocialGroupsPage(rooms, onTitle, openSession, friendshipLevels)
+        }
+    }
+    SocialTabsFrame(topChromePadding, feedSelected, onTab, party, groups) { wide ->
         if (!feedSelected) {
             val searching = group == "Buscar"
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -495,5 +525,5 @@ private fun SocialCaption(text: String) {
     Text(text, color = ProfileMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
-private fun Modifier.socialCard() = clip(ProfileCardShape).background(ProfilePanelBrush)
+internal fun Modifier.socialCard() = clip(ProfileCardShape).background(ProfilePanelBrush)
     .border(1.dp, Color.White.copy(alpha = .035f), ProfileCardShape)
