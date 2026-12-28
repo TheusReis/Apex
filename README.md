@@ -1,80 +1,50 @@
-<div align="center">
+# Apex para Windows
 
-  <img src="https://nuvio.tv/assets/nuvio-app-logo-wordmark.webp" alt="Nuvio" width="320" />
+Cliente de mídia para Windows x64 baseado no [Nuvio Desktop](https://github.com/NuvioMedia/NuvioDesktop). Esta versão alfa está em testes.
 
-  <p>
-    A free, open-source media app for Windows, macOS, and Linux.
-    <br />
-    Bring your own sources. Nuvio turns them into a library with artwork, ratings, subtitles, and your place saved on every screen.
-  </p>
+[Baixar o Apex nas versões publicadas](https://github.com/TheusReis/Apex/releases) · [Relatar problema](https://github.com/TheusReis/Apex/issues)
 
-  [Website](https://nuvio.tv) · [GitHub releases](https://github.com/NuvioMedia/NuvioDesktop/releases/latest) · [Support Nuvio](https://nuvio.tv/support)
+## Primeiro acesso
 
-</div>
+1. Instale o arquivo `Apex-Windows-x64-<versão>.msi`. O arquivo `.msi.sig` acompanha o instalador para o atualizador do app.
+2. Entre com uma conta Nuvio para sincronizar a biblioteca e o progresso ou use o modo convidado. Crie seu perfil.
+3. Conecte o Trakt para usar os recursos sociais. Você pode fazer isso depois.
+4. Escolha o padrão do TMDB ou use uma chave pessoal. O Apex não inclui fontes de reprodução. Configure suas próprias fontes autorizadas.
 
-## ⚠️ Alpha Software - Slow Development - Testers Only
+Nos títulos com progresso registrado pelo Social, o relógio laranja mostra quanto falta para atingir 90% de cobertura. Clique nele para conferir os horários sem registro. O final usa a duração do catálogo, que pode variar entre edições. Uma lacuna pode indicar uma falha de sincronização.
 
-Nuvio Desktop is currently in alpha and is intended only for testers. It is under development and is not suitable for daily use.
+## Atualização
 
-Expect breaking changes with every update. Features, settings, stored data, and compatibility may change or stop working without notice. Do not rely on this build as your primary media app, and report any issues you encounter during testing.
+A partir da versão 0.1.54-alpha o Apex consulta as versões deste repositório ao abrir. Quando houver uma versão mais recente, confirme o download no aplicativo. Ele valida o instalador e abre o assistente do Windows. A confirmação do Windows pode ser necessária. Não é preciso entrar no GitHub.
 
-## Get Nuvio Desktop
+O instalador desta fase de testes não tem certificado Authenticode. A assinatura separada é verificada pelo atualizador do Apex. Para a primeira instalação, use o link oficial e confira o SHA-256 publicado.
 
-Download the latest build from [GitHub Releases](https://github.com/NuvioMedia/NuvioDesktop/releases/latest).
+## Desenvolvimento
 
-- Windows: MSI installer
-- macOS: DMG installer
-- Linux: DEB, RPM, Flatpak, or AppImage
+O projeto usa Kotlin Multiplatform, Compose e Gradle. O alvo mantido aqui é o Windows x64. A base inicial corresponde a [Nuvio Desktop 61ffbf9](https://github.com/NuvioMedia/NuvioDesktop/commit/61ffbf9fe212bd64c37b58e6b60d891076bd3d21). Consulte as [instruções originais](README-Nuvio.md) para outras plataformas e os créditos.
 
-## Build from source
-
-```bash
-git clone https://github.com/NuvioMedia/NuvioDesktop.git
-cd NuvioDesktop
-```
-
-### Run the app
-
-```bash
-./gradlew :composeApp:run
-```
-
-On Windows PowerShell:
+Para compilar, use Git LFS, JDK 25, o SDK WebView2 do NuGet, Visual Studio com ferramentas C++ e WiX 3 no PATH. Configure apenas localmente as integrações necessárias em `local.properties`. Consulte `composeApp/build.gradle.kts` e a [documentação do Social](social/README.md). O modo de convidado permite testar a interface sem conta.
 
 ```powershell
-.\gradlew.bat :composeApp:run
+git lfs pull
+.\gradlew.bat :composeApp:desktopTest
+.\gradlew.bat :composeApp:packageReleaseMsi
 ```
 
-### Package the app
+Se o SDK não estiver em `~/.nuget/packages/microsoft.web.webview2`, informe `-Pnuvio.webview2.dir=<pasta-do-SDK>`. Para uma toolchain personalizada, use `-Pnuvio.windows.vcvars.path=<caminho-do-vcvars64.bat>`.
 
-Build a release package for the current host:
+## Publicação pelo mantenedor
 
-```bash
-./gradlew :composeApp:packageReleaseDistributionForCurrentOS
-```
-
-For platform-specific packaging:
-
-Windows PowerShell:
+1. Incremente os dois campos de `composeApp/Configuration/DesktopVersion.properties` e mantenha um número de versão MSI superior ao anterior.
+2. Execute os testes, compile o MSI, confira o conteúdo e registre as alterações na branch `main`. Envie os commits antes de publicar.
+3. Em PowerShell 7.2 ou posterior, com o GitHub CLI autorizado e a chave de lançamento na conta Windows do mantenedor, execute o script abaixo. Sem `-Publish`, ele apenas gera e verifica a assinatura local.
 
 ```powershell
-.\gradlew.bat :composeApp:packageReleaseMsi --rerun-tasks
+.\scripts\apex-release.ps1 -Installer $msi -NotesFile $notas -Publish
 ```
 
-macOS:
+O script usa a chave local protegida pelo Windows em `%LOCALAPPDATA%\ApexRelease\update-key.dpapi`. A chave privada nunca deve ser enviada ao repositório. A perda da chave exige distribuir um novo instalador de confiança manualmente. O script cria um rascunho, confere os arquivos remotos e publica a tag correspondente ao commit. Um push isolado não dispara atualizações.
 
-```bash
-./scripts/build-macos-release-dmgs.sh --package-only
-```
+## Licença
 
-Linux:
-
-```bash
-./gradlew :composeApp:packageReleaseDeb
-```
-
-The shared app is built with Kotlin Multiplatform and Compose Multiplatform.
-
-## License
-
-[GNU General Public License v3.0](./LICENSE)
+[GNU GPL v3](LICENSE). Mantidos os avisos e créditos do projeto original. As alterações desta distribuição incluem a identidade Apex, o primeiro acesso, a interface para TV no Windows, recursos sociais e o atualizador de versões.
