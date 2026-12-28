@@ -62,6 +62,15 @@ internal object SocialSync {
         return response
     }
 
+    suspend fun saveGroupPhoto(ticket: String, group: String, cover: String, bytes: ByteArray?) =
+        post("/functions/v1/social", buildJsonObject {
+            put("action", "save_group_photo")
+            put("ticket", ticket)
+            put("group", group)
+            put("cover", cover)
+            put("photoWebp", bytes?.let { kotlin.io.encoding.Base64.encode(it) })
+        }).jsonObject.str("saved").toBoolean()
+
     suspend fun room(ticket: String, action: String, data: JsonObject) =
         if (action == "poll" && "feed" in data) post("/rest/v1/rpc/social_room_poll", buildJsonObject {
             put("p_ticket", ticket)

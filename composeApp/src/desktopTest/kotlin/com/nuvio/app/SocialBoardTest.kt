@@ -24,6 +24,37 @@ import kotlin.test.assertTrue
 class SocialBoardTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun liveCardCombinesOffPageApexPresenceAndTraktTitleWithoutDuplicates() {
+        val friend = SocialPerson("bia", "Bia", "")
+        val active = mutableStateOf(true)
+        val title = mutableStateOf(false)
+        var visited = ""
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.size(960.dp, 480.dp)) {
+                    SocialBoard(
+                        true, "Amigos mútuos", "", false, emptyList(), emptyList(),
+                        if (title.value) listOf(SocialEvent("bia", "", "Assistindo agora", "Dark", "tt5753856", "series")) else emptyList(),
+                        mapOf("bia" to friend), false, "", rememberLazyListState(),
+                        {}, {}, {}, {}, null, null, { visited = it }, { _, _, _ -> },
+                        apexWatching = if (active.value) listOf("bia") else emptyList(),
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("No player do Apex").assertIsDisplayed()
+        compose.onNodeWithText("Bia").performClick()
+        assertEquals("bia", visited)
+        compose.runOnIdle { title.value = true }
+        compose.onNodeWithText("Bia").assertIsDisplayed()
+        compose.onNodeWithText("Dark").assertIsDisplayed()
+        compose.onNodeWithText("No player do Apex").assertDoesNotExist()
+        compose.runOnIdle { active.value = false }
+        compose.onNodeWithText("Dark").assertIsDisplayed()
+        compose.runOnIdle { title.value = false }
+        compose.onNodeWithText("Ninguém assistindo agora.").assertIsDisplayed()
+    }
+
     @Test
     fun loadingDoesNotMoveTheWatchingCardOrFeed() {
         val busy = mutableStateOf(true)

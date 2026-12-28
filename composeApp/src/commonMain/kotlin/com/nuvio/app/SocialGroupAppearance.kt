@@ -16,23 +16,26 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.controller.controllerFocusable
 import com.nuvio.app.core.ui.NuvioAsyncImage
-import com.nuvio.app.features.cinema.cinemaImageUrl
 import com.nuvio.app.features.profiles.AvatarRepository
 import com.nuvio.app.features.profiles.AvatarPicker
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.*
 
 @Composable
-internal fun GroupAppearance(rooms: SocialRooms, group: JsonObject, close: () -> Unit) {
+internal fun BoxScope.GroupAppearance(rooms: SocialRooms, group: JsonObject, startWithPhoto: Boolean, close: () -> Unit) {
     var cover by remember { mutableStateOf(group.str("cover")) }
     var picture by remember { mutableStateOf(group.str("picture")) }
-    var editingPhoto by remember { mutableStateOf(false) }
+    var pendingPhoto by remember(group.str("id")) { mutableStateOf<ByteArray?>(null) }
+    fun selectPhoto(ref: String) {
+        picture = ref
+        pendingPhoto = null
+    }
+    var editingPhoto by remember { mutableStateOf(startWithPhoto) }
     var query by remember { mutableStateOf("") }
     var search by remember { mutableStateOf("") }
     var results by remember { mutableStateOf(emptyList<ProfileFavorite>()) }
     var hint by remember { mutableStateOf("") }
     val catalog by AvatarRepository.avatars.collectAsState()
-    val preview = JsonObject(group + mapOf("cover" to JsonPrimitive(cover), "picture" to JsonPrimitive(picture)))
     LaunchedEffect(search) {
         if (search.isBlank()) return@LaunchedEffect
         hint = "Buscando…"
@@ -43,51 +46,64 @@ internal fun GroupAppearance(rooms: SocialRooms, group: JsonObject, close: () ->
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { hint = "Não foi possível consultar o catálogo."; search = "" }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        GroupHeader(rooms, preview, hero = true) {
-            ProfileAction("group_save", "Salvar", icon = Icons.Filled.Check, background = ProfileActionBackground.Primary,
-                enabled = !rooms.busy) {
-                rooms.act("group_appearance", "group", group.str("id"), mapOf("cover" to cover, "picture" to picture), done = close)
-            }
-            ProfileAction("group_cancel_edit", "Cancelar", background = ProfileActionBackground.Subtle, action = close)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            RoomAction("Capa", primary = !editingPhoto) { editingPhoto = false }
+    SocialEditDrawer({ if (!rooms.busy) close() }, 440.dp, "group_drawer") {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             RoomAction("Foto do grupo", primary = editingPhoto) { editingPhoto = true }
-            Spacer(Modifier.weight(1f))
-            RoomAction("Restaurar padrão") { if (editingPhoto) picture = "" else cover = "" }
+            RoomAction("Capa", primary = !editingPhoto) { editingPhoto = false }
         }
-        val options = group.roomRows("titles").filter { it.str("media").matches(Regex("tt[0-9]{1,12}")) }
-        if (options.isNotEmpty()) {
-            RoomHeading("Da lista do grupo")
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(options) { title ->
-                    GroupArtChoice(title.str("media"), title.str("name"), editingPhoto, picture, cover) {
-                        if (editingPhoto) picture = it else cover = it
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.fillMaxWidth().height(134.dp).clip(ProfileCardShape).background(ProfileCardSurface),
+                contentAlignment = Alignment.Center) {
+                val art = catalogArt(cover) ?: titleArt(group.obj("progress"), "background")
+                if (art != null) NuvioAsyncImage(art, "Prévia da capa", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                if (editingPhoto) {
+                    Box(Modifier.matchParentSize().background(Color.Black.copy(.42f)))
+                    GroupPicture(picture.ifBlank { cover }, 104.dp, pendingPhoto)
+                }
+            }
+            val custom = if (editingPhoto) picture.isNotBlank() || pendingPhoto != null else cover.isNotBlank()
+            if (custom) ProfileAction("group_restore", "Restaurar padrão", Modifier.align(Alignment.End)) {
+                if (editingPhoto) selectPhoto("") else cover = ""
+            }
+            if (editingPhoto && isDesktop) {
+                TraktPhotoTools(onPhoto = { bytes ->
+                    picture = ""
+                    pendingPhoto = bytes
+                }, openTrakt = {})
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    ProfileTextField("group_art_query", "Buscar filmes e séries", query,
+                        submit = { search = query.trim() }) { query = it.take(100) }
+                }
+                RoomAction("Buscar", enabled = query.isNotBlank()) { search = query.trim() }
+            }
+            if (hint.isNotEmpty()) RoomHint(hint)
+            if (results.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(results) { title ->
+                    GroupArtChoice(requireNotNull(title.image), title.title, editingPhoto, picture, cover) {
+                        if (editingPhoto) selectPhoto(it) else cover = it
                     }
                 }
             }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                ProfileTextField("group_art_query", "Buscar filmes e séries", query,
-                    submit = { search = query.trim() }) { query = it.take(100) }
-            }
-            RoomAction("Buscar", enabled = query.isNotBlank()) { search = query.trim() }
-        }
-        if (hint.isNotEmpty()) RoomHint(hint)
-        if (results.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(results) { title ->
-                GroupArtChoice(requireNotNull(title.image), title.title, editingPhoto, picture, cover) {
-                    if (editingPhoto) picture = it else cover = it
+            if (editingPhoto) {
+                val avatars = catalog.filter { !it.memberOnly && it.id.matches(Regex("[A-Za-z0-9_-]{1,100}")) }
+                if (avatars.isNotEmpty()) {
+                    RoomHeading("Avatares")
+                    AvatarPicker(avatars, picture.removePrefix("avatar:"), { selectPhoto("avatar:" + it.id) })
                 }
             }
         }
-        if (editingPhoto) {
-            val avatars = catalog.filter { !it.memberOnly && it.id.matches(Regex("[A-Za-z0-9_-]{1,100}")) }
-            if (avatars.isNotEmpty()) {
-                RoomHeading("Avatares")
-                AvatarPicker(avatars, picture.removePrefix("avatar:"), { picture = "avatar:" + it.id })
+        if (rooms.problem.isNotBlank()) RoomHint(rooms.problem, color = Color(0xFFFFB6AD))
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
+            ProfileAction("group_cancel_edit", "Cancelar", enabled = !rooms.busy, background = ProfileActionBackground.Subtle, action = close)
+            ProfileAction("group_save", "Salvar", icon = Icons.Filled.Check, background = ProfileActionBackground.Primary,
+                enabled = !rooms.busy) {
+                val upload = pendingPhoto
+                val resetting = picture.isEmpty() && group.str("picture").startsWith("r2:")
+                if (upload != null || resetting) rooms.saveGroupPhoto(group.str("id"), cover, upload, close)
+                else rooms.act("group_appearance", "group", group.str("id"), mapOf("cover" to cover, "picture" to picture), done = close)
             }
         }
     }

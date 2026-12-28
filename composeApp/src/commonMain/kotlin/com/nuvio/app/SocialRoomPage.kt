@@ -171,7 +171,7 @@ private fun Friends(rooms: SocialRooms, party: ActiveParty?, modifier: Modifier,
                     RoomHint(when (status) {
                         "here" -> "Nesta sala"
                         "room" -> "Em outra sala"
-                        "watching" -> "Assistindo"
+                        "watching" -> "No player do Apex"
                         "online" -> "Online"
                         "offline" -> "Offline"
                         else -> "…"

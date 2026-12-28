@@ -115,7 +115,7 @@ internal actual fun TraktPhotoTools(onPhoto: (ByteArray) -> Unit, openTrakt: () 
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SocialButton("Escolher foto ou GIF do computador") { pick() }
-        Text("Ao salvar o perfil, a imagem ficará acessível por link público no Apex.", color = ProfileMuted)
+        Text("Ao salvar, a imagem ficará acessível por link público no Apex.", color = ProfileMuted)
         if (busy) LinearProgressIndicator()
         if (message.isNotEmpty()) Text(message, color = ProfileWhite)
     }

@@ -1,7 +1,7 @@
 // Only the authenticated Trakt user may write to their own profile.
 import { createClient } from "npm:@supabase/supabase-js@2.120.1";
 import { released, verifiedAwards, verifiedCatalog } from "./verified.ts";
-import { avatarConfig, cleanAvatars, storeAvatar, unpackAvatar } from "./avatars.ts";
+import { avatarConfig, cleanAvatars, storeAvatar, unpackAvatar, saveGroupPhoto } from "./avatars.ts";
 const env = (k: string) => Deno.env.get(k)!;
 const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), {
   auth: { persistSession: false },
@@ -239,9 +239,17 @@ export async function handle(req: Request) {
     if (env("SOCIAL_PAUSED") === "true") return json({}, 503);
     if (req.method !== "POST") return json({}, 401);
     const token = req.headers.get("x-trakt-token");
-    if (!token) return json({}, 401);
     if (Number(req.headers.get("content-length")) > 720000) return json({}, 413);
     const input = await req.json();
+    // Group edits share the short-lived room ticket. Both prepare and commit
+    // validate the ticket and creator in SQL. No client-supplied owner or URL.
+    if (input.action === "save_group_photo") {
+      if (typeof input.ticket !== "string" || !uuid.test(input.ticket) ||
+          typeof input.group !== "string" || !uuid.test(input.group)) return json({}, 401);
+      const saved = await saveGroupPhoto(input, rpc);
+      return json({ saved }, saved ? 200 : 403);
+    }
+    if (!token) return json({}, 401);
     if (!["activate", "read", "save", "save_avatar", "sync", "start", "profile_catalog", "profile_covers",
       "friendship_levels", "friendship_session", "friendship_ranking", "room_session", "sync_followers", "feed_events"].includes(input.action)) {
       return json({}, 400);

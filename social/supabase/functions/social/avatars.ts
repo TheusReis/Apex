@@ -106,3 +106,25 @@ export async function storeAvatar(cfg: Config, rpc: Rpc, owner: string, prefs: R
   if (!saved) throw Error("avatar commit");
   return "r2:" + key;
 }
+
+export async function saveGroupPhoto(input: any, rpc: Rpc) {
+  const cfg = avatarConfig();
+  if (!cfg) return false;
+  const { ticket, group, cover } = input;
+  if (typeof cover !== "string" || !/^($|tt[0-9]{1,12}|\/[A-Za-z0-9_-]{1,100}[.](jpg|png|webp))$/.test(cover)) return false;
+  let key: string | null = null;
+  let file: string | null = null;
+  if (input.photoWebp !== null) {
+    const bytes = unpackAvatar(input.photoWebp);
+    if (!bytes) return false;
+    const reservation = await rpc("social_group_photo_prepare", { p_ticket: ticket, p_group: group });
+    if (typeof reservation !== "string") return false;
+    key = reservation;
+    file = String(await objectRequest(cfg, key, bytes));
+  }
+  const saved = await rpc("social_group_photo_commit", {
+    p_ticket: ticket, p_group: group, p_cover: cover, p_id: key, p_file: file,
+  });
+  if (saved) await cleanAvatars(cfg, rpc).catch(() => {});
+  return saved === true;
+}

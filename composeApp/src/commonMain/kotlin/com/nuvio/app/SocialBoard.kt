@@ -159,8 +159,12 @@ internal fun SocialBoard(
     friendshipLevels: Map<String, FriendshipLevel> = emptyMap(),
     partyContent: (@Composable (() -> Unit) -> Unit)? = null,
     onPartyVisibilityChanged: (Boolean) -> Unit = {},
+    apexWatching: List<String> = emptyList(),
 ) {
-    val liveByPerson = watching.associateBy { it.person }
+    val liveByPerson = linkedMapOf<String, LiveActivity>()
+    watching.forEach { liveByPerson[it.person.lowercase()] = LiveActivity(it.person, it) }
+    apexWatching.forEach { slug -> liveByPerson.getOrPut(slug.lowercase()) { LiveActivity(slug, null) } }
+    val live = liveByPerson.values.toList()
     fun person(slug: String) = directory[slug] ?: SocialPerson(slug, "", "")
     val party: (@Composable (() -> Unit) -> Unit)? = partyContent?.let { panel ->
         { close ->
@@ -178,7 +182,7 @@ internal fun SocialBoard(
                 onPartyVisibilityChanged(true)
                 onDispose { onPartyVisibilityChanged(false) }
             }
-            SocialGroupsPage(rooms, onTitle, openSession, friendshipLevels)
+            SocialGroupsPage(rooms, openSession, friendshipLevels)
         }
     }
     SocialTabsFrame(topChromePadding, feedSelected, onTab, party, groups) { wide ->
@@ -218,7 +222,7 @@ internal fun SocialBoard(
                     horizontalPadding = 0.dp, topPadding = 0.dp, bottomPadding = 0.dp,
                     listState = listState, transparentBackground = true, showDesktopScrollbar = false) {
                     if (feedSelected) {
-                        if (!wide) item("live") { SocialWatching(watching, ::person, onPerson) }
+                        if (!wide) item("live") { SocialWatching(live, ::person, onPerson) }
                         if (!busy && events.isEmpty()) item("empty_feed") {
                             SocialEmpty("Nenhuma atividade recente das contas que você segue.")
                         }
@@ -245,7 +249,7 @@ internal fun SocialBoard(
                                 row.forEach { person ->
                                     SocialFriendCard(
                                         person,
-                                        liveByPerson[person.slug],
+                                        liveByPerson[person.slug.lowercase()],
                                         friendshipLevels[person.slug],
                                         Modifier.weight(1f).height(98.dp),
                                     ) { onPerson(person.slug) }
@@ -263,7 +267,7 @@ internal fun SocialBoard(
                 }
                 if (wide && feedSelected) {
                     Box(Modifier.weight(.57f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 42.dp)) {
-                        SocialWatching(watching, ::person, onPerson)
+                        SocialWatching(live, ::person, onPerson)
                     }
                 }
             }
@@ -298,7 +302,7 @@ private fun SocialEmpty(message: String) {
 @Composable
 private fun SocialFriendCard(
     person: SocialPerson,
-    watching: SocialEvent?,
+    watching: LiveActivity?,
     friendship: FriendshipLevel?,
     modifier: Modifier,
     open: () -> Unit,
@@ -342,7 +346,7 @@ private fun SocialFriendCard(
                     }
                 }
                 SocialCaption("@${person.slug}")
-                if (watching != null) SocialCaption("Assistindo a ${watching.name}")
+                if (watching != null) SocialCaption(watching.event?.let { "Assistindo a ${it.name}" } ?: "No player do Apex")
             }
         }
         Box(
@@ -354,17 +358,19 @@ private fun SocialFriendCard(
     }
 }
 
+private data class LiveActivity(val slug: String, val event: SocialEvent?)
+
 @Composable
-private fun SocialWatching(rows: List<SocialEvent>, person: (String) -> SocialPerson, onPerson: (String) -> Unit) {
+private fun SocialWatching(rows: List<LiveActivity>, person: (String) -> SocialPerson, onPerson: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().testTag("social_watching_card").socialCard().padding(horizontal = 13.dp, vertical = 12.dp)) {
         Text("Assistindo agora", color = ProfileWhite, style = MaterialTheme.typography.titleMedium)
         if (rows.isEmpty()) {
             Text("Ninguém assistindo agora.", Modifier.padding(top = 10.dp), color = ProfileMuted,
                 style = MaterialTheme.typography.bodySmall)
         }
-        rows.forEachIndexed { index, event ->
+        rows.forEachIndexed { index, activity ->
             if (index > 0) HorizontalDivider(color = ProfileWhite.copy(alpha = .08f))
-            val author = person(event.person)
+            val author = person(activity.slug)
             val open = { onPerson(author.slug) }
             val interactions = remember(author.slug) { MutableInteractionSource() }
             val hovered by interactions.collectIsHoveredAsState()
@@ -379,9 +385,9 @@ private fun SocialWatching(rows: List<SocialEvent>, person: (String) -> SocialPe
                 SocialAvatar(author, 32.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     SocialTitle(author.displayName)
-                    SocialCaption(event.name)
+                    SocialCaption(activity.event?.name ?: "No player do Apex")
                 }
-                SocialArtwork(event, 58.dp)
+                activity.event?.let { SocialArtwork(it, 58.dp) }
             }
         }
     }

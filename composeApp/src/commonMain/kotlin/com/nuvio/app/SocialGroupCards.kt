@@ -4,7 +4,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -49,7 +48,7 @@ internal fun catalogArt(ref: String, type: String = "background"): String? = whe
 }
 
 @Composable
-private fun titleArt(item: JsonObject, type: String): String? {
+internal fun titleArt(item: JsonObject, type: String): String? {
     val media = item.str("media")
     catalogArt(media, type)?.let { return it }
     val kind = item.str("kind")
@@ -95,14 +94,15 @@ private fun GroupFaces(rooms: SocialRooms, members: List<JsonObject>) {
 }
 
 @Composable
-internal fun GroupPicture(ref: String, size: Dp) {
+internal fun GroupPicture(ref: String, size: Dp, preview: ByteArray? = null) {
     val avatars by AvatarRepository.avatars.collectAsState()
     val url = if (ref.startsWith("avatar:")) avatars.firstOrNull { it.id == ref.removePrefix("avatar:") }
-        ?.let(::avatarImageUrl) else catalogArt(ref)
+        ?.let(::avatarImageUrl) else SocialSync.photoUrl(ref) ?: catalogArt(ref)
     Box(Modifier.size(size).clip(CircleShape).background(ProfileDrawerSurface)
         .border(1.dp, Color.White.copy(.25f), CircleShape), contentAlignment = Alignment.Center) {
         Icon(Icons.Filled.People, null, Modifier.size(size * .5f), tint = ProfileWhite)
-        if (url != null) NuvioAsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (preview != null || url != null) NuvioAsyncImage(preview ?: url, "Foto do grupo", Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop, desktopAnimation = com.nuvio.app.core.ui.NuvioDesktopAnimation.Always)
     }
 }
 
@@ -117,7 +117,8 @@ private fun Modifier.groupClickable(id: String, label: String, open: () -> Unit)
 
 @Composable
 internal fun GroupHeader(rooms: SocialRooms, group: JsonObject, open: (() -> Unit)? = null,
-    hero: Boolean = false, actions: @Composable RowScope.() -> Unit = {}) {
+    hero: Boolean = false, editPhoto: (() -> Unit)? = null,
+    controls: @Composable RowScope.() -> Unit = {}, actions: @Composable RowScope.() -> Unit = {}) {
     val members = group.roomRows("members").filter { it.yes("accepted") }
     val live = group.str("room").isNotBlank()
     val title = group.str("name")
@@ -135,7 +136,10 @@ internal fun GroupHeader(rooms: SocialRooms, group: JsonObject, open: (() -> Uni
         }
         Column(Modifier.fillMaxWidth().padding(if (hero) 22.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(15.dp)) {
-                GroupPicture(picture, if (hero) 68.dp else 54.dp)
+                val photoClick = if (editPhoto == null) Modifier else Modifier
+                    .controllerFocusable(shape = CircleShape, selectLabel = "Alterar foto do grupo", onSelect = editPhoto)
+                    .testTag("group_edit_photo").clip(CircleShape).clickable(onClickLabel = "Alterar foto do grupo", onClick = editPhoto)
+                Box(photoClick) { GroupPicture(picture, if (hero) 68.dp else 54.dp) }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text(title, color = ProfileWhite, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         style = if (hero) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge)
@@ -149,6 +153,7 @@ internal fun GroupHeader(rooms: SocialRooms, group: JsonObject, open: (() -> Uni
                     if (live) RoomHint(group.str("title").let { if (it.isBlank()) "Sala de espera aberta" else "Assistindo agora  ·  $it" },
                         color = ProfileWhite)
                 }
+                if (hero) Row(Modifier.align(Alignment.Top), horizontalArrangement = Arrangement.spacedBy(6.dp), content = controls)
                 if (open != null) Box(Modifier.size(32.dp).background(Color.Black.copy(.55f), CircleShape),
                     contentAlignment = Alignment.Center) {
                     Icon(if (live) Icons.Filled.PlayArrow else Icons.Outlined.ChevronRight, null, tint = ProfileWhite)
@@ -183,49 +188,5 @@ internal fun GroupResume(progress: JsonObject, enabled: Boolean, resume: () -> U
         }
         ProfileAction("group_resume", "Retomar", Modifier.padding(end = 14.dp), icon = Icons.Filled.PlayArrow,
             enabled = enabled, background = ProfileActionBackground.Subtle, action = resume)
-    }
-}
-
-@Composable
-internal fun GroupShelf(titles: List<JsonObject>, canPlay: Boolean, idle: Boolean,
-    onPlay: (JsonObject) -> Unit, onTitle: (String,String,String) -> Unit, remove: (JsonObject) -> Unit) {
-    var menu by remember { mutableStateOf<JsonObject?>(null) }
-    var confirm by remember { mutableStateOf(false) }
-    val style = rememberPosterCardStyleUiState()
-    val width = style.widthDp.coerceIn(116, 160)
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(13.dp), contentPadding = PaddingValues(4.dp)) {
-        items(titles, key = { it.str("kind") + ":" + it.str("media") }) { item ->
-            val title = item.str("name")
-            val poster = titleArt(item, "poster")
-            val openOptions = { menu = item; confirm = false }
-            Column(Modifier.width(width.dp)) {
-                NuvioPosterCard(title, poster, modifier = Modifier.testTag("group_poster_" + item.str("media")),
-                    basePosterWidthDp = width, showTitleBelow = false, onClick = openOptions, onLongClick = openOptions)
-                Row(verticalAlignment = Alignment.Top) {
-                    Text(title, Modifier.weight(1f).padding(top = 6.dp), color = ProfileWhite,
-                        style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    ProfileAction("group_options_${item.str("kind")}_${item.str("media")}", "Opções de $title",
-                        icon = Icons.Filled.MoreHoriz, iconOnly = true, action = openOptions)
-                }
-            }
-        }
-    }
-    menu?.takeIf { it in titles }?.let { item ->
-        fun close() { menu = null; confirm = false }
-        DialogSurface(::close, title = item.str("name")) {
-            if (confirm) {
-                RoomHint("Remover este título da lista de todos os integrantes?")
-                DialogButtons {
-                    DialogButton("Cancelar", ::close)
-                    DialogButton("Remover", { close(); remove(item) }, enabled = idle, style = DialogButtonStyle.Destructive)
-                }
-            } else {
-                DialogButton("Assistir juntos", { close(); onPlay(item) }, Modifier.fillMaxWidth(), enabled = canPlay,
-                    style = DialogButtonStyle.Primary)
-                DialogButton("Ver detalhes", { close(); onTitle(item.str("kind"), item.str("media"), item.str("name")) },
-                    Modifier.fillMaxWidth())
-                DialogButton("Remover da lista", { confirm = true }, Modifier.fillMaxWidth(), enabled = idle)
-            }
-        }
     }
 }

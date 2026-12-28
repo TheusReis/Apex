@@ -111,7 +111,6 @@ internal fun SocialScreen(
         val pageKey = SocialPageKey(path, page, if (search) submittedQuery else "")
         val content = remember(board, pageKey) { board.page(pageKey) }
         val people = content.people
-        val directory = remember(people) { people.associateBy { it.slug } }
         val rooms = LocalSocialRooms.current
         val catalog by com.nuvio.app.features.profiles.AvatarRepository.avatars.collectAsState()
         var partyVisible by remember { mutableStateOf(false) }
@@ -121,6 +120,23 @@ internal fun SocialScreen(
             onDispose { if (boardActive) rooms?.board(false) }
         }
         val statuses = rooms?.directorySnapshot
+        val mutual = rooms?.friends.orEmpty()
+        val apexWatching = remember(mutual, statuses, rooms?.offline) {
+            if (rooms?.offline == true) emptyList()
+            else mutual.filter { statuses?.obj(it.slug.lowercase())?.str("status") == "watching" }
+        }
+        // The activity feed is paged. Live Apex presence covers all mutual friends.
+        val directory = remember(people, feed, apexWatching) {
+            (if (feed) people + apexWatching else people).distinctBy { it.slug.lowercase() }.associateBy { it.slug }
+        }
+        val liveUsers = directory.values.toList()
+        val activeSlugs = remember(liveUsers, apexWatching) {
+            val keys = apexWatching.mapTo(mutableSetOf()) { it.slug.lowercase() }
+            liveUsers.mapNotNull { it.slug.takeIf { slug -> slug.lowercase() in keys } }
+        }
+        LaunchedEffect(board, boardActive, liveUsers) {
+            if (boardActive) liveUsers.forEach { user -> launch { board.monitor(user) } }
+        }
         var searchAvatar by remember(content) { mutableStateOf<Pair<String, String>?>(null) }
         val portraits = remember(directory, statuses, catalog, searchAvatar) {
             directory.mapValues { (slug, person) ->
@@ -269,7 +285,6 @@ internal fun SocialScreen(
                             } catch (e: CancellationException) { throw e }
                             catch (_: Exception) { /* Keep the last confirmed levels. */ }
                         }
-                        users.forEach { user -> launch { board.monitor(user) } }
                         if (feed) {
                             board.trackFeed(content)
                             delay(content.feed.remaining)
@@ -450,7 +465,8 @@ internal fun SocialScreen(
                 people = people.map { portraits[it.slug] ?: it },
                 friendshipLevels = content.levels,
                 events = content.events,
-                watching = board.liveEvents(people),
+                watching = board.liveEvents(liveUsers),
+                apexWatching = activeSlugs,
                 onPartyVisibilityChanged = { partyVisible = it },
                 directory = portraits,
                 busy = busy && content.events.isEmpty(),

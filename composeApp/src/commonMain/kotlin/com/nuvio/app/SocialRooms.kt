@@ -197,6 +197,26 @@ internal class SocialRooms(
         }
     }
 
+    fun saveGroupPhoto(id: String, cover: String, bytes: ByteArray?, close: () -> Unit) {
+        if (!current || busy || id != selectedGroup) return
+        busy = true
+        problem = ""
+        scope.launch {
+            try {
+                // Keep polling the room while the image is transferred.
+                var activeTicket = ""
+                guarded { if (request("poll")) activeTicket = ticket }
+                if (activeTicket.isBlank() || !current || id != selectedGroup) return@launch
+                check(SocialSync.saveGroupPhoto(activeTicket, id, cover, bytes))
+                if (!current) return@launch
+                refreshGroups()
+                if (id == selectedGroup) close()
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { problem = "Não foi possível salvar a foto do grupo. Tente novamente." }
+            finally { busy = false }
+        }
+    }
+
     suspend fun groupArtwork(query: String) = fetchProfileCatalog(profile, user, query)
 
     fun checkpoint(media: PartyMedia, position: Long, duration: Long = 0) {

@@ -65,7 +65,7 @@ class SocialRoomsTest {
         ],"groups":[
             {"id":"1","name":"Cinema de sexta","owner":true,"accepted":true,"cover":"tt0816692","picture":"tt1375666",
              "members":[{"name":"Ana","self":true,"owner":true,"accepted":true,"online":true},
-              {"name":"Bia","memberId":"b","accepted":true,"online":true},{"name":"João","memberId":"j","accepted":true}],
+              {"name":"Bia","memberId":"b","accepted":true,"online":true},{"name":"João","memberId":"j","accepted":true},{"name":"Pedro","accepted":false}],
              "progress":{"name":"Dark","media":"tt5753856","kind":"series","season":2,"episode":5,"position":"1934000","duration":"3300000"},
              "titles":[{"kind":"movie","media":"tt1160419","name":"Duna"},
                        {"kind":"series","media":"tt0944947","name":"Game of Thrones"},
@@ -87,7 +87,7 @@ class SocialRoomsTest {
                 CompositionLocalProvider(LocalSocialRooms provides rooms, LocalDemoPortraits provides portraits) {
                     Box(Modifier.size(1140.dp, 874.dp).testTag("groups")) {
                         SocialTabsFrame(HtpcChromeHeight, true, {}, partyContent = { SocialRoomPage(it, {}, {}) },
-                            groupContent = { SocialGroupsPage(rooms, { _,_,_ -> }, it, mapOf("bia" to FriendshipLevel(108000000, 6), "joão" to FriendshipLevel(270000000, 15))) }) {}
+                            groupContent = { SocialGroupsPage(rooms, it, mapOf("bia" to FriendshipLevel(108000000, 6), "joão" to FriendshipLevel(270000000, 15))) }) {}
                         var tab by remember { mutableStateOf(HtpcTab.Social) }
                         val search = remember { com.nuvio.app.features.search.DockSearchState(mutableStateOf("")) }
                         TvModernSidebar(tab, { tab = it }, collapseAfterMillis = 120_000, dockSearch = search)
@@ -135,16 +135,16 @@ class SocialRoomsTest {
         compose.onNodeWithTag("social_group_card_1").performClick()
         compose.onNodeWithText("Retomar").assertIsDisplayed()
         capture("group-detail")
-        val poster = if (preview) "tt1160419" else "demo1160419"
-        compose.onNodeWithTag("group_poster_$poster").performTouchInput { click() }
-        compose.onNodeWithText("Ver detalhes").assertIsDisplayed().performClick()
-        compose.onNodeWithContentDescription("Opções de Duna").performScrollTo()
-            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
-        compose.onNodeWithText("Remover da lista").performClick()
-        compose.onNodeWithText("Cancelar").performClick()
-        compose.onNodeWithText("Integrantes e convites").performScrollTo()
-        compose.onNodeWithText("Integrantes e convites").performClick()
+        compose.onNodeWithText("Lista do grupo").assertDoesNotExist()
+        compose.onNodeWithText("Adicionar título").assertDoesNotExist()
+        compose.onNodeWithText("Integrantes").performClick()
+        compose.onNodeWithText("Convites pendentes · 1").assertIsDisplayed()
         capture("group-people")
+        compose.onNodeWithContentDescription("Opções de Pedro").performScrollTo().performClick()
+        compose.onNodeWithText("Cancelar convite").performClick()
+        compose.onNodeWithText("Convidar amigos").performClick()
+        compose.onNodeWithText("Convidar amigos mútuos").assertIsDisplayed()
+        compose.onNodeWithText("Voltar").performClick()
         compose.onNodeWithContentDescription("Opções de Bia").performClick()
         compose.onNodeWithText("Remover do grupo").performClick()
         compose.onNodeWithText("Remover Bia do grupo?").assertIsDisplayed()
@@ -154,9 +154,38 @@ class SocialRoomsTest {
         compose.onNodeWithText("Cancelar").performClick()
         compose.onNodeWithContentDescription("Opções de Bia").assertIsDisplayed()
         compose.onNodeWithText("Voltar").performClick()
+        compose.onNodeWithContentDescription("Opções do grupo").performClick()
+        compose.onNodeWithText("Excluir grupo").performClick()
+        compose.onNodeWithText("Excluir").assertIsDisplayed()
+        compose.onNodeWithText("Cancelar").performClick()
+        compose.onNodeWithContentDescription("Opções do grupo").performClick()
         compose.onNodeWithText("Personalizar").performClick()
         if (preview) capture("group-appearance")
         compose.onNodeWithText("Foto do grupo").performClick()
+        compose.onNodeWithText("Escolher foto ou GIF do computador").assertIsDisplayed()
+        capture("group-local-photo")
+        compose.onNodeWithText("Restaurar padrão").performClick()
+        compose.onNodeWithText("Cancelar").performClick()
+        compose.onNodeWithContentDescription("Alterar capa").performClick()
+        compose.onNodeWithText("Restaurar padrão").assertIsDisplayed()
+        compose.onNodeWithText("Cancelar").performClick()
+        compose.onNodeWithTag("group_edit_photo").performClick()
+        compose.onNodeWithText("Escolher foto ou GIF do computador").assertIsDisplayed()
+        compose.onNodeWithText("Cancelar").performClick()
+        compose.onNodeWithText("Meus grupos").performClick()
+        compose.onNodeWithTag("social_group_card_2").performClick()
+        compose.onNodeWithText("Entrar na sessão").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Alterar capa").assertDoesNotExist()
+        compose.onNodeWithTag("group_edit_photo").assertDoesNotExist()
+        compose.onNodeWithText("Integrantes").performClick()
+        compose.onNodeWithText("Convidar amigos").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Opções de Bia").assertDoesNotExist()
+        compose.onNodeWithText("Voltar").performClick()
+        compose.onNodeWithContentDescription("Opções do grupo").performClick()
+        compose.onNodeWithText("Personalizar").assertDoesNotExist()
+        compose.onNodeWithText("Excluir grupo").assertDoesNotExist()
+        compose.onNodeWithText("Sair do grupo").performClick()
+        compose.onNodeWithText("Sair deste grupo?").assertIsDisplayed()
         compose.onNodeWithText("Cancelar").performClick()
         compose.onNodeWithText("Sessão rápida").performClick()
         compose.onNodeWithText("Criar sala").assertIsDisplayed()

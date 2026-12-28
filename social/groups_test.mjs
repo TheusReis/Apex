@@ -71,6 +71,25 @@ try {
   assert.equal((await act(b, "start")).error, "membership");
   await act(b, "accept");
   const members = (await act(a, "list")).groups[0].members;
+  const reserve = (t) => scalar("public.social_group_photo_prepare($1,$2)", t, group);
+  const commit = (t, key) =>
+    scalar("public.social_group_photo_commit($1,$2,'tt123',$3,'imagekit-file')", t, group, key);
+  await assert.rejects(reserve(a));
+  await db.exec("reset role; set role service_role");
+  assert.equal(await reserve(b), null);
+  const key = await reserve(a);
+  assert.ok(key);
+  assert.equal(await reserve(a), null);
+  assert.equal(await commit(b, key), false);
+  assert.equal(await commit(a, key), true);
+  assert.equal(await commit(a, key), false);
+  assert.equal((await act(b, "list")).groups[0].picture, "r2:" + key);
+  assert.equal((await act(a, "appearance", { picture: "r2:" + crypto.randomUUID() })).error, "appearance");
+  assert.equal((await act(a, "appearance", { picture: "r2:" + key, cover: "tt1" })).groups[0].picture, "r2:" + key);
+  assert.equal(await scalar("(select count(*)::int from social_imagekit_due() where object_id=$1)", key), 0);
+  await act(a, "appearance", {picture: ""});
+  assert.equal(await scalar("(select count(*)::int from social_imagekit_due() where object_id=$1)", key), 1);
+  await db.exec("reset role; set role anon");
   const appearance = { cover: "tt0816692", picture: "avatar:catalog-3" };
   assert.equal((await act(b, "appearance", appearance)).error, "owner");
   assert.equal((await act(a, "appearance", {cover:"https://example.org/image.jpg"})).error, "appearance");

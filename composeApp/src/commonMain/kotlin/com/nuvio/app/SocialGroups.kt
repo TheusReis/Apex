@@ -2,7 +2,6 @@ package com.nuvio.app
 
 import androidx.compose.foundation.*
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import com.nuvio.app.core.ui.Menu
 import com.nuvio.app.core.ui.MenuItem
@@ -19,25 +18,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.PlatformBackHandler
 import com.nuvio.app.features.party.PartyMedia
-import io.ktor.http.encodeURLParameter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonPrimitive
 
 @Composable
-internal fun SocialGroupsPage(rooms: SocialRooms, onTitle: (String,String,String) -> Unit, openSession: () -> Unit,
+internal fun SocialGroupsPage(rooms: SocialRooms, openSession: () -> Unit,
     levels: Map<String, FriendshipLevel> = emptyMap()) {
     val id = rooms.selectedGroup
     val group = rooms.groups.firstOrNull { it.str("id") == id && it.yes("accepted") }
     var mode by remember(rooms, id) { mutableStateOf("") }
+    var editing by remember(rooms, id) { mutableStateOf<String?>(null) }
     var removing by remember(rooms, id) { mutableStateOf("") }
     var name by remember(rooms) { mutableStateOf("") }
     val catalog by AvatarRepository.avatars.collectAsState()
     val memberSlugs = group?.roomRows("members").orEmpty().filter { it.yes("accepted") && !it.yes("self") }
         .map { it.groupAliases().firstOrNull() ?: it.str("name").lowercase() }
-    if (mode == "people" && group != null) DisposableEffect(rooms, id) {
+    if ((mode == "people" || mode == "invite") && group != null) DisposableEffect(rooms, id) {
         rooms.directory(true)
         onDispose { rooms.directory(false) }
     }
@@ -52,13 +50,21 @@ internal fun SocialGroupsPage(rooms: SocialRooms, onTitle: (String,String,String
     val idle = !rooms.busy && !state.busy
     fun back() {
         rooms.problem = ""
+        if (editing != null) {
+            editing = null
+            return
+        }
+        if (mode == "invite") {
+            mode = "people"
+            return
+        }
         if (removing.isNotEmpty()) {
             removing = ""
             return
         }
         if (mode.isNotEmpty()) mode = "" else rooms.selectedGroup = ""
     }
-    PlatformBackHandler(mode.isNotEmpty() || id.isNotEmpty(), ::back)
+    PlatformBackHandler(mode.isNotEmpty() || id.isNotEmpty()) { if (editing == null || !rooms.busy) back() }
     LaunchedEffect(rooms, id) {
         while (true) {
             rooms.refreshGroups()
@@ -69,133 +75,151 @@ internal fun SocialGroupsPage(rooms: SocialRooms, onTitle: (String,String,String
         if (name.isNotBlank() && idle) rooms.act("group_create", "name", name.trim()) { name = "" }
     }
     val scroll = key(id, mode) { rememberLazyListState() }
-    LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (rooms.offline || rooms.problem.isNotBlank()) item {
-            RoomHint(if (rooms.offline) "Grupos indisponíveis. Tentando reconectar…" else rooms.problem, color = Color(0xFFFFB6AD))
-        }
-        if (group == null) {
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.weight(1f)) { RoomHeading("Meus grupos") }
-                    if (mode != "create") ProfileAction("group_new", "Criar grupo", icon = Icons.Filled.Add,
-                        background = ProfileActionBackground.Primary) { mode = "create" }
-                }
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (rooms.offline || (editing == null && rooms.problem.isNotBlank())) item {
+                RoomHint(if (rooms.offline) "Grupos indisponíveis. Tentando reconectar…" else rooms.problem, color = Color(0xFFFFB6AD))
             }
-            if (mode == "create") item {
-                Row(Modifier.fillMaxWidth().roomPanel(), horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { RoomInput(name, "Nome do grupo", { name = it.take(48) }, ::create) }
-                    RoomAction("Cancelar", run = ::back)
-                    RoomAction("Criar", true, idle && name.isNotBlank(), run = ::create)
-                }
-            }
-            if (rooms.groups.isEmpty() && !rooms.offline) item {
-                RoomHint(if (rooms.groupsLoaded) "Crie um grupo para reunir amigos, escolher títulos e retomar sessões juntos."
-                    else "Carregando grupos…")
-            }
-            items(rooms.groups, key = { it.str("id") }) { entry ->
-                val target = entry.str("id")
-                if (entry.yes("accepted")) {
-                    GroupHeader(rooms, entry, open = { rooms.problem = ""; rooms.selectedGroup = target })
-                } else {
-                    GroupHeader(rooms, entry) {
-                        RoomAction("Recusar", enabled = idle) { rooms.act("group_leave", "group", target) }
-                        RoomAction("Aceitar", true, idle) { rooms.act("group_accept", "group", target) }
+            if (group == null) {
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.weight(1f)) { RoomHeading("Meus grupos") }
+                        if (mode != "create") ProfileAction("group_new", "Criar grupo", icon = Icons.Filled.Add,
+                            background = ProfileActionBackground.Primary) { mode = "create" }
                     }
                 }
-            }
-        } else {
-            val owner = group.yes("owner")
-            val live = group.str("room")
-            val free = rooms.room.isEmpty() && state.party == null
-            val here = live.isNotEmpty() && live == rooms.room
-            val members = group.roomRows("members")
-            item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ProfileAction("group_back", if (mode.isEmpty()) "Meus grupos" else "Voltar",
-                        icon = Icons.AutoMirrored.Filled.ArrowBack, action = ::back)
-                    Spacer(Modifier.weight(1f))
-                    if (mode.isEmpty() && owner) ProfileAction("group_edit", "Personalizar", icon = Icons.Outlined.Edit) { mode = "edit" }
-                }
-            }
-            if (mode.isEmpty()) item {
-                GroupHeader(rooms, group, hero = true) {
-                    ProfileAction("group_play", when {
-                        here -> "Abrir sessão"
-                        live.isNotBlank() -> "Entrar na sessão"
-                        else -> "Assistir juntos"
-                    }, icon = Icons.Filled.PlayArrow, background = ProfileActionBackground.Primary,
-                        enabled = idle && (free || here)) {
-                        if (here) openSession()
-                        else rooms.act(if (live.isBlank()) "group_start" else "group_join", "group", id, done = openSession)
+                if (mode == "create") item {
+                    Row(Modifier.fillMaxWidth().roomPanel(), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { RoomInput(name, "Nome do grupo", { name = it.take(48) }, ::create) }
+                        RoomAction("Cancelar", run = ::back)
+                        RoomAction("Criar", true, idle && name.isNotBlank(), run = ::create)
                     }
-                    ProfileAction("group_people", "Integrantes e convites", icon = Icons.Filled.People,
-                        background = ProfileActionBackground.Subtle) { mode = "people" }
                 }
-            }
-            if (mode == "edit" && owner) {
-                item { GroupAppearance(rooms, group, ::back) }
-                return@LazyColumn
-            }
-            if (!free && !here) item { RoomHint("Saia da sessão atual para participar com este grupo.") }
-            if (mode == "people") {
-                item { RoomHeading(group.str("name") + "  ·  Integrantes e convites") }
-                itemsIndexed(members) { index, member ->
-                    val person = groupPerson(member, rooms)
-                    val level = memberLevels[person.slug.lowercase()] ?: member.groupAliases().firstNotNullOfOrNull { memberLevels[it] }
-                    val memberId = member.str("memberId")
-                    val canRemove = owner && memberId.isNotBlank() && member.yes("accepted") &&
-                        !member.yes("owner") && !member.yes("self")
-                    if (canRemove && removing == memberId) {
-                        Column(Modifier.fillMaxWidth().roomPanel(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            RoomHeading("Remover ${member.str("name")} do grupo?")
-                            RoomHint("A pessoa também sai da sessão do grupo. Só você poderá convidá-la de volta. Os títulos e o progresso ficam salvos.")
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                RoomAction("Cancelar", enabled = idle, run = ::back)
-                                RoomAction("Confirmar remoção", enabled = idle) {
-                                    rooms.act("group_remove_member", "group", id, mapOf("memberId" to memberId)) {
-                                        removing = ""
+                if (rooms.groups.isEmpty() && !rooms.offline) item {
+                    RoomHint(if (rooms.groupsLoaded) "Crie um grupo para reunir amigos, escolher títulos e retomar sessões juntos."
+                        else "Carregando grupos…")
+                }
+                items(rooms.groups, key = { it.str("id") }) { entry ->
+                    val target = entry.str("id")
+                    if (entry.yes("accepted")) {
+                        GroupHeader(rooms, entry, open = { rooms.problem = ""; rooms.selectedGroup = target })
+                    } else {
+                        GroupHeader(rooms, entry) {
+                            RoomAction("Recusar", enabled = idle) { rooms.act("group_leave", "group", target) }
+                            RoomAction("Aceitar", true, idle) { rooms.act("group_accept", "group", target) }
+                        }
+                    }
+                }
+            } else {
+                val owner = group.yes("owner")
+                val live = group.str("room")
+                val free = rooms.room.isEmpty() && state.party == null
+                val here = live.isNotEmpty() && live == rooms.room
+                val members = group.roomRows("members")
+                item {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ProfileAction("group_back", if (mode.isEmpty()) "Meus grupos" else "Voltar",
+                            icon = Icons.AutoMirrored.Filled.ArrowBack, action = ::back)
+                        if (mode == "people") {
+                            Spacer(Modifier.weight(1f))
+                            ProfileAction("group_invite", "Convidar amigos", icon = Icons.Filled.PersonAdd,
+                                background = ProfileActionBackground.Primary) { mode = "invite" }
+                        }
+                    }
+                }
+                if (mode.isEmpty()) item {
+                    val editPhoto: (() -> Unit)? = if (owner) ({ editing = "photo" }) else null
+                    GroupHeader(rooms, group, hero = true, editPhoto = editPhoto, controls = {
+                        if (owner) ProfileAction("group_cover", "Alterar capa", icon = Icons.Filled.PhotoCamera,
+                            iconOnly = true, background = ProfileActionBackground.Subtle) { editing = "cover" }
+                        Box {
+                            var expanded by remember { mutableStateOf(false) }
+                            ProfileAction("group_options", "Opções do grupo", icon = Icons.Filled.MoreHoriz,
+                                iconOnly = true, background = ProfileActionBackground.Subtle) { expanded = true }
+                            Menu(expanded, { expanded = false }) {
+                                if (owner) MenuItem("Personalizar", { expanded = false; editing = "cover" })
+                                MenuItem(if (owner) "Excluir grupo" else "Sair do grupo", {
+                                    expanded = false
+                                    mode = "leave"
+                                })
+                            }
+                        }
+                    }) {
+                        ProfileAction("group_play", when {
+                            here -> "Abrir sessão"
+                            live.isNotBlank() -> "Entrar na sessão"
+                            else -> "Assistir juntos"
+                        }, icon = Icons.Filled.PlayArrow, background = ProfileActionBackground.Primary,
+                            enabled = idle && (free || here)) {
+                            if (here) openSession()
+                            else rooms.act(if (live.isBlank()) "group_start" else "group_join", "group", id, done = openSession)
+                        }
+                        ProfileAction("group_people", "Integrantes", icon = Icons.Filled.People,
+                            background = ProfileActionBackground.Subtle) { mode = "people" }
+                    }
+                }
+                if (mode.isEmpty() && !free && !here) item { RoomHint("Saia da sessão atual para participar com este grupo.") }
+                if (mode == "people") {
+                    val (confirmed, pending) = members.partition { it.yes("accepted") }
+                    item { RoomHeading("Integrantes · ${confirmed.size}") }
+                    itemsIndexed(confirmed + pending) { index, member ->
+                        if (index == confirmed.size) Box(Modifier.padding(bottom = 10.dp)) {
+                            RoomHeading("Convites pendentes · ${pending.size}")
+                        }
+                        val person = groupPerson(member, rooms)
+                        val level = memberLevels[person.slug.lowercase()] ?: member.groupAliases().firstNotNullOfOrNull { memberLevels[it] }
+                        val memberId = member.str("memberId")
+                        val canRemove = owner && memberId.isNotBlank() && member.yes("accepted") &&
+                            !member.yes("owner") && !member.yes("self")
+                        if (canRemove && removing == memberId) {
+                            Column(Modifier.fillMaxWidth().roomPanel(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                RoomHeading("Remover ${member.str("name")} do grupo?")
+                                RoomHint("A pessoa também sai da sessão do grupo. Só você poderá convidá-la de volta. O progresso fica salvo.")
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    RoomAction("Cancelar", enabled = idle, run = ::back)
+                                    RoomAction("Confirmar remoção", enabled = idle) {
+                                        rooms.act("group_remove_member", "group", id, mapOf("memberId" to memberId)) {
+                                            removing = ""
+                                        }
                                     }
                                 }
                             }
-                        }
-                    } else Row(Modifier.fillMaxWidth().roomPanel(), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.size(70.dp), contentAlignment = Alignment.Center) {
-                            if (level != null && level.watchedMs > 0) FriendshipAvatar(person, level, 70.dp)
-                            else SocialAvatar(person, 44.dp)
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Box(Modifier.weight(1f, fill = false)) { RoomHeading(person.displayName) }
-                                if (member.yes("owner")) RoomHint("Criador", Modifier.background(ProfileControlFill,
-                                    ProfileActionShape).padding(horizontal = 9.dp, vertical = 3.dp))
+                        } else Row(Modifier.fillMaxWidth().roomPanel(), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Box(Modifier.size(70.dp), contentAlignment = Alignment.Center) {
+                                if (level != null && level.watchedMs > 0) FriendshipAvatar(person, level, 70.dp)
+                                else SocialAvatar(person, 44.dp)
                             }
-                            RoomHint("@" + person.slug)
-                        }
-                        if (owner && !member.yes("accepted")) RoomAction("Cancelar convite", enabled = idle) {
-                            rooms.act("group_cancel", "group", id, mapOf("slug" to member.str("name")))
-                        } else RoomHint(when {
-                            !member.yes("accepted") -> "Convite pendente"
-                            member.yes("online") -> "●  Online"
-                            else -> "Offline"
-                        }, color = if (member.yes("online")) Color(0xFF8EDCB9) else ProfileMuted)
-                        if (canRemove) Box {
-                            var options by remember(memberId) { mutableStateOf(false) }
-                            ProfileAction("group_member_$index", "Opções de " + person.displayName,
-                                icon = Icons.Filled.MoreHoriz, iconOnly = true, enabled = idle) { options = true }
-                            Menu(options, { options = false }) {
-                                MenuItem("Remover do grupo", {
-                                    options = false
-                                    rooms.problem = ""
-                                    removing = memberId
-                                })
+                            Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Box(Modifier.weight(1f, fill = false)) { RoomHeading(person.displayName) }
+                                    if (member.yes("owner")) RoomHint("Criador", Modifier.background(ProfileControlFill,
+                                        ProfileActionShape).padding(horizontal = 9.dp, vertical = 3.dp))
+                                }
+                                RoomHint("@" + person.slug)
                             }
-                        } else if (owner && member.yes("owner")) Spacer(Modifier.width(31.dp))
+                            if (member.yes("accepted")) RoomHint(if (member.yes("online")) "●  Online" else "Offline",
+                                color = if (member.yes("online")) Color(0xFF8EDCB9) else ProfileMuted)
+                            if (canRemove || (owner && !member.yes("accepted"))) Box {
+                                var options by remember(member) { mutableStateOf(false) }
+                                ProfileAction("group_member_$index", "Opções de " + person.displayName,
+                                    icon = Icons.Filled.MoreHoriz, iconOnly = true, enabled = idle) { options = true }
+                                Menu(options, { options = false }) {
+                                    if (canRemove) MenuItem("Remover do grupo", {
+                                        options = false
+                                        rooms.problem = ""
+                                        removing = memberId
+                                    }) else MenuItem("Cancelar convite", {
+                                        options = false
+                                        rooms.act("group_cancel", "group", id, mapOf("slug" to member.str("name")))
+                                    })
+                                }
+                            } else if (owner && member.yes("owner")) Spacer(Modifier.width(31.dp))
+                        }
                     }
-                }
-                if (removing.isEmpty()) {
+                } else if (mode == "invite") {
                     item { InviteDirectoryHeading(rooms, "Convidar amigos mútuos", "refresh_group") }
                     val invited = members.flatMap { member ->
                         (member["aliases"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content } +
@@ -221,97 +245,39 @@ internal fun SocialGroupsPage(rooms: SocialRooms, onTitle: (String,String,String
                             }
                         }
                     }
-                }
-                if (removing.isEmpty()) item { RoomAction(if (owner) "Excluir grupo" else "Sair do grupo") { mode = "leave" } }
-            } else if (mode == "leave") {
-                item {
-                    Column(Modifier.fillMaxWidth().roomPanel(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        RoomHeading(if (owner) "Excluir o grupo, a lista e o progresso para todos?" else "Sair deste grupo?")
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            RoomAction("Cancelar", run = ::back)
-                            RoomAction(if (owner) "Excluir" else "Sair", enabled = idle) { rooms.act("group_leave", "group", id) }
+                } else if (mode == "leave") {
+                    item {
+                        Column(Modifier.fillMaxWidth().roomPanel(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            RoomHeading(if (owner) "Excluir o grupo “${group.str("name")}” e o progresso de todos?" else "Sair deste grupo?")
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                RoomAction("Cancelar", run = ::back)
+                                RoomAction(if (owner) "Excluir" else "Sair", enabled = idle) { rooms.act("group_leave", "group", id) }
+                            }
                         }
                     }
-                }
-            } else {
-                val progress = group.obj("progress")
-                val position = progress.str("position").toLongOrNull() ?: 0L
-                if (position > 0 && live.isBlank() && mode.isEmpty()) item {
-                    val episode = progress.str("episode").toIntOrNull()
-                    val season = progress.str("season").toIntOrNull()
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        RoomHeading("Continuar juntos")
-                        GroupResume(progress, idle && free) {
-                            rooms.act("group_start", "group", id) {
-                                rooms.chooseFor = rooms.room
-                                val kind = progress.str("kind")
-                                rooms.resumeGroup?.invoke(PartyMedia(kind, progress.str("media"), kind,
-                                    progress.str("video"), season, episode, progress.str("name")), position)
+                } else {
+                    val progress = group.obj("progress")
+                    val position = progress.str("position").toLongOrNull() ?: 0L
+                    if (position > 0 && live.isBlank() && mode.isEmpty()) item {
+                        val episode = progress.str("episode").toIntOrNull()
+                        val season = progress.str("season").toIntOrNull()
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            RoomHeading("Continuar juntos")
+                            GroupResume(progress, idle && free) {
+                                rooms.act("group_start", "group", id) {
+                                    rooms.chooseFor = rooms.room
+                                    val kind = progress.str("kind")
+                                    rooms.resumeGroup?.invoke(PartyMedia(kind, progress.str("media"), kind,
+                                        progress.str("video"), season, episode, progress.str("name")), position)
+                                }
                             }
                         }
                     }
                 }
-                val titles = group.roomRows("titles")
-                item {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { RoomHeading("Lista do grupo") }
-                        ProfileAction("group_add", if (mode == "search") "Fechar busca" else "Adicionar título",
-                            icon = if (mode == "search") Icons.Filled.Close else Icons.Filled.Add,
-                            background = ProfileActionBackground.Subtle) {
-                            mode = if (mode == "search") "" else "search"
-                        }
-                    }
-                }
-                if (mode == "search") item { GroupSearch(rooms, id, titles) }
-                if (titles.isEmpty()) item { RoomHint("Adicione filmes e séries para assistir com o grupo.") }
-                if (titles.isNotEmpty()) item {
-                    GroupShelf(titles, idle && ((free && live.isEmpty()) || (here && rooms.host && rooms.waiting)), idle,
-                        onPlay = { title ->
-                            val choose = {
-                                rooms.chooseFor = rooms.room
-                                onTitle(title.str("kind"), title.str("media"), title.str("name"))
-                            }
-                            if (here) choose() else rooms.act("group_start", "group", id, done = choose)
-                        }, onTitle = onTitle, remove = { title ->
-                            rooms.act("group_remove", "group", id, mapOf("kind" to title.str("kind"), "media" to title.str("media")))
-                        })
-                }
             }
         }
-    }
-}
-
-@Composable
-private fun GroupSearch(rooms: SocialRooms, id: String, titles: List<JsonObject>) {
-    var query by remember { mutableStateOf("") }
-    var search by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf(emptyList<SocialEvent>()) }
-    var hint by remember { mutableStateOf("") }
-    LaunchedEffect(search) {
-        if (search.isBlank()) return@LaunchedEffect
-        results = emptyList()
-        hint = "Buscando…"
-        try {
-            results = SocialData.rows("search/movie,show?query=" + search.encodeURLParameter() + "&limit=10")
-                .mapNotNull { SocialData.media(it, "me", "Lista") }
-            hint = if (results.isEmpty()) "Nenhum título encontrado." else ""
-        } catch (e: CancellationException) { throw e }
-        catch (_: Exception) { hint = "Busca indisponível. Tente novamente."; search = "" }
-    }
-    Column(Modifier.fillMaxWidth().roomPanel(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.weight(1f)) { RoomInput(query, "Buscar filme ou série", { query = it.take(100) }) { search = query.trim() } }
-            RoomAction("Buscar", true, query.isNotBlank()) { search = query.trim() }
-        }
-        if (hint.isNotBlank()) RoomHint(hint)
-        results.forEach { result ->
-            val added = titles.any { it.str("media") == result.id && it.str("kind") == result.type }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { RoomHint(result.name + if (result.type == "movie") "  ·  Filme" else "  ·  Série", color = ProfileWhite) }
-                RoomAction(if (added) "Na lista" else "Adicionar", enabled = !added && !rooms.busy) {
-                    rooms.act("group_add", "group", id, mapOf("kind" to result.type, "media" to result.id, "name" to result.name))
-                }
-            }
+        if (editing != null && group != null && group.yes("owner")) {
+            GroupAppearance(rooms, group, editing == "photo", ::back)
         }
     }
 }
