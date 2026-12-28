@@ -14,7 +14,6 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -147,10 +146,20 @@ internal fun SocialBoard(
     topChromePadding: Dp = 0.dp,
     friendshipLevels: Map<String, FriendshipLevel> = emptyMap(),
     partyContent: (@Composable (() -> Unit) -> Unit)? = null,
+    onPartyVisibilityChanged: (Boolean) -> Unit = {},
 ) {
     val liveByPerson = watching.associateBy { it.person }
     fun person(slug: String) = directory[slug] ?: SocialPerson(slug, "", "")
-    SocialTabsFrame(topChromePadding, feedSelected, onTab, partyContent) { wide ->
+    val party: (@Composable (() -> Unit) -> Unit)? = partyContent?.let { panel ->
+        { close ->
+            DisposableEffect(Unit) {
+                onPartyVisibilityChanged(true)
+                onDispose { onPartyVisibilityChanged(false) }
+            }
+            panel(close)
+        }
+    }
+    SocialTabsFrame(topChromePadding, feedSelected, onTab, party) { wide ->
         if (!feedSelected) {
             val searching = group == "Buscar"
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -181,58 +190,65 @@ internal fun SocialBoard(
             }
         }
         if (message.isNotBlank()) Text(message, color = ProfileMuted, style = MaterialTheme.typography.bodySmall)
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = ProfileMuted, trackColor = ProfileCardSurface)
-        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            NuvioScreen(Modifier.weight(1f).listTopFade(listState, ProfileBackground),
-                horizontalPadding = 0.dp, topPadding = 0.dp, bottomPadding = 0.dp,
-                listState = listState, transparentBackground = true, showDesktopScrollbar = false) {
-                if (feedSelected) {
-                    if (!wide) item("live") { SocialWatching(watching, ::person, onPerson) }
-                    if (!busy && events.isEmpty()) item("empty_feed") {
-                        SocialEmpty("Nenhuma atividade recente das contas que você segue.")
-                    }
-                    itemsIndexed(events.take(50)) { index, event ->
-                        SocialActivityCard(event, index, person(event.person), wide, onPerson, onTitle)
-                    }
-                } else {
-                    if (!busy && people.isEmpty()) item("empty_friends") {
-                        SocialEmpty(when (group) {
-                            "Buscar" -> if (searched) "Perfil não encontrado. Confira o @ do Trakt." else "Digite o @ de uma pessoa no Trakt."
-                            "Seguindo" -> "Você ainda não segue ninguém."
-                            "Seguidores" -> "Você ainda não tem seguidores."
-                            else -> "Você ainda não tem amigos mútuos."
-                        })
-                    }
-                    val columns = if (wide) 2 else 1
-                    items(people.chunked(columns), key = { it.first().slug }) { row ->
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            row.forEach { person ->
-                                SocialFriendCard(
-                                    person,
-                                    liveByPerson[person.slug],
-                                    friendshipLevels[person.slug],
-                                    Modifier.weight(1f).height(98.dp),
-                                ) { onPerson(person.slug) }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                NuvioScreen(Modifier.weight(1f).listTopFade(listState, ProfileBackground),
+                    horizontalPadding = 0.dp, topPadding = 0.dp, bottomPadding = 0.dp,
+                    listState = listState, transparentBackground = true, showDesktopScrollbar = false) {
+                    if (feedSelected) {
+                        if (!wide) item("live") { SocialWatching(watching, ::person, onPerson) }
+                        if (!busy && events.isEmpty()) item("empty_feed") {
+                            SocialEmpty("Nenhuma atividade recente das contas que você segue.")
+                        }
+                        items(events.take(50), key = { it.feedKey() }) { event ->
+                            Box(Modifier.animateItem(fadeInSpec = tween(160), placementSpec = tween(200))) {
+                                SocialActivityCard(event, person(event.person), wide, onPerson, onTitle)
                             }
-                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    } else {
+                        if (!busy && people.isEmpty()) item("empty_friends") {
+                            SocialEmpty(when (group) {
+                                "Buscar" -> if (searched) "Perfil não encontrado. Confira o @ do Trakt." else "Digite o @ de uma pessoa no Trakt."
+                                "Seguindo" -> "Você ainda não segue ninguém."
+                                "Seguidores" -> "Você ainda não tem seguidores."
+                                else -> "Você ainda não tem amigos mútuos."
+                            })
+                        }
+                        val columns = if (wide) 2 else 1
+                        items(people.chunked(columns), key = { it.first().slug }) { row ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                row.forEach { person ->
+                                    SocialFriendCard(
+                                        person,
+                                        liveByPerson[person.slug],
+                                        friendshipLevels[person.slug],
+                                        Modifier.weight(1f).height(98.dp),
+                                    ) { onPerson(person.slug) }
+                                }
+                                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                    }
+                    if (!busy && (onPrevious != null || onMore != null)) item("paging") {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            onPrevious?.let { ProfileAction("social_previous", "Anterior", action = it) }
+                            onMore?.let { ProfileAction("social_more", "Mais pessoas", trailingIcon = Icons.Outlined.ChevronRight, action = it) }
                         }
                     }
                 }
-                if (!busy && (onPrevious != null || onMore != null)) item("paging") {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        onPrevious?.let { ProfileAction("social_previous", "Anterior", action = it) }
-                        onMore?.let { ProfileAction("social_more", "Mais pessoas", trailingIcon = Icons.Outlined.ChevronRight, action = it) }
+                if (wide && feedSelected) {
+                    Box(Modifier.weight(.57f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 42.dp)) {
+                        SocialWatching(watching, ::person, onPerson)
                     }
                 }
             }
-            if (wide && feedSelected) {
-                Box(Modifier.weight(.57f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 42.dp)) {
-                    SocialWatching(watching, ::person, onPerson)
-                }
-            }
+            if (busy) LinearProgressIndicator(
+                Modifier.fillMaxWidth().height(2.dp).testTag("social_loading"),
+                color = ProfileMuted, trackColor = ProfileCardSurface,
+            )
         }
     }
 }
@@ -352,14 +368,13 @@ private fun SocialWatching(rows: List<SocialEvent>, person: (String) -> SocialPe
 @Composable
 private fun SocialActivityCard(
     event: SocialEvent,
-    index: Int,
     person: SocialPerson,
     wide: Boolean,
     onPerson: (String) -> Unit,
     onTitle: (String, String, String) -> Unit,
 ) {
-    val id = "${event.person}_${event.kind}_${event.id}_${event.date}_${event.episode}_$index"
-    var expanded by remember(id, event.items) { mutableStateOf(false) }
+    val id = event.feedKey()
+    var expanded by remember(id) { mutableStateOf(false) }
     val openPerson = { onPerson(person.slug) }
     fun openTitle(item: SocialEvent) {
         if (item.type == "medal") onPerson(item.person) else onTitle(item.type, item.id, item.name)

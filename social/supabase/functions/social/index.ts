@@ -13,6 +13,9 @@ async function rpc(name: string, params: Record<string, unknown>) {
   if (error) throw new Error("database");
   return data;
 }
+class TraktError extends Error {
+  constructor(readonly status: number) { super("trakt"); }
+}
 async function traktResponse(path: string, token: string) {
   const res = await fetch("https://api.trakt.tv/" + path, {
     headers: {
@@ -24,7 +27,7 @@ async function traktResponse(path: string, token: string) {
     redirect: "error",
     signal: AbortSignal.timeout(7000),
   });
-  if (!res.ok) throw new Error("trakt");
+  if (!res.ok) throw new TraktError(res.status);
   return res;
 }
 async function api(path: string, token: string) {
@@ -136,6 +139,68 @@ async function verifiedPlaybackTitle(
   return { media: series ? `tv:${key}:${input.season}:${input.episode}` : `movie:${key}`, seconds };
 }
 
+async function recentAwards(data: any) {
+  const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
+  const dates = data.verification_dates ?? {};
+  if (!Object.values<string>(dates).some((date) => date >= since)) return [];
+  const verified = new Set<string>(data.verified ?? []);
+  const { groups } = await verifiedCatalog([...verified], cachedTmdb);
+  return verifiedAwards(groups, verified, dates).flatMap((award) =>
+    award.events.filter((event) => event.happened >= since));
+}
+
+async function feedEvents(input: any, token: string) {
+  const slugs: string[] = input.slugs;
+  if (!Array.isArray(slugs) || slugs.length < 1 || slugs.length > 10 ||
+      !Number.isSafeInteger(input.page) || input.page < 1 ||
+      slugs.some((s) => typeof s !== "string" || !friendshipSlug.test(s)) ||
+      new Set(slugs).size !== slugs.length) return json({}, 400);
+
+  // Resolve the page on Trakt. Never accept account IDs supplied by a viewer.
+  const following = await api(`users/me/following?page=${input.page}&limit=10`, token);
+  if (!Array.isArray(following)) return json({}, 503);
+  const users = new Map<string, any>();
+  for (const row of following) {
+    const u = row.user ?? row;
+    const slug = u.ids?.slug || u.username;
+    if (typeof slug === "string") users.set(slug.toLowerCase(), u);
+  }
+  const numbers = [...users.values()].filter((u) => !u.ids?.uuid).map(traktId).filter(Boolean);
+  const aliases = numbers.length ? await rpc("social_friendship_resolve_trakt", { p_trakt_ids: numbers }) : {};
+  const targets = new Map<string, {owner: string; revision?: string}>();
+  const results = new Map<string, unknown>();
+  for (let i = 0; i < slugs.length; i += 3) {
+    await Promise.all(slugs.slice(i, i + 3).map(async (slug) => {
+      const u = users.get(slug.toLowerCase());
+      const owner = u?.ids?.uuid || aliases[String(traktId(u))] || id(u);
+      if (!u || !owner) {
+        results.set(slug, { events: [] });
+        return;
+      }
+      try {
+        // Same per-person privacy check as socialTarget, including cache hits.
+        await api(`users/${slug}/history?limit=1`, token);
+        const known = input.revisions?.[slug];
+        targets.set(slug, { owner, revision: typeof known === "string" && uuid.test(known) ? known : undefined });
+      } catch (e) {
+        if (e instanceof TraktError && [401, 403, 404].includes(e.status)) results.set(slug, { events: [] });
+        // A transient failure is omitted so other accounts still load.
+      }
+    }));
+  }
+  const rows = targets.size ? await rpc("social_feed_batch", { p_targets: Object.fromEntries(targets) }) : {};
+  for (const slug of targets.keys()) {
+    const row = Object.hasOwn(rows, slug) ? rows[slug] : null;
+    if (!row) results.set(slug, { events: [], revision: "-" });
+    else if (row.same) results.set(slug, { same: true, revision: row.revision });
+    else {
+      try { results.set(slug, { events: await recentAwards(row), revision: row.revision }); }
+      catch { /* Keep independently authorized accounts available on a metadata outage. */ }
+    }
+  }
+  return json({ results: Object.fromEntries(results) });
+}
+
 export async function handle(req: Request) {
   try {
     if (env("SOCIAL_PAUSED") === "true") return json({}, 503);
@@ -145,7 +210,7 @@ export async function handle(req: Request) {
     if (Number(req.headers.get("content-length")) > 720000) return json({}, 413);
     const input = await req.json();
     if (!["activate", "read", "save", "save_avatar", "sync", "start", "profile_catalog", "profile_covers",
-      "friendship_levels", "friendship_session", "friendship_ranking", "room_session"].includes(input.action)) {
+      "friendship_levels", "friendship_session", "friendship_ranking", "room_session", "feed_events"].includes(input.action)) {
       return json({}, 400);
     }
     const me = (await api("users/settings", token)).user;
@@ -163,6 +228,10 @@ export async function handle(req: Request) {
         p_slug: typeof slug === "string" && friendshipSlug.test(slug) ? slug : null,
       });
     };
+    if (input.action === "feed_events") {
+      try { return await feedEvents(input, token); }
+      catch { return json({}, 503); }
+    }
     if (input.action === "room_session") {
       await bindFriendshipIdentity();
       const directory = new Map<string, string>();
@@ -331,26 +400,22 @@ export async function handle(req: Request) {
       target = await socialTarget(input.slug, token);
       if (!target) return json({}, 403);
     }
-    const data = await rpc("social_read", { who: target });
-    if (!data) return json({ active: false });
     if (input.statusOnly) {
+      if (!await rpc("social_feed_active", { p_owner: target })) return json({ active: false });
       if (target === who) await bindFriendshipIdentity();
       return json({ active: true });
     }
+    const data = await rpc("social_read", { who: target });
+    if (!data) return json({ active: false });
     const prefs = data.prefs;
     const self = target === who;
     if (self && input.prefsOnly) return json({ active: true, prefs, ...origin });
     const dates = data.verification_dates ?? {};
-    const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
-    if (input.eventsOnly && (!prefs.share || !prefs.feed ||
-      !Object.values<string>(dates).some((date) => date >= since))) return json({ events: [] });
+    if (input.eventsOnly) return json({ events: prefs.share && prefs.feed ? await recentAwards(data) : [] });
     const keys: string[] = self || prefs.share ? data.verified : [];
     const verified = new Set(keys);
     const { groups, aliases } = await verifiedCatalog([...verified], cachedTmdb);
     const awards = verifiedAwards(groups, verified, dates);
-    if (input.eventsOnly) {
-      return json({ events: awards.flatMap((award) => award.events.filter((event) => event.happened >= since)) });
-    }
     const verifiedCounts = self || prefs.share && prefs.progress
       ? {
         films: [...verified].filter((key) => /^movie:\d+$/.test(key)).length,

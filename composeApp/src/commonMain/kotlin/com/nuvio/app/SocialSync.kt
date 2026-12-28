@@ -45,6 +45,7 @@ internal object SocialSync {
         val h=mutableMapOf("apikey" to publishableKey,"Content-Type" to "application/json")
         if(token!=null) h["x-trakt-token"]=token
         val response=httpRequestRaw("POST",url+path,h,body.toString(),false)
+        if (response.status == 401 || response.status == 403) throw SocialAccessDenied()
         check(response.status in 200..299)
         return Json.parseToJsonElement(response.body)
     }
@@ -62,7 +63,10 @@ internal object SocialSync {
     }
 
     suspend fun room(ticket: String, action: String, data: JsonObject) =
-        post("/rest/v1/rpc/social_room", buildJsonObject {
+        if (action == "poll" && "feed" in data) post("/rest/v1/rpc/social_room_poll", buildJsonObject {
+            put("p_ticket", ticket)
+            put("p_data", data)
+        }).jsonObject else post("/rest/v1/rpc/social_room", buildJsonObject {
             put("p_ticket", ticket)
             put("p_action", action)
             put("p_data", data)

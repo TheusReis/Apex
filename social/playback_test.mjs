@@ -10,6 +10,9 @@ Deno.env.set("TRAKT_CLIENT_ID", "test");
 const { handle } = await import("./supabase/functions/social/index.ts");
 const db = new PGlite();
 const original = globalThis.fetch;
+const now = Date.now;
+let catalogAge = 0;
+Date.now = () => now() + catalogAge;
 try {
   await db.exec(
     "create role anon; create role authenticated; create role service_role; create schema vault; create table vault.decrypted_secrets(name text,decrypted_secret text)",
@@ -34,11 +37,13 @@ try {
     }
     if (path === "/3/collection/123") {
       return Response.json({
+        name: "Test",
         parts: catalog.map((id) => ({ id, release_date: released })),
       });
     }
     if (/^\/3\/movie\/1[0-9]$/.test(path)) {
-      return Response.json({ runtime: 1, release_date: released });
+      return Response.json({ runtime: 1, release_date: released,
+        belongs_to_collection: path.endsWith("/19") ? null : {id:123} });
     }
     const p = await req.json();
     switch (path) {
@@ -108,42 +113,48 @@ try {
   assert.equal(await tick(second.ticket, 2, 53, 54), "verified");
   const items = [{ id: "123", name: "Test", completed: 2, total: 2 }];
   assert.ok((await b("sync", { items })).saved);
-  const partial = (await a()).medals[0];
-  assert.equal(partial.count, 1);
-  assert.equal(partial.seal, false);
+  // One verified film is shown in collection progress but earns no medal.
+  const partial = await a("read", {includeCollectionItems:true});
+  assert.equal(partial.verified.filter(k => k === "movie:10").length, 1);
+  assert.equal(partial.collections[0].level, 0);
+  assert.deepEqual(partial.medals, []);
   const next = await a("start", { media: "tmdb:11" });
   assert.equal(await tick(next.ticket, 1, 0, 53), "ok");
-  assert.equal((await b()).medals[0].seal, false);
+  assert.deepEqual((await b()).medals, []);
   assert.equal(await tick(next.ticket, 2, 53, 54), "verified");
   const result = (await b()).medals;
   assert.equal(result.length, 1);
   assert.equal(result[0].count, 2);
   assert.equal(result[0].seal, true);
-  assert.equal(result[0].legacy, false);
+  assert.equal(result[0].level, 1);
   assert.deepEqual((await a()).medals, result);
   const syncSaga = async (total) =>
     a("sync", { items: [{ id: "123", name: "Test", completed: 8, total }] });
   for (let id = 12; id <= 17; id++) catalog.push(id);
+  catalogAge += 16 * 60_000;
   assert.ok((await syncSaga(8)).saved);
   for (let id = 12; id <= 17; id++) {
     const session = await b("start", { media: "tmdb:" + id });
     assert.equal(await tick(session.ticket, 1, 0, 54), "verified");
     const medal = (await a()).medals[0];
-    assert.equal(medal.level, 6);
+    assert.equal(medal.level, id === 17 ? 6 : Math.min(5, id - 10));
     assert.equal(medal.count, id - 9);
-    assert.equal(medal.seal, id === 17);
+    assert.equal(medal.completed === medal.total, id === 17);
+    assert.equal(medal.seal, true);
   }
   catalog.push(18);
+  catalogAge += 16 * 60_000;
   assert.ok((await syncSaga(9)).saved);
   const revised = (await b()).medals[0];
   assert.equal(revised.level, 5);
   assert.equal(revised.total, 9);
   assert.equal(revised.count, 8);
-  console.log("Imperial: 7/8 unsealed, 8/8 sealed, 8/9 downgraded OK");
+  console.log("Imperial: 7/8 incomplete, 8/8 complete, 8/9 downgraded OK");
   console.log(
     "Playback A -> B: overlap, 53/60, 54/60, stale ticket, 2/2 seal, identical profiles OK",
   );
 } finally {
+  Date.now = now;
   globalThis.fetch = original;
   await db.close();
 }

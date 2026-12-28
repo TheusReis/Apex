@@ -74,6 +74,8 @@ try {
         return Response.json(await scalar("public.social_room_session($1,$2,$3,$4)", [
           params.p_owner, params.p_username, params.p_photo, JSON.stringify(params.p_friends),
         ]));
+      case "/rest/v1/rpc/social_feed_active":
+        return Response.json(await scalar("public.social_feed_active($1)", [params.p_owner]));
       case "/rest/v1/rpc/social_read":
         return Response.json(await scalar("public.social_read($1)", [params.who]));
       case "/rest/v1/rpc/social_friendship_read":

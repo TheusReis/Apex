@@ -25,6 +25,64 @@ class SocialBoardTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
+    fun loadingDoesNotMoveTheWatchingCardOrFeed() {
+        val busy = mutableStateOf(true)
+        val event = SocialEvent("bia", "2026-12-28", "Lista", "Horizonte", "tt1", "movie")
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.size(960.dp, 420.dp)) {
+                    SocialBoard(
+                        true, "", "", false, emptyList(), listOf(event), emptyList(), emptyMap(),
+                        busy.value, "", rememberLazyListState(), {}, {}, {}, {}, null, null, {}, { _, _, _ -> },
+                    )
+                }
+            }
+        }
+        val watching = compose.onNodeWithTag("social_watching_card")
+        val title = compose.onNodeWithText("Horizonte")
+        compose.onNodeWithTag("social_loading").assertIsDisplayed()
+        val watchingTop = watching.fetchSemanticsNode().boundsInRoot.top
+        val titleTop = title.fetchSemanticsNode().boundsInRoot.top
+        compose.runOnIdle { busy.value = false }
+        compose.onNodeWithTag("social_loading").assertDoesNotExist()
+        assertEquals(watchingTop, watching.fetchSemanticsNode().boundsInRoot.top)
+        assertEquals(titleTop, title.fetchSemanticsNode().boundsInRoot.top)
+    }
+
+    @Test
+    fun newActivityAboveTheViewportKeepsTheReadingPosition() {
+        val page = SocialPage()
+        val friend = SocialPerson("bia", "Bia", "")
+        val events = (1..20).map { index ->
+            SocialEvent("bia", "2026-12-${(21-index).toString().padStart(2, '0')}", "Assistiu",
+                "Filme $index", "tt$index", "movie")
+        }
+        page.updatePeople(listOf(friend))
+        page.replace("bia", "history", events)
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.size(960.dp, 420.dp)) {
+                    SocialBoard(
+                        true, "", "", false, page.people, page.events, emptyList(), mapOf("bia" to friend),
+                        false, "", page.scroll, {}, {}, {}, {}, null, null, {}, { _, _, _ -> },
+                    )
+                }
+            }
+        }
+        compose.runOnIdle { page.scroll.requestScrollToItem(6, 12) }
+        val anchor = compose.onNodeWithText("Filme 8").assertIsDisplayed()
+        val top = anchor.fetchSemanticsNode().boundsInRoot.top
+        compose.runOnIdle {
+            val latest = events.first().copy(date = "2026-12-26", id = "tt50", name = "Novidade")
+            page.replace("bia", "history", listOf(latest) + events)
+        }
+        compose.waitForIdle()
+        assertEquals(top, anchor.fetchSemanticsNode().boundsInRoot.top)
+        compose.runOnIdle { page.scroll.requestScrollToItem(0) }
+        compose.onNodeWithText("Novidade").assertIsDisplayed()
+    }
+
+    @Test
     fun groupSessionOpensFromSocialOnlyWhenAvailable() {
         val available = mutableStateOf(false)
         val panel = "Convite"

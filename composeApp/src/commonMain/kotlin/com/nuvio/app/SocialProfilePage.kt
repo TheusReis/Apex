@@ -193,6 +193,7 @@ internal fun SocialProfilePage(
                     if (section == SocialProfileSection.Overview) {
                         item {
                             Box(Modifier.fillMaxWidth().heightIn(min = headerHeight).testTag("profile_header")) {
+                                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
                                 if (showVisitorBack) {
                                     ProfileNavigationButton(
                                         modifier = Modifier.align(Alignment.TopStart).padding(top = 10.dp),
@@ -345,8 +346,7 @@ internal fun SocialProfilePage(
                                 }
                             }
                         }
-                        if (message.isNotBlank() || error.isNotBlank() || loading) item {
-                            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        if (message.isNotBlank() || error.isNotBlank()) item {
                             if (message.isNotBlank()) Text(message, color = Color.LightGray)
                             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
                         }

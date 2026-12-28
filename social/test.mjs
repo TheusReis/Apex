@@ -22,8 +22,9 @@ assert.equal(await save(4, true), false);
 assert.equal(await val("count(*) from nuvio.events"), 0);
 await save(5, false);
 await save(8, false);
-assert.equal(await val("count(*) from nuvio.events"), 1);
-assert.equal(await val("rank from nuvio.events"), 6);
+// Verified awards superseded client-reported collection totals in 20261222010000.
+assert.equal(await val("count(*) from nuvio.events"), 0);
+assert.deepEqual(await val("social_read('a')->'verified'"), []);
 assert.equal(await val("nuvio.rank_for(8,9)"), 5);
 let ticket = await val("social_start('a','tt1',100)");
 async function tick(seq, from, to, elapsed) {

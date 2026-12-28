@@ -10,10 +10,16 @@ import kotlinx.coroutines.CancellationException
 internal fun JsonObject.str(k:String) = (get(k) as? JsonPrimitive)?.contentOrNull.orEmpty()
 internal fun JsonObject.obj(k:String) = get(k) as? JsonObject ?: JsonObject(emptyMap())
 internal data class SocialProfileCounts(val films: Int? = null, val episodes: Int? = null)
+internal class SocialAccessDenied : IllegalStateException("Social access denied")
 internal data class SocialEvent(val person:String,val date:String,val kind:String,val name:String,
     val id:String,val type:String,val note:String="",val genres:List<String> = emptyList(),
     val episode:String="",val items:List<SocialEvent> = emptyList(), val artwork: String? = null,
     val medalLevel: Int? = null)
+
+internal fun SocialEvent.feedKey(): String {
+    val batch = kind == "Lista" || kind == "Conquista"
+    return listOf(person, date.take(10), kind, if (batch) "" else type + ":" + id).joinToString("|")
+}
 
 internal fun groupedFeed(events:List<SocialEvent>):List<SocialEvent> {
     val sorted=events.sortedByDescending { it.date }
@@ -27,10 +33,7 @@ internal fun groupedFeed(events:List<SocialEvent>):List<SocialEvent> {
             date = maxOf(event.date, rating.date)
         )
     } + ratings.values
-    return merged.sortedByDescending { it.date }.groupBy {
-        val batch = it.kind == "Lista" || it.kind == "Conquista"
-        listOf(it.person, it.date.take(10), it.kind, if (batch) "" else it.type + ":" + it.id)
-    }.values.map { group ->
+    return merged.sortedByDescending { it.date }.groupBy { it.feedKey() }.values.map { group ->
         if (group.size == 1) group.first() else group.first().copy(items = group)
     }
 }
@@ -86,6 +89,7 @@ internal object SocialData {
     suspend fun request(path:String,method:String="GET"): JsonElement {
         val res = traktRequest(path, method)
         if(res.status==204) return JsonNull
+        if (res.status == 401 || res.status == 403 || res.status == 404) throw SocialAccessDenied()
         check(res.status in 200..299)
         return if(res.body.isBlank()) JsonNull else Json.parseToJsonElement(res.body)
     }
@@ -112,14 +116,18 @@ internal object SocialData {
         return SocialEvent(person,date,kind,name,id,if(movie.isEmpty()) "series" else "movie",note,
             genres=(item["genres"] as? JsonArray).orEmpty().map {it.jsonPrimitive.content},episode=episode, artwork=artwork)
     }
+    val activitySources = listOf("history" to "Assistiu", "ratings" to "Nota", "watchlist" to "Lista")
+
+    suspend fun activityRows(slug: String, path: String, kind: String): List<SocialEvent> =
+        rows(user(slug)+"/"+path+"?limit=20&extended=full").mapNotNull { media(it,slug,kind) }
+
     suspend fun activity(slug:String):List<SocialEvent> {
         val result=mutableListOf<SocialEvent>()
         var ok=false
-        for((path,kind) in listOf("history" to "Assistiu","ratings" to "Nota","watchlist" to "Lista")) {
+        for((path,kind) in activitySources) {
             try {
-                val records=rows(user(slug)+"/"+path+"?limit=20&extended=full")
+                result += activityRows(slug, path, kind)
                 ok=true
-                result+=records.mapNotNull { media(it,slug,kind) }
             } catch(e:CancellationException){ throw e } catch(_:Exception){ continue }
         }
         check(ok)

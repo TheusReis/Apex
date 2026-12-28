@@ -354,8 +354,9 @@ internal fun MainAppContent(
         val socialAccount by com.nuvio.app.features.trakt.TraktAuthRepository.uiState.collectMappedAsState {
             it.username to it.mode
         }
-        val profileSession = remember(activeProfileIndex, socialAccount) {
-            OwnProfileSession(activeProfileIndex, socialAccount.first)
+        val profileSession = key(activeProfileIndex, socialAccount) {
+            val sessionScope = rememberCoroutineScope()
+            remember { OwnProfileSession(activeProfileIndex, socialAccount.first, sessionScope) }
         }
         if (htpcOnly && SocialSync.configured) {
             val profileId = activeProfileIndex
@@ -1247,7 +1248,8 @@ internal fun MainAppContent(
         val socialRooms = rememberRooms(
             ownsAppRuntime && htpcOnly && SocialSync.configured &&
                 socialAccount.second == com.nuvio.app.features.trakt.TraktConnectionMode.CONNECTED,
-            activeProfileIndex, socialAccount.first, currentRoute is PlayerRoute, ::openPartyMedia
+            activeProfileIndex, socialAccount.first, currentRoute is PlayerRoute, ::openPartyMedia,
+            boardCache = profileSession.board,
         )
         val onCatalogClick: (HomeCatalogSection) -> Unit = { section ->
             val launchId = CatalogLaunchStore.put(

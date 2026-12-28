@@ -1,6 +1,9 @@
 package com.nuvio.app
 
 import androidx.compose.runtime.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import com.nuvio.app.features.party.*
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.trakt.TraktAuthRepository
@@ -49,6 +52,7 @@ internal class SocialRooms(
     private val profile: Int, private val user: String, private val scope: CoroutineScope,
     initial: JsonObject = JsonObject(emptyMap()),
     internal val services: RoomServices = AppRoomServices,
+    private val boardCache: SocialBoardCache? = null,
 ) {
     private val mutex = Mutex()
     private var ticket = ""
@@ -57,9 +61,17 @@ internal class SocialRooms(
     private var publishedKey = ""
     private var directoryUsers = 0
     private var boardVisible = false
+    var foreground = true
+    var directorySnapshot by mutableStateOf(initial.obj("friends"))
+        private set
+    private var directoryAt: kotlin.time.TimeMark? = null
     fun board(open: Boolean) {
         boardVisible = open
-        if (open && directoryUsers == 0) scope.launch { guarded { if (boardVisible) request("poll") } }
+        if (open && directoryUsers == 0) scope.launch {
+            guarded {
+                if (boardVisible && (directoryAt?.elapsedNow()?.inWholeSeconds ?: 3) >= 3) request("poll")
+            }
+        }
     }
     var snapshot by mutableStateOf(initial)
         private set
@@ -97,10 +109,13 @@ internal class SocialRooms(
             friends = names.keys.map { SocialPerson(it, names.str(it), "") }.sortedBy { it.displayName.lowercase() }
         }
         if (!current) return false
+        val includeDirectory = directoryUsers > 0 || boardVisible
+        val feed = if (action == "poll" && foreground && !watching && room.isBlank()) boardCache?.hints() else null
         val result = services.request(ticket, action, buildJsonObject {
             put("watching", watching)
             put("party", services.state.value.party != null)
-            put("directory", directoryUsers > 0 || boardVisible)
+            put("directory", includeDirectory)
+            if (feed != null) put("feed", feed)
             put("room", room)
             fields.forEach { (key, value) -> put(key, value) }
         })
@@ -122,6 +137,11 @@ internal class SocialRooms(
             chooseFor = ""
             readyMedia = null
         }
+        if (includeDirectory) {
+            directorySnapshot = result.obj("friends")
+            directoryAt = TimeSource.Monotonic.markNow()
+        }
+        if (feed != null) boardCache?.receive(feed, result, profile, user)
         snapshot = result
         dismissed = dismissed.intersect(incoming.map { it.str("id") }.toSet())
         return true
@@ -149,6 +169,7 @@ internal class SocialRooms(
                 offline -> 20_000L
                 room.isNotBlank() -> 3_000L
                 directoryUsers > 0 -> 6_000L
+                !foreground && !watching -> 25_000L
                 else -> 15_000L
             })
         }
@@ -230,11 +251,14 @@ internal class SocialRooms(
 internal fun rememberRooms(
     enabled: Boolean, profile: Int?, user: String?, watching: Boolean, onWatch: (PartyMedia) -> Unit,
     services: RoomServices = AppRoomServices,
+    boardCache: SocialBoardCache? = null,
 ): SocialRooms? {
     if (!enabled || profile == null || user.isNullOrBlank()) return null
     return key(profile, user, services) {
         val scope = rememberCoroutineScope()
-        val rooms = remember { SocialRooms(profile, user, scope, services = services) }
+        val rooms = remember(boardCache) { SocialRooms(profile, user, scope, services = services, boardCache = boardCache) }
+        val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+        SideEffect { rooms.foreground = lifecycle.isAtLeast(Lifecycle.State.STARTED) }
         val state by services.state.collectAsState()
         if (services === AppRoomServices) {
             val ref = SocialProfileAvatars.cachedForProfile(profile)?.catalogId
