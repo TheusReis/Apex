@@ -14,6 +14,8 @@ import kotlin.test.assertNull
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class UpdatePreferencesTest {
+    private fun preferencesFor(version: String) = UpdatePreferences(version, rememberDefaultChannel = true)
+
     @BeforeTest
     fun initialize() {
         val context = RuntimeEnvironment.getApplication()
@@ -23,34 +25,34 @@ class UpdatePreferencesTest {
 
     @Test
     fun betaDefaultSurvivesPromotionToStable() {
-        assertEquals(UpdateChannel.BETA, UpdatePreferences("1.1.0-beta.1").channel.value)
+        assertEquals(UpdateChannel.BETA, preferencesFor("1.1.0-beta.1").channel.value)
         assertEquals("beta", AppUpdaterPlatform.getUpdateChannel())
-        assertEquals(UpdateChannel.BETA, UpdatePreferences("1.1.0").channel.value)
+        assertEquals(UpdateChannel.BETA, preferencesFor("1.1.0").channel.value)
     }
 
     @Test
     fun stableChoiceSurvivesInstallingABetaBuild() {
-        val preferences = UpdatePreferences("1.1.0-beta.1")
+        val preferences = preferencesFor("1.1.0-beta.1")
         preferences.setChannel(UpdateChannel.STABLE)
 
-        assertEquals(UpdateChannel.STABLE, UpdatePreferences("1.1.0-beta.2").channel.value)
+        assertEquals(UpdateChannel.STABLE, preferencesFor("1.1.0-beta.2").channel.value)
     }
 
     @Test
     fun changingChannelClearsIgnoredRelease() {
-        val preferences = UpdatePreferences("1.1.0")
+        val preferences = preferencesFor("1.1.0")
         AppUpdaterPlatform.setIgnoredTag("1.2.0")
         preferences.setChannel(UpdateChannel.BETA)
 
         assertNull(AppUpdaterPlatform.getIgnoredTag())
         assertEquals(UpdateChannel.BETA, preferences.channel.value)
-        assertEquals(UpdateChannel.BETA, UpdatePreferences("1.1.0").channel.value)
+        assertEquals(UpdateChannel.BETA, preferencesFor("1.1.0").channel.value)
     }
 
     @Test
     fun initializationAndReselectingChannelPreserveIgnoredRelease() {
         AppUpdaterPlatform.setIgnoredTag("1.2.0")
-        val preferences = UpdatePreferences("1.1.0")
+        val preferences = preferencesFor("1.1.0")
         preferences.setChannel(UpdateChannel.STABLE)
 
         assertEquals("1.2.0", AppUpdaterPlatform.getIgnoredTag())
@@ -60,7 +62,7 @@ class UpdatePreferencesTest {
     fun invalidSavedChannelIsReplacedByBuildDefault() {
         AppUpdaterPlatform.setUpdateChannel("unknown")
 
-        assertEquals(UpdateChannel.BETA, UpdatePreferences("1.1.0-beta.1").channel.value)
+        assertEquals(UpdateChannel.BETA, preferencesFor("1.1.0-beta.1").channel.value)
         assertEquals("beta", AppUpdaterPlatform.getUpdateChannel())
     }
 }

@@ -3,7 +3,10 @@ package com.nuvio.app.features.updater
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-internal class UpdatePreferences(versionName: String = AppUpdaterPlatform.currentVersionName) {
+internal class UpdatePreferences(
+    versionName: String = AppUpdaterPlatform.currentVersionName,
+    rememberDefaultChannel: Boolean = AppUpdaterPlatform.isSupported,
+) {
     private val storedChannel = UpdateChannel.fromStoredValue(AppUpdaterPlatform.getUpdateChannel())
     private val singleChannel = AppUpdaterPlatform.hasSingleUpdateChannel
     private val defaultChannel = if (singleChannel) {
@@ -15,7 +18,7 @@ internal class UpdatePreferences(versionName: String = AppUpdaterPlatform.curren
     val channel = _channel.asStateFlow()
 
     init {
-        if (AppUpdaterPlatform.isSupported && (storedChannel == null || storedChannel != defaultChannel)) {
+        if (rememberDefaultChannel && (storedChannel == null || storedChannel != defaultChannel)) {
             AppUpdaterPlatform.setUpdateChannel(_channel.value.storedValue)
         }
     }

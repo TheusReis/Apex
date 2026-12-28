@@ -11,12 +11,7 @@ actual object AppUpdaterPlatform {
     actual val isDebugBuild: Boolean = false
     actual val hasSingleUpdateChannel: Boolean = false
 
-    actual val releaseSource: AppUpdateReleaseSource = AppUpdateReleaseSource(
-        owner = "NuvioMedia",
-        repo = "NuvioMobile",
-        channelBranch = "cmp-rewrite",
-        userAgent = "NuvioMobile",
-    )
+    actual val releaseSource: AppUpdateReleaseSource? = null
 
     actual val assetSelector: AppUpdateAssetSelector = AppUpdateAssetSelector(
         fileExtensions = emptyList(),

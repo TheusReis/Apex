@@ -64,7 +64,7 @@ internal object AppUpdaterRepository {
     }
 
     suspend fun getLatestChannelUpdate(channel: UpdateChannel): Result<AppUpdate> = runCatching {
-        val source = AppUpdaterPlatform.releaseSource
+        val source = AppUpdaterPlatform.releaseSource ?: throw NoChannelReleaseException()
         val response = httpRequestRaw(
             method = "GET",
             url = "https://api.github.com/repos/${source.owner}/${source.repo}/${releasePath(channel)}",
@@ -112,13 +112,23 @@ internal object AppUpdaterRepository {
         }
         val eligibleReleases = ReleaseSelector.eligibleReleases(releases, channel)
         val releasesToCheck = if (channel == UpdateChannel.ALL_RELEASES) {
-            eligibleReleases.take(1)
+            if (selector.fileExtensions == listOf(".msi")) {
+                eligibleReleases.filter { release ->
+                    val tag = release.tagName ?: return@filter false
+                    val name = "Apex-Windows-x64-" + tag.removePrefix("v") + ".msi"
+                    tag.startsWith("v") && VersionUtils.parse(tag) != null &&
+                        release.assets.any { it.name == name } && release.assets.any { it.name == "$name.sig" }
+                }.sortedByDescending { VersionUtils.parse(it.tagName) }
+            } else eligibleReleases.take(1)
         } else {
             eligibleReleases
         }
         return releasesToCheck.firstNotNullOfOrNull { release ->
             val asset = selectBestUpdateAsset(
-                assets = release.assets.map { candidate ->
+                assets = release.assets.filter {
+                    selector.fileExtensions != listOf(".msi") ||
+                        it.name == "Apex-Windows-x64-" + release.tagName?.removePrefix("v") + ".msi"
+                }.map { candidate ->
                     AppUpdateAssetCandidate(
                         name = candidate.name,
                         downloadUrl = candidate.browserDownloadUrl,

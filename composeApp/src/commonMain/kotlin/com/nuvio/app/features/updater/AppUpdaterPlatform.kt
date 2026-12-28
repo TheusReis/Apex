@@ -22,7 +22,7 @@ expect object AppUpdaterPlatform {
 
     fun getSupportedAbis(): List<String>
 
-    val releaseSource: AppUpdateReleaseSource
+    val releaseSource: AppUpdateReleaseSource?
 
     val assetSelector: AppUpdateAssetSelector
 

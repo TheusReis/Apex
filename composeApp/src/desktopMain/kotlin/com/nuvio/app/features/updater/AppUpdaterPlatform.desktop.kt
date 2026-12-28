@@ -50,15 +50,12 @@ actual object AppUpdaterPlatform {
     // access to /app and the manifest grants no talk-name for the host Flatpak
     // service, so the update belongs to the user's store, not to this dialog.
     actual val isSupported: Boolean
-        get() = currentOs != DesktopUpdaterOs.UNKNOWN && linuxInstallMethod != LinuxInstallMethod.FLATPAK
+        get() = releaseSource != null && currentOs != DesktopUpdaterOs.UNKNOWN && linuxInstallMethod != LinuxInstallMethod.FLATPAK
 
-    actual val releaseSource: AppUpdateReleaseSource = AppUpdateReleaseSource(
-        owner = "NuvioMedia",
-        repo = "NuvioDesktop",
-        channelBranch = null,
-        includePrereleases = true,
-        userAgent = "NuvioDesktop",
-    )
+    actual val releaseSource: AppUpdateReleaseSource? =
+        if (currentOs == DesktopUpdaterOs.WINDOWS && System.getProperty("os.arch").lowercase() in setOf("amd64", "x86_64"))
+            AppUpdateReleaseSource(ApexUpdate.owner, ApexUpdate.repo, includePrereleases = true, userAgent = "Apex-Windows")
+        else null
 
     actual val assetSelector: AppUpdateAssetSelector
         get() = currentOs.assetSelector(linuxInstallMethod)
@@ -89,6 +86,9 @@ actual object AppUpdaterPlatform {
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
+            if (currentOs == DesktopUpdaterOs.WINDOWS) {
+                require(assetUrl == ApexUpdate.url(assetName, currentVersionName))
+            }
             clearDir(updatesDir())
             val safeName = assetName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
             val destination = File(updatesDir(), safeName)
@@ -126,6 +126,19 @@ actual object AppUpdaterPlatform {
                     error(runBlocking { getString(Res.string.updates_download_failed) })
                 }
 
+                if (currentOs == DesktopUpdaterOs.WINDOWS) {
+                    val sig = desktopUpdaterHttpClient.send(
+                        HttpRequest.newBuilder(URI("$assetUrl.sig")).timeout(Duration.ofSeconds(30)).GET().build(),
+                        HttpResponse.BodyHandlers.ofInputStream(),
+                    )
+                    sig.body().use { input ->
+                        check(sig.statusCode() == 200) { "Assinatura do Apex indisponível." }
+                        val bytes = input.readNBytes(385)
+                        require(bytes.size == 384)
+                        ApexUpdate.verify(tempFile, safeName, bytes)
+                        File(updatesDir(), "$safeName.sig").writeBytes(bytes)
+                    }
+                }
                 if (!tempFile.renameTo(destination)) {
                     tempFile.copyTo(destination, overwrite = true)
                     tempFile.delete()
@@ -146,6 +159,11 @@ actual object AppUpdaterPlatform {
         val updateFile = File(path)
         check(updateFile.exists()) { runBlocking { getString(Res.string.updates_downloaded_file_missing) } }
 
+        if (currentOs == DesktopUpdaterOs.WINDOWS) {
+            require(updateFile.canonicalFile == File(updatesDir(), updateFile.name).absoluteFile)
+            ApexUpdate.url(updateFile.name, currentVersionName)
+            ApexUpdate.verify(updateFile, updateFile.name, File("$path.sig").readBytes())
+        }
         launchInstaller(updateFile)
         scheduleAppExit()
     }
@@ -194,7 +212,7 @@ private enum class DesktopUpdaterOs {
         val archFragments = desktopArchitectureFragments()
         return when (this) {
             WINDOWS -> AppUpdateAssetSelector(
-                fileExtensions = listOf(".msi", ".exe"),
+                fileExtensions = listOf(".msi"),
                 preferredNameFragments = archFragments + listOf("windows", "win"),
                 fallbackNameFragments = listOf("universal", "all"),
             )
@@ -240,7 +258,7 @@ internal fun windowsInstallerCommand(updateFile: File): List<String> {
         return listOf(updateFile.absolutePath)
     }
 
-    return listOf("msiexec", "/i", updateFile.absolutePath)
+    return listOf(File(System.getenv("SystemRoot"), "System32/msiexec.exe").absolutePath, "/i", updateFile.absolutePath)
 }
 
 internal enum class LinuxInstallMethod {

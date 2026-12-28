@@ -3,17 +3,12 @@ package com.nuvio.app.features.updater
 import com.nuvio.app.core.build.AppVersionConfig
 
 actual object AppUpdaterPlatform {
-    actual val isSupported: Boolean = true
+    actual val isSupported: Boolean get() = releaseSource != null
     actual val isDebugBuild: Boolean
         get() = AndroidAppUpdaterPlatform.isDebugBuild()
     actual val hasSingleUpdateChannel: Boolean = false
 
-    actual val releaseSource: AppUpdateReleaseSource = AppUpdateReleaseSource(
-        owner = "NuvioMedia",
-        repo = "NuvioMobile",
-        channelBranch = "cmp-rewrite",
-        userAgent = "NuvioMobile",
-    )
+    actual val releaseSource: AppUpdateReleaseSource? = null
 
     actual val assetSelector: AppUpdateAssetSelector
         get() = AppUpdateAssetSelector(

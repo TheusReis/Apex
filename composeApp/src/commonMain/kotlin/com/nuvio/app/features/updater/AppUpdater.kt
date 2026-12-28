@@ -48,6 +48,7 @@ class AppUpdaterController internal constructor(
     private val scope: CoroutineScope,
     private val preferences: UpdatePreferences = UpdatePreferences.shared,
     private val fetchUpdate: suspend (UpdateChannel) -> Result<AppUpdate> = AppUpdaterRepository::getLatestChannelUpdate,
+    private val updatesEnabled: Boolean = AppFeaturePolicy.inAppUpdaterEnabled && AppUpdaterPlatform.isSupported,
 ) {
     private val _uiState = MutableStateFlow(AppUpdaterUiState(updateChannel = preferences.channel.value))
     val uiState: StateFlow<AppUpdaterUiState> = _uiState.asStateFlow()
@@ -73,9 +74,7 @@ class AppUpdaterController internal constructor(
     }
 
     fun ensureAutoCheckStarted() {
-        if (autoCheckStarted || !AppFeaturePolicy.inAppUpdaterEnabled ||
-            !AppUpdaterPlatform.isSupported || AppUpdaterPlatform.isDebugBuild
-        ) {
+        if (autoCheckStarted || !updatesEnabled || AppUpdaterPlatform.isDebugBuild) {
             return
         }
         autoCheckStarted = true
@@ -83,7 +82,7 @@ class AppUpdaterController internal constructor(
     }
 
     fun checkForUpdates(force: Boolean, showNoUpdateFeedback: Boolean) {
-        if (!AppFeaturePolicy.inAppUpdaterEnabled || !AppUpdaterPlatform.isSupported) {
+        if (!updatesEnabled) {
             if (showNoUpdateFeedback) {
                 scope.launch {
                     NuvioToastController.show(getString(Res.string.updates_not_available))
@@ -111,7 +110,7 @@ class AppUpdaterController internal constructor(
             if (channel != preferences.channel.value) return@launch
 
             result.onSuccess { update ->
-                val remoteNewer = if (channel == UpdateChannel.ALL_RELEASES) {
+                val remoteNewer = if (channel == UpdateChannel.ALL_RELEASES && AppUpdaterPlatform.assetSelector.fileExtensions != listOf(".msi")) {
                     VersionUtils.isRemoteNewerLegacy(update.tag, AppUpdaterPlatform.currentVersionName)
                 } else {
                     VersionUtils.isRemoteNewer(update.tag, AppUpdaterPlatform.currentVersionName)
@@ -284,7 +283,7 @@ class AppUpdaterController internal constructor(
     }
 
     fun showDebugTestUpdate() {
-        if (!AppUpdaterPlatform.isDebugBuild || !AppUpdaterPlatform.isSupported) return
+        if (!AppUpdaterPlatform.isDebugBuild || !updatesEnabled) return
 
         updateCheckJob?.cancel()
         downloadJob?.cancel()
