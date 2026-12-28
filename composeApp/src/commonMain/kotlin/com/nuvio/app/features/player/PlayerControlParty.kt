@@ -11,6 +11,9 @@ data class PlayerControlPartyState(
     val busy: Boolean = false,
     val canStart: Boolean = false,
     val startNote: String = "",
+    val groups: List<PlayerPartyGroup> = emptyList(),
+    val groupNote: String = "",
+    val canStartGroup: Boolean = false,
     val profile: PlayerControlPartyMember = PlayerControlPartyMember(),
     val code: String = "",
     val connected: Boolean = false,
@@ -36,6 +39,9 @@ data class PlayerControlPartyState(
 )
 
 @Serializable
+data class PlayerPartyGroup(val id: String, val name: String, val members: Int, val active: Boolean)
+
+@Serializable
 data class PlayerControlPartyMember(
     val id: String = "",
     val name: String = "",
@@ -45,6 +51,7 @@ data class PlayerControlPartyMember(
     val isHost: Boolean = false,
     val status: String = "",
     val presence: String = "",
+    val isSelf: Boolean = false,
     val canRemove: Boolean = false,
     val removeTitle: String = "",
 )

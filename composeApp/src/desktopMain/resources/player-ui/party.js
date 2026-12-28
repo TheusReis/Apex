@@ -192,6 +192,60 @@ const updatePartyBadge = (badge, count) => {
   }, 160);
 };
 
+const partyViewers = document.getElementById("partyViewers");
+const partyArrival = document.getElementById("partyArrival");
+let viewerSession = null;
+let viewerKey = "";
+let arrivalTimer;
+const announcedViewers = new Set();
+
+partyViewers.addEventListener("click", event => {
+  event.stopPropagation();
+  openPlayerModal("party");
+});
+
+const renderPartyViewers = (party, members) => {
+  const session = party.active && party.synced && party.connected ? party.code : null;
+  const viewers = session ? members.filter(m => !m.isSelf && m.presence === "watching") : [];
+  const initial = session !== viewerSession;
+  if (initial) {
+    viewerSession = session;
+    announcedViewers.clear();
+    clearTimeout(arrivalTimer);
+    partyArrival.classList.remove("visible");
+    partyArrival.replaceChildren();
+  }
+  // Keep the identity through buffering and seeking, but allow a genuine rejoin.
+  for (const id of announcedViewers) {
+    if (!members.some(m => m.id === id)) announcedViewers.delete(id);
+  }
+  const arrivals = viewers.filter(m => !announcedViewers.has(m.id));
+  viewers.forEach(m => announcedViewers.add(m.id));
+  if (!initial && arrivals.length && !state.isInPip && !activeModal) {
+    const faces = partyElement("span", "party-stack");
+    buildPartyStack(faces, arrivals, 34);
+    const copy = partyElement("span", "arrival-copy");
+    copy.append(partyElement("strong", "", arrivals.map(m => m.name).join(", ")),
+      partyElement("span", "", arrivals.length === 1 ? "Entrou na sessão" : "Entraram na sessão"));
+    partyArrival.replaceChildren(faces, copy);
+    partyArrival.classList.remove("visible");
+    void partyArrival.offsetWidth;
+    partyArrival.classList.add("visible");
+    clearTimeout(arrivalTimer);
+    arrivalTimer = setTimeout(() => partyArrival.classList.remove("visible"), 2800);
+  }
+  partyViewers.hidden = !state.tvLayout || !state.controlsVisible || !viewers.length || !!activeModal || state.isInPip;
+  const key = JSON.stringify(viewers.map(m => [m.id, m.name, m.imageUrl, m.color]));
+  if (key === viewerKey) return;
+  viewerKey = key;
+  const names = viewers.map(m => m.name).join(", ");
+  partyViewers.title = "Assistindo com você · " + names;
+  partyViewers.setAttribute("aria-label", partyViewers.title);
+  partyViewers.querySelector(".viewer-names").textContent =
+    viewers.length > 2 ? viewers.length + " com você" : names;
+  buildPartyStack(partyViewers.querySelector(".party-stack"), viewers, 24);
+};
+
 const renderPartyChrome = () => {
   const party = currentParty();
   const title = partyLabel("title", "Watch party");
@@ -203,10 +257,12 @@ const renderPartyChrome = () => {
   }
 
   const members = partyMembers();
+  renderPartyViewers(party, members);
   const message = String(party.pillMessage || "").trim();
   const visible = Boolean(
     party.active &&
     members.length &&
+    (!state.tvLayout || message || partyUnreadCount()) &&
     (state.controlsVisible || party.pillPinned) &&
     !activeModal &&
     !state.isInPip,
@@ -285,7 +341,7 @@ const buildPartyStart = party => {
   if (note) {
     content.appendChild(partyElement("p", "party-note", note));
   } else {
-    const start = partyButtonElement(partyLabel("startAction"), "primary party-start-action", "start", () => {
+    const start = partyButtonElement(state.tvLayout ? "Iniciar sessão rápida" : partyLabel("startAction"), "primary party-start-action", "start", () => {
       if (state.tvLayout) {
         if (partyStartPending) return;
         partyStartPending = true;
@@ -298,6 +354,29 @@ const buildPartyStart = party => {
       start.prepend(partyElement("span", "party-spinner"));
     }
     content.appendChild(start);
+    if (state.tvLayout) {
+      const groups = normalizeItems(party.groups);
+      if (groups.length) {
+        content.appendChild(partyElement("h3", "group-heading", "Meus grupos"));
+        content.appendChild(partyElement("p", "party-text", "Ao iniciar, todos os integrantes recebem um convite para assistir com você."));
+      }
+      if (party.groupNote) content.appendChild(partyElement("p", "party-note", party.groupNote));
+      for (const group of groups) {
+        const button = partyAction(partyElement("button", "party-button group-start"), "group:" + group.id, () => {
+          if (party.busy || partyStartPending || group.active || !party.canStartGroup) return;
+          button.disabled = true;
+          send("partyStartGroup:" + group.id, 0);
+        });
+        button.disabled = Boolean(party.busy || partyStartPending || group.active || !party.canStartGroup);
+        button.setAttribute("aria-label", (group.active ? "Sessão ativa em " : "Iniciar sessão em ") + group.name);
+        const copy = partyElement("span", "group-copy");
+        copy.append(partyElement("strong", "", group.name),
+          partyElement("small", "", group.members === 1 ? "1 integrante" : group.members + " integrantes"));
+        button.append(partyIcon("icon-party"), copy,
+          partyElement("span", "group-state", group.active ? "Em sessão" : "Iniciar"));
+        content.appendChild(button);
+      }
+    }
   }
   content.appendChild(partyElement("p", "party-experimental", partyLabel("experimental")));
   return content;
@@ -711,6 +790,7 @@ const setPartyTab = tab => {
 };
 
 const onPartyModalOpened = () => {
+  if (state.tvLayout && !currentParty().active) send("partyRefreshGroups", 0);
   if (partyUnreadCount() > 0) partyTab = "chat";
 };
 

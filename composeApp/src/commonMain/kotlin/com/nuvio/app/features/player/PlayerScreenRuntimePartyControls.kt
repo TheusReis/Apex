@@ -8,6 +8,12 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.partyPhoto
+import com.nuvio.app.LocalSocialRooms
+import com.nuvio.app.roomRows
+import com.nuvio.app.str
+import com.nuvio.app.yes
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import com.nuvio.app.core.format.formatLocalTime
 import com.nuvio.app.features.party.PartyChat
 import com.nuvio.app.features.party.PartyChatStatus
@@ -103,10 +109,32 @@ internal fun PlayerScreenRuntime.rememberPartyControlsState(): PlayerControlPart
         onDispose { PartyChat.setOpen(false) }
     }
     val canStart = PartyRepository.canUse
+    val rooms = LocalSocialRooms.current
+    DisposableEffect(rooms) {
+        playerRooms = rooms
+        onDispose { playerRooms = null }
+    }
+    val groups = if (party != null || rooms == null) emptyList() else rooms.groups
+        .filter { it.yes("accepted") }
+        .map { group ->
+            PlayerPartyGroup(group.str("id"), group.str("name"),
+                group.roomRows("members").count { it.yes("accepted") }, group.str("room").isNotBlank())
+        }
     val base = PlayerControlPartyState(
         available = available,
         panelToken = partyPanelToken,
-        busy = partyState.busy,
+        busy = partyState.busy || (party == null && rooms?.busy == true),
+        groups = groups,
+        canStartGroup = canStart && initialLoadCompleted && rooms != null && rooms.room.isEmpty() && !rooms.offline,
+        groupNote = when {
+            rooms == null || party != null -> ""
+            rooms.offline -> "Grupos indisponíveis. Tente novamente."
+            rooms.problem.isNotBlank() -> rooms.problem
+            groups.isEmpty() -> ""
+            rooms.room.isNotEmpty() -> "Você já está em uma sala."
+            !initialLoadCompleted -> "Aguarde o vídeo carregar."
+            else -> ""
+        },
         canStart = canStart,
         startNote = when {
             !available -> stringResource(Res.string.party_unavailable)
@@ -146,6 +174,7 @@ internal fun PlayerScreenRuntime.rememberPartyControlsState(): PlayerControlPart
                 stringResource(party.statusRes(member))
             },
             presence = party.presenceState(member).name.lowercase(),
+            isSelf = isSelf,
             canRemove = party.isHost && !isSelf,
             removeTitle = stringResource(Res.string.party_remove_title, member.displayName),
         )
@@ -211,6 +240,25 @@ internal fun PlayerScreenRuntime.rememberPartyControlsState(): PlayerControlPart
 
 @OptIn(ExperimentalEncodingApi::class)
 internal fun PlayerScreenRuntime.handlePartyControlsEvent(type: String, value: Double): Boolean {
+    if (type == "partyRefreshGroups") {
+        playerRooms?.let { rooms -> scope.launch { rooms.refreshGroups() } }
+        return true
+    }
+    if (type.startsWith("partyStartGroup:")) {
+        val rooms = playerRooms ?: return true
+        val groupId = type.removePrefix("partyStartGroup:")
+        val media = currentPartyMedia()
+        if (!initialLoadCompleted || PartyRepository.state.value.party != null) return true
+        rooms.startPlayerGroup(groupId) {
+            if (playerRooms !== rooms || !scope.isActive || currentPartyMedia().key != media.key ||
+                PartyRepository.state.value.party != null || PartyRepository.state.value.busy) false
+            else {
+                startParty(groupId)
+                true
+            }
+        }
+        return true
+    }
     if (type.startsWith(CHAT_SEND_EVENT)) {
         val text = runCatching {
             Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT_OPTIONAL)

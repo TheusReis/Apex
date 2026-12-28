@@ -24,6 +24,12 @@ internal object SocialSync {
 
     fun imdbFor(media: String): String? = load("imdb:$media")
 
+    fun sharesPlayback(profile: Int, user: String) =
+        load("playback-presence:$projectRef:$profile:${user.lowercase()}") == "true"
+
+    fun sharePlayback(profile: Int, user: String, enabled: Boolean) =
+        save("playback-presence:$projectRef:$profile:${user.lowercase()}", enabled.toString())
+
     fun rememberImdb(media: String, imdb: String) {
         if (imdbFor(media) != imdb) runCatching { save("imdb:$media", imdb) }
     }

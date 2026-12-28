@@ -159,11 +159,16 @@ internal fun SocialBoard(
     friendshipLevels: Map<String, FriendshipLevel> = emptyMap(),
     partyContent: (@Composable (() -> Unit) -> Unit)? = null,
     onPartyVisibilityChanged: (Boolean) -> Unit = {},
-    apexWatching: List<String> = emptyList(),
+    apexWatching: Map<String, SocialPlayback> = emptyMap(),
 ) {
     val liveByPerson = linkedMapOf<String, LiveActivity>()
-    watching.forEach { liveByPerson[it.person.lowercase()] = LiveActivity(it.person, it) }
-    apexWatching.forEach { slug -> liveByPerson.getOrPut(slug.lowercase()) { LiveActivity(slug, null) } }
+    watching.forEach { liveByPerson[it.person.lowercase()] = LiveActivity(it.person, it, it.name) }
+    apexWatching.forEach { (slug, playback) ->
+        val artwork = playback.media.takeIf { it.isNotBlank() }?.let {
+            SocialEvent(slug, "", "Assistindo agora", playback.title, it, if (playback.series) "series" else "movie")
+        }
+        liveByPerson[slug.lowercase()] = LiveActivity(slug, artwork, playback.label)
+    }
     val live = liveByPerson.values.toList()
     fun person(slug: String) = directory[slug] ?: SocialPerson(slug, "", "")
     val party: (@Composable (() -> Unit) -> Unit)? = partyContent?.let { panel ->
@@ -346,7 +351,7 @@ private fun SocialFriendCard(
                     }
                 }
                 SocialCaption("@${person.slug}")
-                if (watching != null) SocialCaption(watching.event?.let { "Assistindo a ${it.name}" } ?: "No player do Apex")
+                if (watching != null) SocialCaption(watching.friendLabel)
             }
         }
         Box(
@@ -358,7 +363,9 @@ private fun SocialFriendCard(
     }
 }
 
-private data class LiveActivity(val slug: String, val event: SocialEvent?)
+private data class LiveActivity(val slug: String, val event: SocialEvent?, val label: String) {
+    val friendLabel get() = if (event != null && label == event.name) "Assistindo a $label" else label
+}
 
 @Composable
 private fun SocialWatching(rows: List<LiveActivity>, person: (String) -> SocialPerson, onPerson: (String) -> Unit) {
@@ -385,7 +392,7 @@ private fun SocialWatching(rows: List<LiveActivity>, person: (String) -> SocialP
                 SocialAvatar(author, 32.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     SocialTitle(author.displayName)
-                    SocialCaption(activity.event?.name ?: "No player do Apex")
+                    SocialCaption(activity.label)
                 }
                 activity.event?.let { SocialArtwork(it, 58.dp) }
             }

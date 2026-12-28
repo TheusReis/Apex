@@ -1,5 +1,7 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.socialPlayback
+
 import androidx.compose.animation.AnimatedVisibility
 import com.nuvio.app.features.party.OwnSeek
 import com.nuvio.app.features.party.PartyMember
@@ -248,9 +250,15 @@ internal fun PlayerScreenRuntime.publishPartyPlayback(
     PartyRepository.publishPlayback(paused = !shouldPlay, positionMs = positionMs, rate = rate)
 }
 
-internal fun PlayerScreenRuntime.startParty() {
+internal fun PlayerScreenRuntime.startParty(groupId: String? = null) {
+    val rooms = playerRooms
     scope.launch {
-        val error = PartyRepository.create(currentPartyMedia()) ?: return@launch
+        val error = try {
+            PartyRepository.create(currentPartyMedia()) ?: return@launch
+        } finally {
+            if (groupId != null && rooms?.activeGroup == groupId && rooms.host && rooms.waiting &&
+                PartyRepository.state.value.party == null) rooms.act("leave")
+        }
         val message = getString(error.messageRes)
         if (isDesktop) showPartyMessage(message) else NuvioToastController.show(message)
     }
@@ -297,6 +305,14 @@ internal fun PlayerScreenRuntime.BindPartyEffects() {
     BindFriendshipPlayback(partyState.party)
 
     val rooms = com.nuvio.app.LocalSocialRooms.current
+    if (rooms != null && rooms.sharesPlayback) {
+        val ready = initialLoadCompleted && playbackSnapshotKey == activePlaybackKey &&
+            openingNextEpisode == null && !playbackSnapshot.isEnded && !playbackSnapshot.isLoading
+        val activity = if (ready && (playbackSnapshot.isPlaying || !shouldPlay))
+            currentPartyMedia().socialPlayback(paused = !playbackSnapshot.isPlaying) else null
+        DisposableEffect(rooms) { onDispose { rooms.updatePlayback(null) } }
+        LaunchedEffect(rooms, activity) { rooms.updatePlayback(activity) }
+    }
     LaunchedEffect(rooms, rooms?.activeGroup, partyId, key, initialLoadCompleted) {
         if (rooms == null || rooms.activeGroup.isEmpty() || !initialLoadCompleted || partyId == null) return@LaunchedEffect
         while (isActive) {
@@ -357,7 +373,8 @@ internal fun PlayerScreenRuntime.BindPartyEffects() {
 
     LaunchedEffect(Unit) {
         PartyRepository.events.collect { event ->
-            if (isDesktop) showPartyMessage(event.message())
+            // The desktop overlay announces entry when the member is watching this media.
+            if (isDesktop && event !is PartyEvent.MemberJoined) showPartyMessage(event.message())
             if (event is PartyEvent.MediaChanged) handlePartyMediaChange(event.media)
         }
     }

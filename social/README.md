@@ -26,7 +26,9 @@ A [migração de aparência](supabase/migrations/20261228200000_social_group_app
 
 A [migração de foto de grupo](supabase/migrations/20261228230000_social_group_photo.sql) e a função Social atualizada permitem ao criador enviar fotos e GIFs pelo mesmo seletor do perfil no Windows. A ação `save_group_photo` verifica o ticket da sala e a propriedade do grupo na reserva e na confirmação. A foto tem um identificador exclusivo por envio. A substituição ou exclusão coloca a imagem anterior na fila de limpeza do ImageKit.
 
-O estado `watching` da sala indica que o player do Apex está aberto. O Feed exibe “No player do Apex” para amigos mútuos nesse estado, inclusive fora da página atual, e prioriza o título consultado no Trakt quando disponível.
+A [migração de presença](supabase/migrations/20261230010000_social_playback_presence.sql) acrescenta a atividade à presença temporária de cada usuário. A partir do novo cliente, a opção em Social → Sessão rápida autoriza compartilhar título, episódio e pausa com amigos mútuos neste dispositivo. A informação do player tem prioridade sobre o Trakt no Feed. Clientes antigos que enviam apenas `watching` aparecem online sem inventar um título. O [teste SQL](playback_presence_test.sql) cria sessões sintéticas e faz rollback.
+
+O aviso de entrada no player usa a presença da própria sessão compartilhada. Ele independe da opção de mostrar a atividade a amigos fora dela.
 
 A [caixa de entrada](supabase/migrations/20261228210000_social_inbox.sql) guarda as 50 notificações mais recentes por conta. A consulta da sala inclui `unread`. Envie `inbox: true` para receber também o histórico. A ação `inbox_read` recebe em `ids` os UUIDs exibidos separados por vírgula. Marcar como lido preserva o convite. O histórico permanece quando a sessão ou o grupo é excluído. Teste com `deno run -A --config social/deno.json social/inbox_test.mjs`.
 

@@ -218,6 +218,7 @@
         </nav>
       </header>
 
+      <div id="partyArrival" role="status" aria-live="polite" aria-atomic="true"></div>
       <button class="party-pill" id="partyPill" type="button" tabindex="-1" aria-hidden="true">
         <span class="party-stack" id="partyPillStack"></span>
         <span class="party-unread icon" id="partyPillBadge" hidden><svg><use href="#icon-chat"></use></svg><span class="party-unread-count"></span></span>
@@ -305,6 +306,9 @@
         <div class="chapter-marks" id="chapterMarks" aria-hidden="true"></div>
         <div class="time-row">
           <span class="time-pill" id="position">00:00</span>
+          <button id="partyViewers" type="button" hidden>
+            <span class="party-stack"></span><span class="viewer-names"></span>
+          </button>
           <span class="time-pill" id="duration">00:00</span>
         </div>
         <div class="action-row">

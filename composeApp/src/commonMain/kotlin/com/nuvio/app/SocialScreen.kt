@@ -123,16 +123,17 @@ internal fun SocialScreen(
         val mutual = rooms?.friends.orEmpty()
         val apexWatching = remember(mutual, statuses, rooms?.offline) {
             if (rooms?.offline == true) emptyList()
-            else mutual.filter { statuses?.obj(it.slug.lowercase())?.str("status") == "watching" }
+            else mutual.filter { statuses?.obj(it.slug.lowercase())?.socialPlayback() != null }
         }
         // The activity feed is paged. Live Apex presence covers all mutual friends.
         val directory = remember(people, feed, apexWatching) {
             (if (feed) people + apexWatching else people).distinctBy { it.slug.lowercase() }.associateBy { it.slug }
         }
         val liveUsers = directory.values.toList()
-        val activeSlugs = remember(liveUsers, apexWatching) {
-            val keys = apexWatching.mapTo(mutableSetOf()) { it.slug.lowercase() }
-            liveUsers.mapNotNull { it.slug.takeIf { slug -> slug.lowercase() in keys } }
+        val activePlayback = remember(liveUsers, statuses, rooms?.offline) {
+            if (rooms?.offline == true) emptyMap() else liveUsers.mapNotNull { person ->
+                statuses?.obj(person.slug.lowercase())?.socialPlayback()?.let { person.slug to it }
+            }.toMap()
         }
         LaunchedEffect(board, boardActive, liveUsers) {
             if (boardActive) liveUsers.forEach { user -> launch { board.monitor(user) } }
@@ -466,7 +467,7 @@ internal fun SocialScreen(
                 friendshipLevels = content.levels,
                 events = content.events,
                 watching = board.liveEvents(liveUsers),
-                apexWatching = activeSlugs,
+                apexWatching = activePlayback,
                 onPartyVisibilityChanged = { partyVisible = it },
                 directory = portraits,
                 busy = busy && content.events.isEmpty(),

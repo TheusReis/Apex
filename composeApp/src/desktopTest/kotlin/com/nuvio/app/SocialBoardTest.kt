@@ -37,17 +37,17 @@ class SocialBoardTest {
                         if (title.value) listOf(SocialEvent("bia", "", "Assistindo agora", "Dark", "tt5753856", "series")) else emptyList(),
                         mapOf("bia" to friend), false, "", rememberLazyListState(),
                         {}, {}, {}, {}, null, null, { visited = it }, { _, _, _ -> },
-                        apexWatching = if (active.value) listOf("bia") else emptyList(),
+                        apexWatching = if (active.value) mapOf("bia" to SocialPlayback("Uma série · T2 E5", title.value, "", true)) else emptyMap(),
                     )
                 }
             }
         }
-        compose.onNodeWithText("No player do Apex").assertIsDisplayed()
+        compose.onNodeWithText("Assistindo · Uma série · T2 E5").assertIsDisplayed()
         compose.onNodeWithText("Bia").performClick()
         assertEquals("bia", visited)
         compose.runOnIdle { title.value = true }
         compose.onNodeWithText("Bia").assertIsDisplayed()
-        compose.onNodeWithText("Dark").assertIsDisplayed()
+        compose.onNodeWithText("Pausado · Uma série · T2 E5").assertIsDisplayed()
         compose.onNodeWithText("No player do Apex").assertDoesNotExist()
         compose.runOnIdle { active.value = false }
         compose.onNodeWithText("Dark").assertIsDisplayed()

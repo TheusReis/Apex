@@ -15,6 +15,32 @@ import kotlin.time.TimeSource
 
 internal val LocalSocialRooms = staticCompositionLocalOf<SocialRooms?> { null }
 
+internal data class SocialPlayback(val title: String, val paused: Boolean, val media: String, val series: Boolean) {
+    val label get() = if (paused) "Pausado · $title" else "Assistindo · $title"
+
+    fun payload() = buildJsonObject {
+        put("title", title)
+        put("state", if (paused) "paused" else "playing")
+        put("media", media)
+        put("series", series)
+    }
+}
+
+internal fun PartyMedia.socialPlayback(paused: Boolean): SocialPlayback? {
+    if (title.isBlank() || "://" in title || title.any { it.isISOControl() }) return null
+    val suffix = if (season != null && episode != null) " · T$season E$episode" else ""
+    val id = metaId.takeIf { it.matches(Regex("tt[0-9]{1,12}|tmdb:[0-9]{1,10}")) }.orEmpty()
+    return SocialPlayback(title.trim().take(180 - suffix.length) + suffix, paused, id, metaType == "series")
+}
+
+internal fun JsonObject.socialPlayback(): SocialPlayback? {
+    if (str("status") !in listOf("watching", "here", "room")) return null
+    val activity = obj("activity")
+    val state = activity.str("state")
+    if (state !in listOf("playing", "paused") || activity.str("title").isBlank()) return null
+    return SocialPlayback(activity.str("title"), state == "paused", activity.str("media"), activity.yes("series"))
+}
+
 internal fun JsonObject.roomRows(key: String) =
     (get(key) as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
 
@@ -96,6 +122,26 @@ internal class SocialRooms(
     var friends by mutableStateOf(emptyList<SocialPerson>())
         private set
     var watching = false
+    var sharesPlayback by mutableStateOf(profile >= 0 && SocialSync.sharesPlayback(profile, user))
+        private set
+    private var playback: SocialPlayback? = null
+    private var presenceJob: Job? = null
+
+    fun togglePlaybackSharing() {
+        SocialSync.sharePlayback(profile, user, !sharesPlayback)
+        sharesPlayback = !sharesPlayback
+        if (!sharesPlayback) updatePlayback(null)
+    }
+
+    fun updatePlayback(next: SocialPlayback?) {
+        if (next == playback || (next != null && !sharesPlayback)) return
+        playback = next
+        presenceJob?.cancel()
+        presenceJob = scope.launch {
+            delay(350)
+            guarded { request("poll") }
+        }
+    }
     var busy by mutableStateOf(false)
         private set
     var problem by mutableStateOf("")
@@ -188,6 +234,22 @@ internal class SocialRooms(
 
     suspend fun refreshGroups() = guarded {
         request("group_list", mapOf("group" to selectedGroup).filterValues { it.isNotBlank() })
+    }
+
+    fun startPlayerGroup(id: String, start: () -> Boolean) {
+        if (busy || services.state.value.busy || room.isNotEmpty() ||
+            groups.none { it.str("id") == id && it.yes("accepted") && it.str("room").isBlank() }) {
+            problem = "Grupo indisponível. Atualize as sessões e tente novamente."
+            return
+        }
+        act("group_start", "group", id) {
+            if (host && waiting && activeGroup == id && !start()) {
+                val opened = room
+                scope.launch {
+                    guarded { if (room == opened && host && waiting) request("leave") }
+                }
+            }
+        }
     }
 
     suspend fun groupLevels(slugs: List<String>): Map<String, FriendshipLevel> {
@@ -287,7 +349,8 @@ internal class SocialRooms(
         val result = services.request(ticket, action, buildJsonObject {
             put("followers", true)
             if (inboxVisible) put("inbox", true)
-            put("watching", watching)
+            put("watching", playback != null && sharesPlayback)
+            if (sharesPlayback) playback?.let { put("activity", it.payload()) }
             put("party", services.state.value.party != null)
             put("directory", includeDirectory)
             if (feed != null) put("feed", feed)

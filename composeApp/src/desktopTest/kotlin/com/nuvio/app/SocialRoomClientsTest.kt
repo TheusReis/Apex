@@ -170,18 +170,23 @@ class SocialRoomClientsTest {
         waitFor { !a.busy && !a.unread && a.inbox.single().str("active") == "true" }
         compose.runOnIdle { a.inboxVisible = false; a.act("group_accept", "group", group, mapOf("invite" to inviteId)) }
         waitFor { !a.busy && a.groups.singleOrNull()?.str("accepted") == "true" }
-        compose.runOnIdle { a.act("group_start", "group", group) }
-        waitFor { !a.busy && a.waiting }
+        val playing = PartyMedia("movie", "tt001", "movie", title = "Grupo")
+        compose.runOnIdle {
+            a.startPlayerGroup("not-a-member") { fail("Unknown group") }
+            a.startPlayerGroup(group) {
+                ana.state.value = PartyUiState(ActiveParty("group-party", "ABC234", "ana", "ana",
+                    listOf(PartyMember("ana", "ana")), emptyMap(), playing, 8, true))
+                true
+            }
+        }
+        waitFor { !a.busy && a.snapshot.str("playback") == "ABC234" }
+        compose.runOnIdle { b.act("poll") }
+        waitFor { !b.busy && b.incoming.any { it.str("title") == playing.title } }
         compose.runOnIdle { b.act("group_join", "group", group) }
-        waitFor { !b.busy && b.waiting }
+        waitFor { bia.state.value.party?.id == "group-party" }
         assertEquals(b.room, a.room)
         assertEquals(group, b.activeGroup)
-        compose.runOnIdle {
-            ana.state.value = PartyUiState(ActiveParty("group-party", "ABC234", "ana", "ana",
-                listOf(PartyMember("ana", "ana")), emptyMap(),
-                PartyMedia("movie", "tt001", "movie", title = "Grupo"), 8, true))
-        }
-        waitFor { bia.state.value.party?.id == "group-party" }
+        assertEquals(playing, bia.state.value.party?.media)
         compose.runOnIdle {
             val member = b.groups.single().roomRows("members").single { it.str("self") == "false" }
             b.act("group_remove_member", "group", group, mapOf("memberId" to member.str("memberId")))

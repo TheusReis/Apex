@@ -1238,10 +1238,12 @@ internal fun MainAppContent(
                 )
             }
 
+        val inPartyPlayer by rememberUpdatedState(currentRoute is PlayerRoute)
         LaunchedEffect(Unit) {
             if (!ownsAppRuntime) return@LaunchedEffect
             PartyRepository.events.collect { event ->
-                NuvioToastController.show(event.message())
+                if (!inPartyPlayer || event !is com.nuvio.app.features.party.PartyEvent.MemberJoined)
+                    NuvioToastController.show(event.message())
             }
         }
 

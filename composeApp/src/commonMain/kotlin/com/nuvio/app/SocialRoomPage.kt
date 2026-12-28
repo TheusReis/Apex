@@ -146,11 +146,18 @@ private fun Friends(rooms: SocialRooms, party: ActiveParty?, modifier: Modifier,
         onDispose { rooms.directory(false) }
     }
     val avatars by AvatarRepository.avatars.collectAsState()
-    val statuses = rooms.snapshot.obj("friends")
+    val statuses = rooms.directorySnapshot
     val sent = (rooms.snapshot["sent"] as? JsonArray)?.map { it.jsonPrimitive.content }.orEmpty()
     val canInvite = party?.isHost ?: rooms.host
     LazyColumn(modifier.roomPanel(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (showPeople) item { People(rooms, party) }
+        if (!drawer && !canInvite) item {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                RoomHint("Mostrar título e pausa aos amigos mútuos neste dispositivo", Modifier.weight(1f))
+                RoomAction(if (rooms.sharesPlayback) "Ativado" else "Ativar", primary = rooms.sharesPlayback,
+                    run = rooms::togglePlaybackSharing)
+            }
+        }
         item { InviteDirectoryHeading(rooms, if (canInvite) "Convidar amigos" else "Amigos mútuos",
             if (drawer) "refresh_drawer" else "refresh_session") }
         if (rooms.offline) item { RoomHint("Social indisponível. Tentando reconectar…") }
@@ -168,11 +175,10 @@ private fun Friends(rooms: SocialRooms, party: ActiveParty?, modifier: Modifier,
                 Column(Modifier.weight(1f)) {
                     Text(friend.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyMedium, color = ProfileWhite)
-                    RoomHint(when (status) {
+                    RoomHint(if (rooms.offline) "Indisponível" else info.socialPlayback()?.label ?: when (status) {
                         "here" -> "Nesta sala"
                         "room" -> "Em outra sala"
-                        "watching" -> "No player do Apex"
-                        "online" -> "Online"
+                        "watching", "online" -> "Online"
                         "offline" -> "Offline"
                         else -> "…"
                     }, color = if (status == "online") Color(0xFF8EDCB9) else ProfileMuted)

@@ -18,6 +18,23 @@ import kotlin.test.*
 class SocialRoomsTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun playbackPresenceOnlySharesDisplayMetadata() {
+        val media = com.nuvio.app.features.party.PartyMedia("series", "tt5753856", "series",
+            "secret-video", 2, 5, "Dark", poster = "https://example.invalid")
+        val activity = assertNotNull(media.socialPlayback(paused = true))
+        assertEquals("Pausado · Dark · T2 E5", activity.label)
+        val info = buildJsonObject {
+            put("activity", activity.payload())
+            put("status", "room")
+        }
+        assertEquals(activity, info.socialPlayback())
+        assertFalse("secret-video" in info.toString())
+        assertFalse("https:" in info.toString())
+        assertNull(media.copy(title = "https://example.invalid").socialPlayback(false))
+        assertNull(JsonObject(info + ("status" to JsonPrimitive("offline"))).socialPlayback())
+        assertNull(buildJsonObject { put("status", "watching") }.socialPlayback())
+    }
+
     @Test fun searchAndInboxCirclesFlankDockAndCollapseWithIt() {
         com.nuvio.app.controller.ControllerManager.forceDeactivateController()
         compose.mainClock.autoAdvance = false
