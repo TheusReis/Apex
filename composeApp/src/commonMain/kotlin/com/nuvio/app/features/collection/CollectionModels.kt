@@ -48,6 +48,8 @@ data class CollectionSource(
     val sortHow: String? = null,
     val filters: TmdbCollectionFilters? = null,
 ) {
+    internal val isApex: Boolean get() = provider == "apex"
+
     val isTmdb: Boolean
         get() = provider.equals("tmdb", ignoreCase = true)
 
@@ -55,7 +57,7 @@ data class CollectionSource(
         get() = provider.equals("trakt", ignoreCase = true)
 
     fun addonCatalogSource(): CollectionCatalogSource? {
-        if (isTmdb || isTrakt) return null
+        if (isApex || isTmdb || isTrakt) return null
         val sourceAddonId = addonId?.takeIf { it.isNotBlank() } ?: return null
         val sourceType = type?.takeIf { it.isNotBlank() } ?: return null
         val sourceCatalogId = catalogId?.takeIf { it.isNotBlank() } ?: return null
@@ -70,6 +72,7 @@ data class CollectionSource(
 
 internal fun CollectionSource.catalogRouteKey(): String =
     when {
+        isApex -> requireNotNull(catalogId)
         isTmdb -> {
             "tmdb_${tmdbSourceType}_${tmdbId}_${mediaType}_${sortBy}_${filters.hashCode()}"
         }

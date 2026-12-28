@@ -186,13 +186,12 @@ fun HomeScreen(
     val addonSignals by AddonRepository.uiState.collectMappedAsState { state ->
         state.addons.enabledAddons().toHomeAddonSignals()
     }
-    val homeUiState by HomeRepository.uiState.collectAsStateWithLifecycle()
-    HomeHeroMetaLoadEffect(homeUiState.heroItems)
+    val savedHome by HomeRepository.uiState.collectAsStateWithLifecycle()
     val savedHomeSettings by remember {
         HomeCatalogSettingsRepository.snapshot()
         HomeCatalogSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
-    val homeSettingsUiState = remember(savedHomeSettings) {
+    val configuredHome = remember(savedHomeSettings) {
         if (!com.nuvio.app.isDesktop) savedHomeSettings else {
             val (collections, catalogs) = savedHomeSettings.items.partition { it.isCollection }
             val visible = catalogs.filter { it.enabled }
@@ -213,7 +212,7 @@ fun HomeScreen(
             upcomingListState.stopScroll(MutatePriority.PreventUserInput)
         }
     }
-    val collections by CollectionRepository.collections.collectAsStateWithLifecycle()
+    val savedCollections by CollectionRepository.collections.collectAsStateWithLifecycle()
     val continueWatchingPreferences by ContinueWatchingPreferencesRepository.uiState.collectAsStateWithLifecycle()
     val watchedUiState by WatchedRepository.uiState.collectAsStateWithLifecycle()
     val fullyWatchedSeriesKeys by WatchedRepository.fullyWatchedSeriesKeys.collectAsStateWithLifecycle()
@@ -400,6 +399,40 @@ fun HomeScreen(
     }
     val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
     val activeProfileId = profileState.activeProfile?.profileIndex ?: 1
+    // Keep a configured Xperience layout intact. Defaults are presentation-only and never synced.
+    val useDefaults = com.nuvio.app.LocalApexBrand.current &&
+        configuredHome.items.none { !it.isCollection && it.addonName.contains("xperience", ignoreCase = true) }
+    val defaults = rememberApexHome(activeProfileId, useDefaults, networkStatusUiState.condition != NetworkCondition.NoInternet)
+    val builtinCollections = remember(useDefaults, savedCollections) {
+        if (!useDefaults) emptyList() else ApexCollections.rows.filterNot { row ->
+            savedCollections.any { it.folders.isNotEmpty() && portugueseCollectionLabel(it.title).equals(row.title, true) }
+        }
+    }
+    val collections = remember(builtinCollections, savedCollections) { builtinCollections + savedCollections }
+    val homeSettingsUiState = remember(configuredHome, defaults.sections, builtinCollections) {
+        if (!useDefaults) configuredHome else configuredHome.copy(
+            items = ApexHome.settings(defaults.sections, builtinCollections, configuredHome.items)
+        )
+    }
+    val homeUiState = remember(savedHome, defaults) {
+        if (!useDefaults) savedHome else savedHome.copy(
+            sections = defaults.sections + savedHome.sections,
+            heroItems = defaults.heroItems.ifEmpty { savedHome.heroItems },
+            isLoading = defaults.isLoading || savedHome.isLoading,
+        )
+    }
+    // LazyColumn keeps the old first key when Trakt rows arrive above the collections.
+    // Keep the top visible during startup without interrupting intentional scrolling.
+    if (useDefaults && defaults.sections.isNotEmpty()) {
+        androidx.compose.runtime.DisposableEffect(homeListState, defaults.sections.first().key) {
+            if (!homeListState.isScrollInProgress && homeListState.firstVisibleItemIndex == 0 &&
+                homeListState.firstVisibleItemScrollOffset == 0) {
+                homeListState.requestScrollToItem(0)
+            }
+            onDispose {}
+        }
+    }
+    HomeHeroMetaLoadEffect(homeUiState.heroItems)
     val cwCacheGeneration by ContinueWatchingEnrichmentCache.generation.collectAsStateWithLifecycle()
 
     var nextUpItemsBySeries by remember(activeProfileId, effectiveWatchProgressSource) {
@@ -638,9 +671,9 @@ fun HomeScreen(
         mutableStateOf(0)
     }
 
-    ScreenActivityEffect(activeProfileId, collections) { active ->
+    ScreenActivityEffect(activeProfileId, savedCollections) { active ->
         if (!active) return@ScreenActivityEffect
-        HomeCatalogSettingsRepository.syncCollections(collections)
+        HomeCatalogSettingsRepository.syncCollections(savedCollections)
     }
 
     val preparedProjectionGeneration = cachedProjectionGeneration
@@ -1390,7 +1423,7 @@ fun HomeScreen(
                     }
                 }
 
-                !hasActiveAddons && !hasServerLibraries && !hasRenderableCollectionRows -> {
+                !hasActiveAddons && !hasServerLibraries && !hasRenderableHomeRows -> {
                     homeContinueWatchingSections(
                         preferences = continueWatchingPreferences,
                         continueWatchingItems = continueWatchingItems,

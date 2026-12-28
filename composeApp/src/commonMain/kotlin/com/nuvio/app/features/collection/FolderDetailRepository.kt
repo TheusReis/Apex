@@ -5,6 +5,8 @@ import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.catalog.CATALOG_PAGE_SIZE
 import com.nuvio.app.features.catalog.CatalogPage
 import com.nuvio.app.features.catalog.CatalogTarget
+import com.nuvio.app.features.home.ApexCollections
+import com.nuvio.app.features.trakt.ApexTrakt
 import com.nuvio.app.features.catalog.fetchCatalogPage
 import com.nuvio.app.features.catalog.mergeCatalogItems
 import com.nuvio.app.features.catalog.nextCatalogPaginationState
@@ -122,6 +124,7 @@ object FolderDetailRepository {
         activeShowCatalogType = showCatalogType
 
         val collection = CollectionRepository.getCollection(collectionId)
+            ?: ApexCollections.rows.find { it.id == collectionId }
         if (collection == null) {
             _uiState.value = FolderDetailUiState(isLoading = false)
             return
@@ -167,7 +170,7 @@ object FolderDetailRepository {
                             isLoading = true,
                         ),
                     )
-                } else if (source.isTrakt) {
+                } else if (source.isTrakt || source.isApex) {
                     val mediaType = TmdbCollectionMediaType.fromString(source.mediaType)
                     val type = if (mediaType == TmdbCollectionMediaType.TV) "series" else "movie"
                     val typeLabel = runBlocking {
@@ -186,7 +189,7 @@ object FolderDetailRepository {
                             source = source,
                             sourceKey = source.catalogRouteKey(),
                             type = type,
-                            catalogId = traktCatalogId(source),
+                            catalogId = if (source.isApex) source.catalogRouteKey() else traktCatalogId(source),
                             supportsPagination = true,
                             isLoading = true,
                         ),
@@ -238,7 +241,7 @@ object FolderDetailRepository {
             val tabIndex = if (showAll) sourceIndex + 1 else sourceIndex
             val catalogSource = source.addonCatalogSource()
             val resolvedCatalog = catalogSource?.let { addons.findCollectionCatalog(it) }
-            if (!source.isTmdb && !source.isTrakt && resolvedCatalog == null) {
+            if (!source.isApex && !source.isTmdb && !source.isTrakt && resolvedCatalog == null) {
                 updateTab(tabIndex) {
                     it.copy(
                         isLoading = false,
@@ -308,6 +311,7 @@ object FolderDetailRepository {
         val requestedSkip = if (reset) 0 else currentTab.nextSkip ?: return
         val currentSource = currentTab.source
         if (
+            currentSource?.isApex != true &&
             currentSource?.isTmdb != true &&
             currentSource?.isTrakt != true &&
             currentTab.manifestUrl == null
@@ -336,6 +340,9 @@ object FolderDetailRepository {
             runCatching {
                 val source = currentTab.source
                 when {
+                    source?.isApex == true -> ApexTrakt.page(
+                        requireNotNull(ApexCollections.feed(source.catalogId)), if (reset) 1 else requestedSkip,
+                    )
                     source?.isTmdb == true -> TmdbCollectionSourceResolver.resolve(
                         source = source,
                         page = if (reset) 1 else requestedSkip,
@@ -446,7 +453,7 @@ object FolderDetailRepository {
         val collectionId = activeCollectionId ?: return emptyList()
 
         return current.tabs.filter { !it.isAllTab && it.items.isNotEmpty() }.mapNotNull { tab ->
-            val directSource = tab.source?.let { it.isTmdb || it.isTrakt } == true
+            val directSource = tab.source?.let { it.isApex || it.isTmdb || it.isTrakt } == true
             val target = if (directSource) {
                 val sourceKey = tab.sourceKey ?: return@mapNotNull null
                 CatalogTarget.CollectionSource(

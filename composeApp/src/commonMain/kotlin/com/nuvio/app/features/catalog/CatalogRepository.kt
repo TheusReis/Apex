@@ -224,6 +224,12 @@ private suspend fun fetchCollectionSourcePage(
     target: CatalogTarget.CollectionSource,
     page: Int,
 ): CatalogPage {
+    if (target.collectionId.startsWith("apex-")) {
+        val feed = if (target.collectionId == com.nuvio.app.features.home.ApexHome.id)
+            com.nuvio.app.features.home.ApexHome.feeds[target.sourceKey]
+        else com.nuvio.app.features.home.ApexCollections.feed(target.sourceKey)
+        return com.nuvio.app.features.trakt.ApexTrakt.page(requireNotNull(feed), page)
+    }
     CollectionRepository.initialize()
     val source = CollectionRepository.getCollection(target.collectionId)
         ?.folders

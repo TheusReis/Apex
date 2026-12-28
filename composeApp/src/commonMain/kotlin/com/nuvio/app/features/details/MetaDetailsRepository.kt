@@ -487,7 +487,7 @@ object MetaDetailsRepository {
                 id = id,
                 settings = TmdbSettingsRepository.snapshot(),
             )
-        }
+        } ?: com.nuvio.app.features.trakt.ApexTrakt.client.details(type, id)
 
     private suspend fun publishLoadedMeta(
         requestKey: String,

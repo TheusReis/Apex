@@ -1,5 +1,10 @@
 package com.nuvio.app.features.home.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -227,7 +232,15 @@ private fun CollectionFolderCard(
                         )
                     }
                 }
-
+                if (folder.id.startsWith("apex-") && folder.sources.any { it.isApex }) {
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                        listOf(Color.Black.copy(alpha = .18f), Color.Black.copy(alpha = .76f))
+                    )).padding(8.dp), contentAlignment = Alignment.Center) {
+                        Text(folder.title, color = Color.White, textAlign = TextAlign.Center,
+                            fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
         }
 

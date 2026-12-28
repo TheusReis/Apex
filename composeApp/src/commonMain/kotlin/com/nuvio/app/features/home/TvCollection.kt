@@ -173,7 +173,7 @@ internal fun PrefetchTvHomeHeroes(
                 for ((item, episode) in batch) launch {
                     withTimeoutOrNull(2_500) {
                         val imdbId = MetaDetailsRepository.peek(item.type, item.id)?.imdbId
-                        val tmdbId = TmdbService.ensureTmdbId(item.id, item.type, imdbId)?.let { "tmdb:$it" }
+                        val tmdbId = if (TmdbSettingsRepository.effectiveApiKey().isBlank()) null else TmdbService.ensureTmdbId(item.id, item.type, imdbId)?.let { "tmdb:$it" }
                         val season = episode?.seasonNumber
                         val number = episode?.episodeNumber
                         coroutineScope {
@@ -311,7 +311,10 @@ internal fun rememberTvHero(
                 season = season,
                 episode = episode,
                 fallbackImdbId = imdbId,
-            )
+            ) ?: if (!hasEpisodeTranslation && TmdbSettingsRepository.effectiveApiKey().isBlank()) {
+                delay(200)
+                com.nuvio.app.features.trakt.ApexTrakt.client.portuguese(item.type, item.id)
+            } else null
         }
         translationReady = true
     }
@@ -321,12 +324,12 @@ internal fun rememberTvHero(
         preview = info.preview.copy(
             name = portugueseTitle?.name ?: localized?.title?.takeUnless { hasEpisodeTranslation } ?: info.preview.name,
             logo = if (portugueseTitle != null) portugueseTitle.localizedLogo(info.preview.logo) else info.preview.logo,
-            description = if (portuguese) localized?.overview ?: portugueseTitle?.overview?.takeUnless { hasEpisodeTranslation }
+            description = if (portuguese) localized?.overview ?: portugueseTitle?.overview?.takeUnless { hasEpisodeTranslation } ?: info.preview.description
                 else info.preview.description,
-            ageRating = facts?.certification,
+            ageRating = facts?.certification ?: info.preview.ageRating,
             runtime = if (hasEpisodeTranslation) (watchedMinutes ?: episodeMinutes)?.toString()
                 else (watchedMinutes ?: facts?.runtimeMinutes)?.toString() ?: info.preview.runtime,
-            genres = if (portuguese) facts?.genres.orEmpty() else info.preview.genres,
+            genres = if (portuguese) facts?.genres.orEmpty().ifEmpty { info.preview.genres.map { portugueseCollectionLabel(it.replace('-', ' ')) } } else info.preview.genres,
         ),
         episodeLabel = if (portuguese) {
             listOfNotNull(episodeCode, localized?.title?.takeIf { hasEpisodeTranslation })
