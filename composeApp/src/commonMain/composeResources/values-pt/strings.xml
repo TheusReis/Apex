@@ -1738,6 +1738,13 @@
     <string name="playback_show_loading_status">Mostrar estado de carregamento</string>
     <string name="playback_show_loading_status_sub">Apresentar progresso passo a passo enquanto o leitor é inicializado.</string>
     <string name="player_loading_preparing">A preparar fonte…</string>
+    <string name="apex_smart_resume">Retoma inteligente</string>
+    <string name="apex_smart_playback">Reprodução inteligente</string>
+    <string name="apex_smart_playback_description">Escolha de fontes, retoma e preparação do próximo episódio</string>
+    <string name="apex_continuity_section">Retoma e próximo episódio</string>
+    <string name="apex_smart_resume_description">Recua 5 segundos após meia hora de pausa ou 10 segundos após um dia.</string>
+    <string name="apex_finding_replacement">A procurar outra fonte…</string>
+    <string name="apex_opening_replacement">A abrir outra fonte (tentativa %1$d)…</string>
     <string name="player_loading_subtitles">A obter legendas…</string>
     <string name="player_loading_subtitles_from">A obter legendas de %1$d extensões…</string>
     <string name="player_loading_subtitles_progress">A obter legendas… (%1$d / %2$d)</string>

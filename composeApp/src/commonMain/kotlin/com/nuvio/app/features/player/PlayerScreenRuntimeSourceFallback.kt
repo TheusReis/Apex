@@ -82,6 +82,22 @@ internal fun PlayerScreenRuntime.recordFallbackAttempt(candidate: StreamItem, re
     return !alreadyTried && !resolvedUrl.isNullOrBlank()
 }
 
+internal fun PlayerScreenRuntime.canWatchSourceStall(): Boolean =
+    initialLoadCompleted && initialSeekApplied && shouldPlay && !isScrubbingTimeline &&
+        scrubbingPositionMs == null && playbackSnapshotKey == activePlaybackKey &&
+        playbackSnapshot.isLoading && !playbackSnapshot.isEnded && !playbackSnapshot.isPlaying &&
+        lastPlayablePositionMs > 0L && errorMessage == null && activeTorrentInfoHash == null &&
+        !showSourcesPanel && !showEpisodesPanel && openingNextEpisode == null &&
+        credentialRefreshJob?.isActive != true && usenetFallbackJob?.isActive != true &&
+        playerSettingsUiState.streamAutoPlayMode.smart &&
+        canTimeOutAutoSource(playerSettingsUiState, activeSourceUrl, autoSelectedSourceUrl) &&
+        followingPartyId == null && !isPartySynced
+
+internal fun PlayerScreenRuntime.stillStalledAt(before: PlayerPlaybackSnapshot): Boolean =
+    canWatchSourceStall() && !isNetworkOffline() &&
+        playbackSnapshot.positionMs == before.positionMs &&
+        playbackSnapshot.bufferedPositionMs == before.bufferedPositionMs
+
 private const val SOURCE_FALLBACK_POLL_COUNT = 30
 private const val SOURCE_FALLBACK_POLL_INTERVAL_MS = 500L
 
@@ -96,8 +112,9 @@ internal fun PlayerScreenRuntime.playReplacementSource(stream: StreamItem, url: 
         saveDirectStreamForReuse(stream, url, videoId, activeSeasonNumber, activeEpisodeNumber)
     }
     if (activeSourceUrl == autoSelectedSourceUrl) autoSelectedSourceUrl = url
-    if (initialLoadCompleted && playbackSnapshot.positionMs > 0L) {
-        activeInitialPositionMs = playbackSnapshot.positionMs
+    val position = playbackSnapshot.positionMs.takeIf { it > 0L } ?: lastPlayablePositionMs
+    if (initialLoadCompleted && playbackSnapshotKey == activePlaybackKey && position > 0L) {
+        activeInitialPositionMs = position
         activeInitialProgressFraction = null
     }
     flushWatchProgress()
@@ -181,13 +198,16 @@ internal fun PlayerScreenRuntime.tryNextUsenetReleaseAfterError(message: String?
  *
  * Returns `true` when a fallback was started and the error must not be shown yet.
  */
-internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: String?): Boolean {
+internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(
+    message: String?,
+    stalledAt: PlayerPlaybackSnapshot? = null,
+): Boolean {
     if (sourceFallbackJob?.isActive == true) return true
     val settings = playerSettingsUiState
     if (!settings.streamAutoPlayFallbackActive) return false
     if (!isIos && !isDesktop && settings.autoSwitchPlaybackEngineOnError) return false
     val started = initialLoadCompleted
-    if (started && (message == null || settings.streamAutoPlayMode != StreamAutoPlayMode.SMART_QUALITY)) return false
+    if (started && (message == null || !settings.streamAutoPlayMode.smart)) return false
     val failedUrl = activeSourceUrl
     if (failedUrl.isBlank() || failedUrl != autoSelectedSourceUrl) return false
     if (sourceFallbackAttempts >= settings.streamAutoPlayFallbackMaxSources) return false
@@ -198,7 +218,7 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: Stri
     activeStream?.playerSourceIdentityKey()?.let(sourceFallbackTriedKeys::add)
     val failedInfoHash = activeStream?.p2pInfoHash ?: currentStreamInfoHash
     val failedAddonId = activeProviderAddonId ?: activeStream?.addonId
-    if (settings.streamAutoPlayMode == StreamAutoPlayMode.SMART_QUALITY && !failedAddonId.isNullOrBlank()) {
+    if (settings.streamAutoPlayMode.smart && !failedAddonId.isNullOrBlank()) {
         sourceFallbackTriedKeys.add("failed-addon:$failedAddonId")
     }
     val season = activeSeasonNumber
@@ -206,9 +226,11 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: Stri
     errorMessage = null
 
     fun stillOpening() = initialLoadCompleted == started && activeVideoId == videoId && activeSourceUrl == failedUrl &&
-        canTimeOutAutoSource(playerSettingsUiState, failedUrl, autoSelectedSourceUrl)
+        canTimeOutAutoSource(playerSettingsUiState, failedUrl, autoSelectedSourceUrl) &&
+        (stalledAt == null || stillStalledAt(stalledAt))
 
     sourceFallbackJob = scope.launch {
+        findingReplacement = true
         try {
             // Joins the shared source search, so results the stream screen already found are reused.
             PlayerStreamsRepository.loadSources(
@@ -231,7 +253,7 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: Stri
                 )
                 // The shared results can arrive one group at a time. Give other
                 // providers a chance to populate before retrying the failed one.
-                val waitingForAlternative = settings.streamAutoPlayMode == StreamAutoPlayMode.SMART_QUALITY &&
+                val waitingForAlternative = settings.streamAutoPlayMode.smart &&
                     next != null && next.addonId == failedAddonId && state.isAnyLoading && polls < 2
                 if (next == null || waitingForAlternative) {
                     val searchDone = state.emptyStateReason != null || (!state.isAnyLoading && state.groups.isNotEmpty())
@@ -240,8 +262,6 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: Stri
                     polls++
                     continue
                 }
-                sourceFallbackAttempts++
-
                 val playable = try {
                     withTimeoutOrNull(settings.streamAutoPlayFallbackStartupTimeoutSeconds * 1_000L) {
                         when {
@@ -257,9 +277,10 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: Stri
                     null
                 }
                 if (!stillOpening()) return@launch
+                sourceFallbackAttempts++
                 val url = playable?.playableDirectUrl
                 if (!recordFallbackAttempt(next, url) || playable == null || url.isNullOrBlank()) {
-                    if (settings.streamAutoPlayMode == StreamAutoPlayMode.SMART_QUALITY) {
+                    if (settings.streamAutoPlayMode.smart) {
                         sourceFallbackTriedKeys.add("failed-addon:${next.addonId}")
                     }
                     log.d { "Fallback source from ${next.addonName} has no playable link, trying the next one" }
@@ -270,6 +291,7 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: Stri
                 return@launch
             }
         } finally {
+            findingReplacement = false
             PlayerStreamsRepository.stopSourcesLoading()
         }
         if (!stillOpening()) return@launch
@@ -316,7 +338,7 @@ internal fun nextSourceFallbackCandidate(
         debridEnabled = debridEnabled,
         activeResolverProviderId = activeResolverProviderId,
     ).readyStreams
-    if (settings.streamAutoPlayMode != StreamAutoPlayMode.SMART_QUALITY) return ready.firstOrNull()
+    if (!settings.streamAutoPlayMode.smart) return ready.firstOrNull()
     return ready.firstOrNull { it.addonId != failedAddonId && "failed-addon:${it.addonId}" !in triedKeys }
         ?: ready.firstOrNull { it.addonId != failedAddonId }
         ?: ready.firstOrNull()

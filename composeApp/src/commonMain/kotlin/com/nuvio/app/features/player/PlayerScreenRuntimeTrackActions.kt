@@ -96,7 +96,7 @@ internal fun PlayerScreenRuntime.persistAddonSubtitlePreference(subtitle: AddonS
             addonSubtitleUrl = subtitle.url,
             addonSubtitleItemId = subtitlePreferenceItemId,
             addonSubtitleAddonName = subtitle.addonName,
-            subtitleIsForced = null,
+            subtitleIsForced = addonSubtitleIsForced(subtitle),
         )
     }
 }
@@ -112,9 +112,8 @@ internal fun PlayerScreenRuntime.restorePersistedTrackPreferenceIfNeeded(): Bool
         return true
     }
 
-    restorePersistedAudioPreference(preference)
-
-    when (preference.subtitleType) {
+    if (!isUserExplicitAudioSelection) restorePersistedAudioPreference(preference)
+    when (preference.subtitleType.takeUnless { isUserExplicitSubtitleSelection }) {
         PersistedSubtitleSelectionType.DISABLED -> {
             playerController?.selectSubtitleTrack(-1)
             selectedSubtitleIndex = -1
@@ -141,47 +140,43 @@ internal fun PlayerScreenRuntime.restorePersistedTrackPreferenceIfNeeded(): Bool
             }
         }
         PersistedSubtitleSelectionType.ADDON -> {
-            if (!isUserExplicitSubtitleSelection) {
-                val storedItemId = preference.addonSubtitleItemId?.trim()
-                val belongsToCurrentItem = storedItemId.isNullOrBlank() || storedItemId == subtitlePreferenceItemId
-                val persistedUrl = persistedAddonSubtitleUrlForItem(
-                    preference = preference,
-                    itemId = subtitlePreferenceItemId,
-                )
-                if (belongsToCurrentItem && persistedUrl != null) {
-                    selectedAddonSubtitleId = preference.addonSubtitleId ?: persistedUrl
+            val storedItemId = preference.addonSubtitleItemId?.trim()
+            val belongsToCurrentItem = storedItemId == subtitlePreferenceItemId
+            val persistedUrl = persistedAddonSubtitleUrlForItem(
+                preference = preference,
+                itemId = subtitlePreferenceItemId,
+            )
+            if (belongsToCurrentItem && persistedUrl != null) {
+                selectedAddonSubtitleId = preference.addonSubtitleId ?: persistedUrl
+                selectedSubtitleIndex = -1
+                useCustomSubtitles = true
+                if (!maybeAutoSyncRestoredSubtitleAtStart(persistedUrl)) {
+                    playerController?.setSubtitleUri(persistedUrl)
+                }
+                preferredSubtitleSelectionApplied = true
+                isUserExplicitSubtitleSelection = true
+            } else {
+                val fetchKey = addonSubtitleFetchKey.takeUnless {
+                    activeSourceUrl.startsWith("file:") && externalSubtitles.isNotEmpty()
+                }
+                val expectedKey = if (p2pResolvedSourceUrl != null) "$fetchKey|p2p" else fetchKey
+                if (fetchKey != null && !isNetworkOffline() && autoFetchedAddonSubtitlesForKey != expectedKey) return false
+
+                val subtitle = if (belongsToCurrentItem) findPersistedAddonSubtitle(addonSubtitles, preference)
+                    else findSeriesAddonSubtitle(addonSubtitles, preference)
+                val canRestoreWhileLoading = subtitle != null && (
+                    subtitle.url == preference.addonSubtitleUrl ||
+                        preference.addonSubtitleAddonName.isNullOrBlank() ||
+                        subtitle.addonName.equals(preference.addonSubtitleAddonName, ignoreCase = true)
+                    )
+                if (isLoadingAddonSubtitles && !canRestoreWhileLoading) return false
+                if (subtitle != null) {
+                    selectedAddonSubtitleId = subtitle.selectionKey
                     selectedSubtitleIndex = -1
                     useCustomSubtitles = true
-                    if (!maybeAutoSyncRestoredSubtitleAtStart(persistedUrl)) {
-                        playerController?.setSubtitleUri(persistedUrl)
-                    }
+                    playerController?.setSubtitleUri(subtitle.url)
                     preferredSubtitleSelectionApplied = true
                     isUserExplicitSubtitleSelection = true
-                } else if (belongsToCurrentItem) {
-                    val fetchKey = addonSubtitleFetchKey.takeUnless {
-                        activeSourceUrl.startsWith("file:") && externalSubtitles.isNotEmpty()
-                    }
-                    if (fetchKey != null && autoFetchedAddonSubtitlesForKey != fetchKey) return false
-
-                    val subtitle = findPersistedAddonSubtitle(addonSubtitles, preference)
-                    val canRestoreWhileLoading = subtitle != null && (
-                        subtitle.url == preference.addonSubtitleUrl ||
-                            preference.addonSubtitleAddonName.isNullOrBlank() ||
-                            subtitle.addonName.equals(preference.addonSubtitleAddonName, ignoreCase = true)
-                        )
-                    if (isLoadingAddonSubtitles && !canRestoreWhileLoading) return false
-                    if (subtitle != null) {
-                        selectedAddonSubtitleId = subtitle.selectionKey
-                        selectedSubtitleIndex = -1
-                        useCustomSubtitles = true
-                        playerController?.setSubtitleUri(subtitle.url)
-                        preferredSubtitleSelectionApplied = true
-                        isUserExplicitSubtitleSelection = true
-                    } else {
-                        selectedAddonSubtitleId = null
-                        selectedSubtitleIndex = -1
-                        useCustomSubtitles = false
-                    }
                 } else {
                     selectedAddonSubtitleId = null
                     selectedSubtitleIndex = -1

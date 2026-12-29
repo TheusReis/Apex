@@ -195,6 +195,7 @@ internal actual object PlayerSettingsStorage {
         skipIntroEnabledKey,
         autoSkipSegmentTypesKey,
         preloadNextEpisodeSourcesKey,
+        "smart_resume",
         stillWatchingEnabledKey,
         stillWatchingEpisodeThresholdKey,
         exoNativeMemoryEnabledKey,
@@ -247,6 +248,8 @@ internal actual object PlayerSettingsStorage {
     actual fun savePlaybackBrightness(level: Float) = saveFloat(playbackBrightnessKey, level)
     actual fun loadUseLegacyPlayerLayout(): Boolean? = loadBoolean(useLegacyPlayerLayoutKey)
     actual fun saveUseLegacyPlayerLayout(enabled: Boolean) = saveBoolean(useLegacyPlayerLayoutKey, enabled)
+    actual fun loadSmartResume(): Boolean? = loadBoolean("smart_resume")
+    actual fun saveSmartResume(enabled: Boolean) = saveBoolean("smart_resume", enabled)
     actual fun loadPreloadNextEpisodeSources(): Boolean? = loadBoolean(preloadNextEpisodeSourcesKey)
     actual fun savePreloadNextEpisodeSources(enabled: Boolean) = saveBoolean(preloadNextEpisodeSourcesKey, enabled)
     actual fun loadStillWatchingEnabled(): Boolean? = loadBoolean(stillWatchingEnabledKey)

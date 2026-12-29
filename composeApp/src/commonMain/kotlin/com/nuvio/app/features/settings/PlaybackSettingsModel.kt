@@ -10,7 +10,8 @@ internal enum class PlaybackSection(
     val descriptionRes: StringResource,
 ) {
     Player(SettingsPage.PlaybackPlayer, Res.string.settings_playback_page_player_description),
-    StreamSelection(SettingsPage.PlaybackStreamSelection, Res.string.settings_playback_page_stream_selection_description),
+    StreamSelection(SettingsPage.PlaybackStreamSelection,
+        if (isDesktop) Res.string.apex_smart_playback_description else Res.string.settings_playback_page_stream_selection_description),
     UpNext(SettingsPage.PlaybackUpNext, Res.string.settings_playback_page_up_next_description),
     SkipSegments(SettingsPage.PlaybackSkipSegments, Res.string.settings_playback_page_skip_description),
     Interface(SettingsPage.PlaybackInterface, Res.string.settings_playback_page_interface_description),

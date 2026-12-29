@@ -849,6 +849,7 @@ internal class NativePlayerController(
         }
         PlayerPlaybackSnapshot(
             isLoading = isLoading,
+            isOpening = isLoading && videoSize.width <= 0,
             isPlaying = !NativePlayerBridge.isPaused(current) && !isLoading && !isEnded,
             isEnded = isEnded,
             durationMs = NativePlayerBridge.durationMs(current),

@@ -72,11 +72,27 @@ internal fun PlaybackStreamSettings(
     val hapticFeedback = LocalHapticFeedback.current
     Column(verticalArrangement = Arrangement.spacedBy(if (isTablet) 18.dp else 12.dp)) {
         SettingsSection(
-            title = stringResource(Res.string.settings_playback_section_stream_selection),
+            title = stringResource(if (isDesktop) Res.string.apex_continuity_section else Res.string.settings_playback_section_stream_selection),
             isTablet = isTablet,
         ) {
             SettingsGroup(isTablet = isTablet) {
-                SettingsSwitchRow(
+                if (isDesktop) {
+                    SettingsSwitchRow(
+                        title = stringResource(Res.string.apex_smart_resume),
+                        description = stringResource(Res.string.apex_smart_resume_description),
+                        checked = settings.smartResume,
+                        isTablet = isTablet,
+                        onCheckedChange = PlayerSettingsRepository::setSmartResume,
+                    )
+                    SettingsGroupDivider(isTablet = isTablet)
+                    SettingsSwitchRow(
+                        title = stringResource(Res.string.settings_playback_preload_next_episode),
+                        description = stringResource(Res.string.settings_playback_preload_next_episode_description),
+                        checked = settings.preloadNextEpisodeSources,
+                        isTablet = isTablet,
+                        onCheckedChange = PlayerSettingsRepository::setPreloadNextEpisodeSources,
+                    )
+                } else SettingsSwitchRow(
                     title = stringResource(Res.string.settings_playback_reuse_last_link),
                     description = stringResource(Res.string.settings_playback_reuse_last_link_description),
                     checked = settings.streamReuseLastLinkEnabled,

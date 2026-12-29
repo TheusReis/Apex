@@ -25,6 +25,16 @@ As coleções de Streaming agrupam séries por emissora ou plataforma de origem.
 
 Nos títulos com progresso registrado pelo Social, o relógio laranja mostra quanto falta para atingir 90% de cobertura. Clique nele para conferir os horários sem registro. O final usa a duração do catálogo, que pode variar entre edições. Uma lacuna pode indicar uma falha de sincronização.
 
+## Reprodução inteligente
+
+Em **Configurações → Reprodução → Reprodução inteligente**, você pode desligar a retomada inteligente e a busca antecipada de fontes do próximo episódio. A busca não inicia o vídeo.
+
+Ao reabrir um título com pelo menos 30 segundos de progresso salvo em tempo, o Apex volta 5 segundos depois de meia hora e 10 segundos depois de um dia. Sessões em grupo e trocas de fonte mantêm a posição exata.
+
+O perfil lembra as escolhas de áudio e legenda por série. Ao mudar de episódio, o Apex procura uma legenda externa correspondente entre as opções do novo episódio.
+
+Nos modos inteligentes, se a recuperação automática estiver ligada, o Apex tenta outra fonte compatível em caso de erro. No Windows, também tenta recuperar uma reprodução individual após 30 segundos de carregamento sem avanço do vídeo nem do buffer. A escolha manual da fonte é preservada.
+
 ## Assistir juntos e favoritos
 
 Quando alguém estiver reproduzindo o título da sessão, abra a pílula com as fotos dos participantes e escolha **Entrar na reprodução**. Selecione sua fonte para acompanhar o grupo no ponto atual. No Windows, o carregamento local não pausa automaticamente o grupo. Os comandos manuais continuam seguindo as permissões da sala.

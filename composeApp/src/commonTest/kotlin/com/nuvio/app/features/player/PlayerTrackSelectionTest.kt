@@ -467,6 +467,27 @@ class PlayerTrackSelectionTest {
     )
 
     @Test
+    fun brazilianTracksSurviveReorderedIdsAndForcedSubtitleChanges() {
+        val saved = PersistedPlayerTrackPreference(
+            audioLanguage = "por", audioName = "Português Brasil", audioTrackId = "1",
+            subtitleLanguage = "por", subtitleName = "Português Brasil", subtitleTrackId = "1",
+            subtitleIsForced = false,
+        )
+        val tracks = listOf(
+            AudioTrack(0, "1", "Português Portugal", "por"),
+            AudioTrack(1, "2", "Português Brasil", "por"),
+        )
+        assertEquals(1, findPersistedAudioTrackIndex(tracks, saved))
+        val subs = listOf(
+            SubtitleTrack(0, "1", "Português Portugal", "por"),
+            SubtitleTrack(1, "2", "Português Brasil", "por", isForced = true),
+            SubtitleTrack(2, "3", "Português Brasil", "por"),
+        )
+        assertEquals(2, findPersistedSubtitleTrackIndex(subs, saved))
+        assertEquals(-1, findPersistedSubtitleTrackIndex(listOf(subs[1]), saved))
+    }
+
+    @Test
     fun persistedAddonSubtitleMatchesStableIdWhenUrlChanges() {
         val subtitles = listOf(
             addonSubtitle(id = "pl-first", language = "pol", url = "https://example.com/e2/a.srt"),

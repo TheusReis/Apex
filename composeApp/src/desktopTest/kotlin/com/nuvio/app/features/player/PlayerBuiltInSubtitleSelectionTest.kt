@@ -78,6 +78,23 @@ class PlayerBuiltInSubtitleSelectionTest {
         assertEquals(listOf(frenchAddon.url), controller.subtitleUrls)
     }
 
+    @Test
+    fun nextEpisodeUsesNewSubtitleInTheChosenLanguageAndNeverThePreviousUrl() {
+        val controller = RecordingController()
+        val first = runtime(controller)
+        val previous = addonSubtitle("pt-br")
+        first.persistAddonSubtitlePreference(previous)
+        val second = runtime(controller)
+        second.activeEpisodeNumber = 2
+        second.activeVideoId = "tt2026:1:2"
+        val next = previous.copy(id = "new", url = "https://example.com/2.srt")
+        second.addonSubtitles = listOf(previous, addonSubtitle("en").copy(id = previous.id), next)
+        second.playbackSnapshot = PlayerPlaybackSnapshot(isLoading = false)
+        second.refreshTracks()
+        second.refreshTracks()
+        assertEquals(listOf(next.url), controller.subtitleUrls)
+    }
+
     private fun addonSubtitle(language: String) = AddonSubtitle(
         id = "addon-$language",
         url = "https://example.com/episode-1-$language.srt",

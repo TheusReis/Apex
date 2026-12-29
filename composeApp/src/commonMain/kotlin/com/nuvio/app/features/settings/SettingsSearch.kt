@@ -559,7 +559,7 @@ internal fun settingsSearchEntries(
 
     val playbackPlayer = stringResource(Res.string.settings_playback_section_player)
     val playbackSubtitleAudio = stringResource(Res.string.settings_playback_section_subtitle_audio)
-    val playbackStreamSelection = stringResource(Res.string.settings_playback_section_stream_selection)
+    val playbackStreamSelection = stringResource(if (isDesktop) Res.string.apex_continuity_section else Res.string.settings_playback_section_stream_selection)
     val playbackStreamAutoPlay = stringResource(Res.string.settings_playback_section_stream_auto_play)
     val playbackDecoder = stringResource(Res.string.settings_playback_section_decoder)
     val playbackSubtitleRendering = stringResource(Res.string.settings_playback_section_subtitle_rendering)
@@ -675,7 +675,10 @@ internal fun settingsSearchEntries(
         pageLabel = playbackPage,
         section = playbackStreamSelection,
         page = SettingsPage.PlaybackStreamSelection,
-        rows = listOf(
+        rows = if (isDesktop) listOf(
+            PlaybackSearchRow("smart-resume", stringResource(Res.string.apex_smart_resume), stringResource(Res.string.apex_smart_resume_description)),
+            PlaybackSearchRow("preload-episode", stringResource(Res.string.settings_playback_preload_next_episode)),
+        ) else listOf(
             PlaybackSearchRow(
                 "reuse-last-link",
                 stringResource(Res.string.settings_playback_reuse_last_link),

@@ -227,6 +227,17 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
     val startupTiming = LocalStartupTiming.current
     val sharedOpening = com.nuvio.app.LocalSharedPlaybackOpening.current
     val holdingOpening = sharedOpening?.launch != null
+    val openingStatus = when {
+        !playerSettingsUiState.showPlayerLoadingStatus -> null
+        pendingEpisode != null -> stringResource(Res.string.player_next_episode_finding_source)
+        findingReplacement -> stringResource(Res.string.apex_finding_replacement)
+        p2pInitialLoadingMessage != null -> p2pInitialLoadingMessage
+        sourceFallbackAttempts > 0 && !initialLoadCompleted ->
+            stringResource(Res.string.apex_opening_replacement, sourceFallbackAttempts)
+        initialLoadCompleted -> null
+        else -> playerLoadingStatusMessage(true, playerController != null, playbackSnapshot)
+    }
+    if (holdingOpening) androidx.compose.runtime.SideEffect { sharedOpening?.playerMessage = openingStatus }
     if (holdingOpening && (initialLoadCompleted || errorMessage != null || isInPip)) {
         androidx.compose.runtime.SideEffect { sharedOpening?.launch = null }
     }
@@ -594,17 +605,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         openingArtwork = episodeOpening?.thumbnail ?: activeEpisodeThumbnail ?: background ?: poster,
         openingLogo = logo,
         openingTitle = if (isDesktop && logo == null) title else episodeOpening?.title ?: episodeTitle ?: title,
-        openingMessage = if (pendingEpisode != null) {
-            stringResource(Res.string.player_next_episode_finding_source)
-        } else if (playerSettingsUiState.showPlayerLoadingStatus) {
-            p2pInitialLoadingMessage ?: if (isDesktop && !initialLoadCompleted) {
-                stringResource(Res.string.player_loading_preparing)
-            } else playerLoadingStatusMessage(
-                showStatus = true,
-                controllerReady = playerController != null,
-                snapshot = playbackSnapshot,
-            )
-        } else null,
+        openingMessage = openingStatus,
         openingProgress = p2pInitialLoadingProgress.takeIf { pendingEpisode == null },
         skipPromptVisible = nativeSkipInterval != null && !playerControlsLocked,
         skipPromptLabel = if (nativeSkipAction?.skipsToPostCredits == true) {

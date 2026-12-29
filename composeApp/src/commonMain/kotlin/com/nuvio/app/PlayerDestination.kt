@@ -9,6 +9,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.party.PartyMedia
+import com.nuvio.app.features.party.PartyRepository
+import com.nuvio.app.features.player.PlayerSettingsRepository
+import com.nuvio.app.features.player.resumeWithContext
+import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.player.ExternalPlayerIntentResult
 import com.nuvio.app.features.player.ExternalPlayerPlatform
 import com.nuvio.app.features.player.LocalPlayerRouteActive
@@ -84,6 +88,16 @@ internal fun PlayerDestination(
     LaunchedEffect(launch.videoId) {
         launch.videoId?.let { ResumePromptRepository.markPlayerEntered(it) }
     }
+    // Apply once after source selection has resolved the most recent progress.
+    val startMs = remember(route.launchId) {
+        val position = launch.initialPositionMs
+        val videoId = launch.videoId
+        if (position <= 0L || videoId == null || !PlayerSettingsRepository.uiState.value.smartResume ||
+            PartyRepository.state.value.party != null
+        ) position else WatchProgressRepository.progressForVideo(
+            videoId, launch.parentMetaId, launch.seasonNumber, launch.episodeNumber,
+        ).resumeWithContext(position)
+    }
     val routeActive = remember(navController, route) { { navController.currentRoute == route } }
     CompositionLocalProvider(
         LocalPlayerRouteActive provides routeActive,
@@ -119,7 +133,7 @@ internal fun PlayerDestination(
             torrentFileIdx = launch.torrentFileIdx,
             torrentFilename = launch.torrentFilename,
             torrentTrackers = launch.torrentTrackers,
-            initialPositionMs = launch.initialPositionMs,
+            initialPositionMs = startMs,
             initialProgressFraction = launch.initialProgressFraction,
             contentLanguage = launch.contentLanguage,
             subtitleExtras = launch.subtitleExtras,

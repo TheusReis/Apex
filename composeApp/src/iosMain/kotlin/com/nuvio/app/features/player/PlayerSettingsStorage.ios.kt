@@ -1191,6 +1191,9 @@ actual object PlayerSettingsStorage {
         NSUserDefaults.standardUserDefaults.setFloat(minutes, forKey = ProfileScopedKey.of(nextEpisodeThresholdMinutesBeforeEndKey))
     }
 
+    actual fun loadSmartResume(): Boolean? = null
+    actual fun saveSmartResume(enabled: Boolean) = Unit
+
     actual fun loadPreloadNextEpisodeSources(): Boolean? = loadBoolean(preloadNextEpisodeSourcesKey)
 
     actual fun savePreloadNextEpisodeSources(enabled: Boolean) {

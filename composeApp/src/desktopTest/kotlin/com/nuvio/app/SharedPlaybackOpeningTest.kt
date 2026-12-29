@@ -46,6 +46,9 @@ class SharedPlaybackOpeningTest {
             mainClock.autoAdvance = true
             onNodeWithText(preparing).assertIsDisplayed()
             onNodeWithText(search).assertDoesNotExist()
+            runOnIdle { opening.playerMessage = "Buscando outra fonte…" }
+            onNodeWithText("Buscando outra fonte…").assertIsDisplayed()
+            assertEquals(id, onNodeWithText("Movie title").fetchSemanticsNode().id)
             runOnIdle { opening.launch = null }
             onNodeWithText("Movie title").assertDoesNotExist()
         }

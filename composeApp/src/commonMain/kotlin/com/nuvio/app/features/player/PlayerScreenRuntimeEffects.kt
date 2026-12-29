@@ -89,10 +89,29 @@ private fun rememberNetworkCondition(): NetworkCondition {
 @Composable
 internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
     val networkCondition = rememberNetworkCondition()
+    // Ignore ordinary buffering, seeks and group synchronization. Reset on fresh data.
+    val stall = if (isWindows && networkCondition == NetworkCondition.Online &&
+        sourceFallbackAttempts < playerSettingsUiState.streamAutoPlayFallbackMaxSources &&
+        canWatchSourceStall() && LocalPlayerRouteActive.current.invoke()
+    ) playbackSnapshot else null
+    LaunchedEffect(activePlaybackKey, stall?.positionMs, stall?.bufferedPositionMs) {
+        val stalledAt = stall ?: return@LaunchedEffect
+        delay(30_000L)
+        if (!stillStalledAt(stalledAt) || sourceFallbackJob?.isActive == true) return@LaunchedEffect
+        tryFallbackToNextSourceAfterError(getString(Res.string.player_error_stream_unavailable), stalledAt)
+    }
+
     val currentFeedback = liveGestureFeedback ?: gestureFeedback
     LaunchedEffect(currentFeedback) {
         if (currentFeedback != null) {
             renderedGestureFeedback = currentFeedback
+        }
+    }
+
+    LaunchedEffect(findingReplacement) {
+        if (findingReplacement && initialLoadCompleted) {
+            playerNotificationMessage = getString(Res.string.apex_finding_replacement)
+            playerNotificationToken++
         }
     }
 
@@ -714,6 +733,7 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         showNextEpisodeCard = false
         nextEpisodeCardDismissed = false
         cancelNextEpisodeAutoPlay()
+        cancelNextEpisodePreload()
     }
 
     LaunchedEffect(
@@ -980,6 +1000,8 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         playerSettingsUiState.nextEpisodeThresholdPercent,
         playerSettingsUiState.nextEpisodeThresholdMinutesBeforeEnd,
         playerSettingsUiState.streamAutoPlayNextEpisodeEnabled,
+        playerSettingsUiState.preloadNextEpisodeSources,
+        networkCondition,
         nextEpisodeCardDismissed,
         isGuest,
     ) {

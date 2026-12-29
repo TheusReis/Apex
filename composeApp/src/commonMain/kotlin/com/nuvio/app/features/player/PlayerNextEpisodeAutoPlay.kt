@@ -28,13 +28,26 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
+internal fun shouldPreloadEpisode(
+    positionMs: Long,
+    durationMs: Long,
+    creditsStartMs: Long?,
+    leadMs: Long,
+    cardApproaching: Boolean,
+): Boolean = durationMs > 0L && !isShortPlaceholderDuration(durationMs) &&
+    (cardApproaching || positionMs + leadMs >= (creditsStartMs ?: durationMs))
+
 internal fun PlayerScreenRuntime.isAtNextEpisodeThreshold(): Boolean {
     if (playbackSnapshotKey != activePlaybackKey || playbackSnapshot.isLoading ||
         !initialSeekApplied || isScrubbingTimeline || errorMessage != null ||
         isShortPlaceholderDuration(playbackSnapshot.durationMs)
     ) return false
     // Preload: trigger source fetch before the button appears
-    if (playerSettingsUiState.preloadNextEpisodeSources && !nextEpisodePreloadTriggered && nextEpisodeInfo != null && !isNetworkOffline()) {
+    if (playerSettingsUiState.preloadNextEpisodeSources && !nextEpisodePreloadTriggered &&
+        nextEpisodeInfo?.hasAired == true && !isNetworkOffline() && !showEpisodesPanel &&
+        !episodeStreamsPanelState.showStreams && !nextEpisodeAutoPlaySearching &&
+        (!useTvControls || playbackSnapshot.isPlaying && !tvEndGuest())
+    ) {
         val preloadLeadMs = maxOf(playerSettingsUiState.streamAutoPlayTimeoutSeconds.toLong() * 1_000L, 10_000L)
             .coerceAtMost(30_000L)
         val shouldPreloadByCard = PlayerNextEpisodeRules.shouldShowNextEpisodeCard(
@@ -45,9 +58,11 @@ internal fun PlayerScreenRuntime.isAtNextEpisodeThreshold(): Boolean {
             thresholdPercent = playerSettingsUiState.nextEpisodeThresholdPercent,
             thresholdMinutesBeforeEnd = playerSettingsUiState.nextEpisodeThresholdMinutesBeforeEnd,
         )
-        val shouldPreloadByEnd = playbackSnapshot.durationMs > 0L &&
-            (playbackSnapshot.durationMs - playbackSnapshot.positionMs) <= preloadLeadMs
-        if (shouldPreloadByCard || shouldPreloadByEnd) {
+        if (shouldPreloadEpisode(
+                playbackSnapshot.positionMs, playbackSnapshot.durationMs, tvCreditsStartMs,
+                preloadLeadMs, shouldPreloadByCard,
+            )
+        ) {
             preloadNextEpisodeSources()
         }
     }
@@ -404,11 +419,12 @@ internal fun PlayerScreenRuntime.preloadNextEpisodeSources() {
     if (nextEpisodePreloadTriggered) return
     val nextEp = nextEpisodeInfo ?: return
     if (nextEp.hasAired != true) return
-    val type = contentType ?: return
+    val type = contentType ?: parentMetaType
     // Offline: preloading streams is a network search; retry once connectivity returns.
     if (isNetworkOffline()) return
 
     nextEpisodePreloadTriggered = true
+    if (DownloadsRepository.findPlayableDownload(parentMetaId, nextEp.season, nextEp.episode, nextEp.videoId) != null) return
     nextEpisodePreloadJob?.cancel()
     nextEpisodePreloadJob = scope.launch {
         PlayerStreamsRepository.loadEpisodeStreams(

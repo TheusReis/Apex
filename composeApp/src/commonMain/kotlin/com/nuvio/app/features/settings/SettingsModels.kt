@@ -122,7 +122,7 @@ internal enum class SettingsPage(
         parentPage = Playback,
     ),
     PlaybackStreamSelection(
-        titleRes = Res.string.settings_playback_page_stream_selection,
+        titleRes = if (com.nuvio.app.isDesktop) Res.string.apex_smart_playback else Res.string.settings_playback_page_stream_selection,
         category = SettingsCategory.Watch,
         parentPage = Playback,
     ),

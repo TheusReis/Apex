@@ -299,7 +299,9 @@ internal class PlayerScreenRuntime(
     var linkCacheSourceUrl: String? = args.sourceUrl.takeIf { args.sourceFromLinkCache && it.isNotBlank() }
     /** URL picked by auto source selection; only this source falls back to the next match on failure. */
     var autoSelectedSourceUrl: String? = args.sourceUrl.takeIf { args.sourceAutoSelected && it.isNotBlank() }
-    var sourceFallbackAttempts = args.failedSourceKeys.size
+    var sourceFallbackAttempts by mutableStateOf(args.failedSourceKeys.size)
+    var lastPlayablePositionMs = 0L
+    var findingReplacement by mutableStateOf(false)
     val sourceFallbackTriedKeys = args.failedSourceKeys.toMutableSet()
     var sourceFallbackJob: Job? = null
     /** Automatic Usenet fallback of the release playing now, from the stream screen or a source switch. */

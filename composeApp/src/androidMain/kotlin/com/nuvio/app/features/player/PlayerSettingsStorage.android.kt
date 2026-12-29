@@ -1449,6 +1449,9 @@ actual object PlayerSettingsStorage {
             ?.apply()
     }
 
+    actual fun loadSmartResume(): Boolean? = null
+    actual fun saveSmartResume(enabled: Boolean) = Unit
+
     actual fun loadPreloadNextEpisodeSources(): Boolean? =
         preferences?.let { sharedPreferences ->
             val key = ProfileScopedKey.of(preloadNextEpisodeSourcesKey)

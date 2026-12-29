@@ -529,10 +529,22 @@ internal fun StreamDestination(
         manualSelection = launch.manualSelection,
     )
     val sharedOpening = LocalSharedPlaybackOpening.current
+    val searchMessage = when {
+        !showLoadingScreen || sharedOpening == null -> null
+        resolvingDebridStream -> stringResource(Res.string.debrid_resolving_stream)
+        resolvingYouTubeStream -> stringResource(Res.string.youtube_resolving_stream)
+        preparingServerStream || autoPlayNavigationStarted -> stringResource(Res.string.player_loading_preparing)
+        streamsUiState.requestToken != expectedStreamsRequestToken -> null
+        streamsUiState.overlayMessage == stringResource(Res.string.streams_loading_subtitles) ->
+            com.nuvio.app.features.player.subtitleLoadingStatusMessage()
+        else -> streamsUiState.overlayMessage
+    }
     SideEffect {
         onLandscapeLoadingChanged(useLandscapeLoading)
         if (isRouteActive && sharedOpening != null) {
             sharedOpening.launch = displayLaunch.takeIf { showLoadingScreen && !launch.manualSelection }
+            sharedOpening.searchMessage = searchMessage
+            sharedOpening.playerMessage = null
         }
     }
     val renderLocalLoading = sharedOpening == null || launch.manualSelection

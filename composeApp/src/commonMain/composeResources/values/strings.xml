@@ -1838,6 +1838,13 @@
     <string name="playback_show_loading_status">Show loading status</string>
     <string name="playback_show_loading_status_sub">Display step-by-step progress while the player is initializing.</string>
     <string name="player_loading_preparing">Preparing stream…</string>
+    <string name="apex_smart_resume">Smart resume</string>
+    <string name="apex_smart_playback">Smart playback</string>
+    <string name="apex_smart_playback_description">Choose sources, resume playback and preload upcoming episodes</string>
+    <string name="apex_continuity_section">Resume and next episode</string>
+    <string name="apex_smart_resume_description">Go back 5 seconds after 30 minutes away or 10 seconds after a day.</string>
+    <string name="apex_finding_replacement">Looking for another source…</string>
+    <string name="apex_opening_replacement">Trying another source (attempt %1$d)…</string>
     <string name="player_loading_subtitles">Fetching subtitles…</string>
     <string name="player_loading_subtitles_from">Fetching subtitles from %1$d addons…</string>
     <string name="player_loading_subtitles_progress">Fetching subtitles… (%1$d / %2$d)</string>

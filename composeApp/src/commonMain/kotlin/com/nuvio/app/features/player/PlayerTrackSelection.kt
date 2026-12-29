@@ -500,9 +500,14 @@ internal fun findPersistedAudioTrackIndex(
     val targetId = preference.audioTrackId?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
     val targetName = preference.audioName?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
     val targetLanguage = normalizeLanguageCode(preference.audioLanguage)
-    val strictCandidates = tracks.filter {
-        targetLanguage == null || normalizeLanguageCode(it.language) == targetLanguage
-    }
+    // Track IDs are local to a file. Prefer the saved regional variant over a reused ID.
+    val variant = SubtitleLanguageMatching.detectTrackLanguageVariant(
+        preference.audioLanguage, preference.audioName, preference.audioTrackId,
+    )
+    val matching = tracks.filter { targetLanguage == null || languageMatchesPreference(it.language, targetLanguage) }
+    val strictCandidates = matching.filter {
+        SubtitleLanguageMatching.detectTrackLanguageVariant(it.language, it.label, it.id) == variant
+    }.ifEmpty { matching.filter { targetLanguage == null || normalizeLanguageCode(it.language) == targetLanguage } }
     if (targetId != null) {
         strictCandidates.firstOrNull {
             it.id.trim().lowercase() == targetId &&
@@ -516,19 +521,24 @@ internal fun findPersistedAudioTrackIndex(
             ?.let { return it.index }
     }
     if (targetLanguage == null) return -1
-    val languageCandidates = tracks.filter { languageMatchesPreference(it.language, targetLanguage) }
-    val targetVariant = SubtitleLanguageMatching.detectTrackLanguageVariant(
-        language = preference.audioLanguage,
-        name = preference.audioName,
-        trackId = preference.audioTrackId,
-    )
-    return languageCandidates.firstOrNull {
-        SubtitleLanguageMatching.detectTrackLanguageVariant(
-            language = it.language,
-            name = it.label,
-            trackId = it.id,
-        ) == targetVariant
-    }?.index ?: languageCandidates.firstOrNull()?.index ?: -1
+    return strictCandidates.firstOrNull()?.index ?: matching.firstOrNull()?.index ?: -1
+}
+
+internal fun findSeriesAddonSubtitle(
+    subtitles: List<AddonSubtitle>,
+    preference: PersistedPlayerTrackPreference,
+): AddonSubtitle? {
+    val language = preference.subtitleLanguage?.takeIf { it.isNotBlank() } ?: return null
+    val variant = SubtitleLanguageMatching.detectTrackLanguageVariant(language, preference.subtitleName, null)
+    val matching = subtitles.filter {
+        // The same ID may be assigned to a different language in the next file.
+        it.url != preference.addonSubtitleUrl && languageMatchesPreference(it.language, language) &&
+            (preference.subtitleIsForced == null || addonSubtitleIsForced(it) == preference.subtitleIsForced)
+    }
+    val candidates = matching.filter {
+        SubtitleLanguageMatching.detectTrackLanguageVariant(it.language, it.display, null) == variant
+    }.ifEmpty { matching.filter { SubtitleLanguageMatching.matchesLanguageCode(it.language, language) } }
+    return findPersistedAddonSubtitle(candidates, preference.copy(addonSubtitleUrl = null))
 }
 
 internal fun findPersistedAddonSubtitle(
@@ -571,12 +581,19 @@ internal fun findPersistedSubtitleTrackIndex(
     )
     // Track ids are positional (mpv "3"), so the same id can be another track in a later episode.
     val savedLanguage = preference.subtitleLanguage?.takeIf { it.isNotBlank() }
+    val targetVariant = SubtitleLanguageMatching.detectTrackLanguageVariant(
+        savedLanguage, preference.subtitleName, preference.subtitleTrackId,
+    )
+    fun compatible(track: SubtitleTrack) = when {
+        wantsForced -> track.isForced
+        preference.subtitleIsForced == false -> !track.isForced
+        else -> true
+    }
     preference.subtitleTrackId?.takeIf { it.isNotBlank() }?.let { trackId ->
         tracks.firstOrNull { track ->
             track.id == trackId &&
-                (!wantsForced || track.isForced) &&
-                (savedLanguage == null || track.language.isNullOrBlank() ||
-                    SubtitleLanguageMatching.matchesLanguageCode(track.language, savedLanguage))
+                compatible(track) && (savedLanguage == null ||
+                    SubtitleLanguageMatching.detectTrackLanguageVariant(track.language, track.label, track.id) == targetVariant)
         }?.let { return it.index }
     }
 
@@ -586,18 +603,9 @@ internal fun findPersistedSubtitleTrackIndex(
                 subtitleTrackMatchesLanguage(tracks[index], language)
         }
     }.orEmpty()
-    val forcedFiltered = if (wantsForced) {
-        languageCandidates.filter { index -> tracks[index].isForced }
-    } else {
-        languageCandidates
-    }
+    val forcedFiltered = languageCandidates.filter { index -> compatible(tracks[index]) }
     if (forcedFiltered.size == 1) return tracks[forcedFiltered.first()].index
     if (forcedFiltered.size > 1) {
-        val targetVariant = SubtitleLanguageMatching.detectTrackLanguageVariant(
-            language = preference.subtitleLanguage,
-            name = preference.subtitleName,
-            trackId = preference.subtitleTrackId,
-        )
         val variantMatch = forcedFiltered.firstOrNull { index ->
             SubtitleLanguageMatching.detectTrackLanguageVariant(
                 language = tracks[index].language,
@@ -609,13 +617,10 @@ internal fun findPersistedSubtitleTrackIndex(
     }
 
     preference.subtitleName?.takeIf { it.isNotBlank() }?.let { name ->
-        val nameMatches = tracks.filter { it.label.equals(name, ignoreCase = true) }
-        val forcedNameMatches = if (wantsForced) {
-            nameMatches.filter { it.isForced }
-        } else {
-            nameMatches
-        }
-        forcedNameMatches.firstOrNull()?.let { return it.index }
+        tracks.firstOrNull {
+            it.label.equals(name, ignoreCase = true) && compatible(it) &&
+                (savedLanguage == null || it.language.isNullOrBlank() || languageMatchesPreference(it.language, savedLanguage))
+        }?.let { return it.index }
     }
     return -1
 }

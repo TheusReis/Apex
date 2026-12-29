@@ -15,6 +15,32 @@ class PlayerEpisodeContinuityTest {
     private val current = MetaVideo("one", "Pilot", season = 1, episode = 1)
 
     @Test
+    fun preloadStartsBeforeCreditsOrNearEndWhenCreditsAreUnknown() {
+        assertFalse(shouldPreloadEpisode(989_999L, 1_200_000L, 1_000_000L, 10_000L, false))
+        assertTrue(shouldPreloadEpisode(990_000L, 1_200_000L, 1_000_000L, 10_000L, false))
+        assertTrue(shouldPreloadEpisode(1_190_000L, 1_200_000L, null, 10_000L, false))
+        assertTrue(shouldPreloadEpisode(1_100_000L, 1_200_000L, null, 10_000L, true))
+        assertFalse(shouldPreloadEpisode(15_000L, 20_000L, null, 10_000L, true))
+        assertFalse(shouldPreloadEpisode(0L, 0L, null, 10_000L, true))
+    }
+
+    @Test
+    fun smartResumeUsesElapsedTimeOnlyForTheSavedPosition() {
+        val entry = WatchProgressEntry(
+            contentType = "movie", parentMetaId = "movie", parentMetaType = "movie",
+            videoId = "one", title = "Movie", lastPositionMs = 600_000L,
+            durationMs = 3_600_000L, lastUpdatedEpochMs = 100L,
+        )
+        assertEquals(600_000L, entry.resumeWithContext(600_000L, 1_800_099L))
+        assertEquals(595_000L, entry.resumeWithContext(600_000L, 1_800_100L))
+        assertEquals(590_000L, entry.resumeWithContext(600_000L, 86_400_100L))
+        assertEquals(0L, entry.resumeWithContext(0L, 86_400_100L))
+        assertEquals(500_000L, entry.resumeWithContext(500_000L, 86_400_100L))
+        assertEquals(600_000L, entry.copy(isCompleted = true).resumeWithContext(600_000L, 86_400_100L))
+        assertEquals(9_000L, entry.copy(lastPositionMs = 9_000L).resumeWithContext(9_000L, 86_400_100L))
+    }
+
+    @Test
     fun completedProgressNeverResumesInCredits() {
         val entry = WatchProgressEntry(
             contentType = "series", parentMetaId = "series", parentMetaType = "series",

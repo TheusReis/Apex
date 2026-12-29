@@ -707,8 +707,14 @@ private fun PlayerScreenRuntime.episodeProgress(epVideoId: String, episode: Meta
 private suspend fun PlayerScreenRuntime.newerServerResumeMs(stream: StreamItem, episode: MetaVideo): Long? =
     ServerPlayback.newerResumePositionMs(stream.playableDirectUrl, episodeProgress(episode.id, episode)?.lastUpdatedEpochMs)
 
-private fun PlayerScreenRuntime.resolveEpisodeResume(epVideoId: String, episode: MetaVideo): EpisodeResume =
-    episodeProgress(epVideoId, episode).episodeResume()
+private fun PlayerScreenRuntime.resolveEpisodeResume(epVideoId: String, episode: MetaVideo): EpisodeResume {
+    val progress = episodeProgress(epVideoId, episode)
+    val resume = progress.episodeResume()
+    if (!playerSettingsUiState.smartResume || followingPartyId != null ||
+        com.nuvio.app.features.party.PartyRepository.state.value.party != null
+    ) return resume
+    return resume.copy(positionMs = progress.resumeWithContext(resume.positionMs))
+}
 
 internal fun WatchProgressEntry?.episodeResume(): EpisodeResume {
     val epEntry = this?.takeIf { it.isResumable }

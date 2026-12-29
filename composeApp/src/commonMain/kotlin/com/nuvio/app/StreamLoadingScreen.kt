@@ -26,6 +26,8 @@ internal val LocalSharedPlaybackOpening = compositionLocalOf<SharedPlaybackOpeni
 
 internal class SharedPlaybackOpening {
     var launch by mutableStateOf<StreamLaunch?>(null)
+    var playerMessage by mutableStateOf<String?>(null)
+    var searchMessage by mutableStateOf<String?>(null)
 
     @Composable
     fun Render(openingPlayer: Boolean, showStatus: Boolean) {
@@ -41,9 +43,11 @@ internal class SharedPlaybackOpening {
             onBack = {}, // Back and Esc are owned by the current navigation entry.
             horizontalSafePadding = 0.dp,
             modifier = Modifier.zIndex(18f),
-            message = if (!showStatus) null else stringResource(
-                if (openingPlayer) Res.string.player_loading_preparing else Res.string.streams_finding_source,
-            ),
+            message = when {
+                !showStatus -> null
+                openingPlayer -> playerMessage ?: stringResource(Res.string.player_loading_preparing)
+                else -> searchMessage ?: stringResource(Res.string.streams_finding_source)
+            },
         )
     }
 }

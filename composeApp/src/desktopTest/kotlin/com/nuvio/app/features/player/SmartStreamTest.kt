@@ -197,6 +197,32 @@ class SmartStreamTest {
         assertFalse(started.await())
     }
 
+    @Test fun stalledSourceKeepsLastPositionIfEngineLosesItsClock() {
+        val r = runtime()
+        r.playerSettingsUiState = settings().copy(streamAutoPlayMode = SMART_PT_BR)
+        r.initialLoadCompleted = true
+        r.initialSeekApplied = true
+        r.updatePlaybackSnapshot(PlayerPlaybackSnapshot(positionMs = 300_000L, isLoading = false, isPlaying = true))
+        assertFalse(r.canWatchSourceStall())
+        r.updatePlaybackSnapshot(PlayerPlaybackSnapshot(positionMs = 0L, isLoading = true))
+        assertTrue(r.canWatchSourceStall())
+        val stalled = r.playbackSnapshot
+        r.updatePlaybackSnapshot(stalled.copy(bufferedPositionMs = 305_000L))
+        assertFalse(r.stillStalledAt(stalled))
+        r.shouldPlay = false
+        assertFalse(r.canWatchSourceStall())
+        r.shouldPlay = true
+        r.isScrubbingTimeline = true
+        assertFalse(r.canWatchSourceStall())
+        r.isScrubbingTimeline = false
+        r.followingPartyId = "party"
+        assertFalse(r.canWatchSourceStall())
+        r.followingPartyId = null
+        r.playReplacementSource(mid, mid.url!!, "tt2026")
+        assertEquals(300_000L, r.activeInitialPositionMs)
+        assertFalse(r.canWatchSourceStall())
+    }
+
     @Test fun replacementRetainsProgressAndRejectsOldSnapshots() {
         val r = runtime(initialPositionMs = 200_000L)
         val oldKey = r.activePlaybackKey
