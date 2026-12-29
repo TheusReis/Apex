@@ -316,6 +316,7 @@ fun main(args: Array<String>) {
                         ) {
                             if (supportsTvMode) {
                                 DesktopVirtualKeyboardHost { MiddleClickAutoscroll { App() } }
+                                if (apexBrand) com.nuvio.app.features.updater.ApexMigrationPrompt()
                             } else {
                                 MiddleClickAutoscroll { App() }
                             }

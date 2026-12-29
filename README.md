@@ -33,7 +33,9 @@ Em **Editar perfil → Editar favoritos**, arraste um cartão até a posição d
 
 ## Atualização
 
-A partir da versão 0.1.54-alpha o Apex consulta as versões deste repositório ao abrir. Quando houver uma versão mais recente, confirme o download no aplicativo. Ele valida o instalador e abre o assistente do Windows. A confirmação do Windows pode ser necessária. Não é preciso entrar no GitHub.
+A partir da versão 0.1.69-alpha, o Apex é instalado no perfil do Windows. Na primeira migração, a versão anterior ainda abre o assistente. Abra o novo Apex pelo atalho do seu perfil. Se ele detectar a instalação compartilhada anterior, escolha **Remover versão antiga** para evitar atalhos duplicados ou **Manter as duas** para preservar o acesso das outras contas. A remoção da cópia compartilhada pode exigir autorização de administrador. Os perfis e o histórico continuam em `%APPDATA%\Nuvio`.
+
+Nas próximas atualizações, escolha **Baixar e instalar**. Depois de verificar o pacote, o Apex aguarda você selecionar **Reiniciar para concluir**. O aplicativo fecha, aplica a atualização no seu perfil e abre novamente. Não é preciso entrar no GitHub.
 
 O instalador desta fase de testes não tem certificado Authenticode. A assinatura separada é verificada pelo atualizador do Apex. Para a primeira instalação, use o link oficial e confira o SHA-256 publicado.
 

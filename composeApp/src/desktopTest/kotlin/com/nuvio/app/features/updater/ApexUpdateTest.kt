@@ -9,6 +9,19 @@ class ApexUpdateTest {
     private val name = "Apex-Windows-x64-0.1.55-alpha.msi"
     private val current = "0.1.54-alpha"
 
+    @Test fun migrationRequiresARegisteredPerUserLauncher() {
+        if (!System.getProperty("os.name").startsWith("Windows")) return
+        val temp = Files.createTempDirectory("apex-launcher-test").toFile()
+        val launcher = temp.resolve("Apex.exe")
+        try {
+            launcher.createNewFile()
+            assertNull(ApexMigration.machineProduct(launcher))
+        } finally {
+            launcher.delete()
+            temp.delete()
+        }
+    }
+
     @Test fun acceptsOnlyNewerWindowsReleases() {
         assertEquals("https://github.com/TheusReis/Apex/releases/download/v0.1.55-alpha/$name", ApexUpdate.url(name, current))
         for (invalid in listOf(name.replace("55", "54"), name.replace("55", "53"), "../$name", "$name.exe", name.replace("x64", "arm64"))) {
