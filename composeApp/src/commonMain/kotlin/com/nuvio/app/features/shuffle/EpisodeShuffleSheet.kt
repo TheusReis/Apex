@@ -181,8 +181,8 @@ internal fun EpisodeShuffleSheet(
                     color = MaterialTheme.colorScheme.primary)
                 Text(localizedSeasonEpisodeCode(preview.season, preview.episode).orEmpty(),
                     style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(preview.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                preview.overview?.takeIf { it.isNotBlank() }?.let {
+                Text(if (hidden) com.nuvio.app.features.details.protectedEpisodeTitle(preview.episode) else preview.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                preview.overview?.takeIf { !hidden && it.isNotBlank() }?.let {
                     Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

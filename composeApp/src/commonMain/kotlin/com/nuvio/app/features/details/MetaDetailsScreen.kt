@@ -294,7 +294,10 @@ fun MetaDetailsScreen(
     LaunchedEffect(id, type, detailImdbId, usePortugueseDetails, detailSeasons, tmdbSettingsUiState.apiKey) {
         if (usePortugueseDetails) {
             val text = withTimeoutOrNull(8_000) {
-                TmdbMetadataService.fetchPortugueseDetailText(id, type, detailImdbId, detailSeasons)
+                TmdbMetadataService.fetchPortugueseDetailText(id, type, detailImdbId, detailSeasons) { title ->
+                    if (portugueseText?.title != title) portugueseText = TmdbDetailText(title, emptyMap())
+                    translationDone = true
+                }
             }
             if (text != null) portugueseText = text
             translationDone = true
@@ -731,7 +734,7 @@ fun MetaDetailsScreen(
                     }
                 }
                 val movieProgress = progressByVideoId[meta.id]
-                    ?.takeUnless { it.isCompleted }
+                    ?.takeIf { it.isResumable && (it.lastPositionMs > 0 || it.progressFraction > 0f) }
                 val cwPrefs by ContinueWatchingPreferencesRepository.uiState.collectAsStateWithLifecycle()
                 val shuffleSettings = shuffleProfile.settings(meta.id, meta.type)
                 val hasShuffleEpisodes = remember(meta.videos) {
@@ -957,13 +960,15 @@ fun MetaDetailsScreen(
                 val playText = stringResource(Res.string.action_play)
                 val resumeText = stringResource(Res.string.action_resume)
                 val chooseEpisodesText = stringResource(Res.string.shuffle_change_selection)
-                val playButtonLabel = remember(movieProgress, seriesAction, meta.type, hasEpisodes, playText, resumeText, shufflePoolEmpty, chooseEpisodesText) {
+                val replayText = com.nuvio.app.htpcText("Assistir novamente", "Watch again")
+                val playButtonLabel = remember(movieProgress, seriesAction, meta.type, hasEpisodes, playText, resumeText, shufflePoolEmpty, chooseEpisodesText, replayText, isWatched) {
                     when {
                         shufflePoolEmpty -> chooseEpisodesText
                         (meta.type == "series" || hasEpisodes) && seriesAction != null ->
                             seriesAction.label
                         meta.type != "series" && !hasEpisodes && movieProgress != null ->
                             resumeText
+                        !episodic && isDesktop && isWatched -> replayText
                         else -> playText
                     }
                 }
@@ -1468,6 +1473,10 @@ fun MetaDetailsScreen(
                                             showOverallRatings = metaScreenSettingsUiState.showOverallRatings,
                                             isMdbListActive = mdbListSettings.isActive,
                                             playButtonLabel = playButtonLabel,
+                                            playProgress = if (!episodic) movieProgress?.progressFraction
+                                                else if (seriesAction?.resumePositionMs != null)
+                                                    (progressByVideoId[seriesAction.videoId] ?: progressByVideoId[primaryVideoId])?.progressFraction
+                                                else null,
                                             isPrimaryPlayEnabled = isPrimaryPlayEnabled,
                                             isSaved = isSaved,
                                             isWatched = isWatched,
@@ -1892,7 +1901,9 @@ fun MetaDetailsScreen(
                             }
                             EpisodeWatchedActionSheet(
                                 onGaps = gapState?.gapsFor(meta.id, meta.imdbId, selectedEpisode.season, selectedEpisode.episode)?.let { gaps -> { gapReport = gaps } },
-                                episode = selectedEpisode,
+                                episode = if (metaScreenSettingsUiState.blurUnwatchedEpisodes && !isSelectedEpisodeWatched)
+                                    selectedEpisode.copy(title = protectedEpisodeTitle(selectedEpisode.episode), overview = null)
+                                    else selectedEpisode,
                                 seasonLabel = selectedEpisode.season?.let {
                                     stringResource(Res.string.episodes_season, it)
                                 } ?: stringResource(Res.string.episodes_specials),
@@ -2196,7 +2207,8 @@ fun MetaDetailsScreen(
             }
             NuvioPosterZoomActionOverlay(
                 imageUrl = zoomAnchor.imageUrl ?: selectedEpisode.thumbnail ?: meta.background ?: meta.poster,
-                title = selectedEpisode.title,
+                title = if (metaScreenSettingsUiState.blurUnwatchedEpisodes && !isSelectedEpisodeWatched)
+                    protectedEpisodeTitle(selectedEpisode.episode) else selectedEpisode.title,
                 subtitle = localizedSeasonEpisodeCode(selectedEpisode.season, selectedEpisode.episode) ?: seasonLabel,
                 isWatched = isSelectedEpisodeWatched,
                 blurred = metaScreenSettingsUiState.blurUnwatchedEpisodes && !isSelectedEpisodeWatched,
@@ -2333,7 +2345,7 @@ private fun selectedSeasonLabel(season: Int): String =
         stringResource(Res.string.episodes_season, season)
     }
 
-private fun isEpisodeWatchedForActions(
+internal fun isEpisodeWatchedForActions(
     meta: MetaDetails,
     episode: MetaVideo,
     watchedKeys: Set<String>,
@@ -2559,6 +2571,8 @@ private fun LazyListScope.configuredMetaSectionItems(
                     meta = meta,
                     groupedEpisodes = episodeListGroupedEpisodes,
                     seasons = episodeListSeasons,
+                    watchedKeys = watchedKeys,
+                    progressByVideoId = progressByVideoId,
                     currentSeason = currentSeason,
                     horizontalScrollPadding = contentHorizontalPadding,
                     onSeasonSelect = onEpisodeListSeasonSelect,

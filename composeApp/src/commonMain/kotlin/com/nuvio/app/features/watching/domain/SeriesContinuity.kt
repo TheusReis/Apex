@@ -103,6 +103,10 @@ fun nextReleasedEpisodeAfter(
     val watchedEpisodeSeason = sortedEpisodes[watchedIndex].seasonNumber
     val candidates = sortedEpisodes
         .drop(watchedIndex + 1)
+        .dropWhile {
+            it.episodeNumber != null && it.seasonNumber == watchedEpisodeSeason &&
+                it.episodeNumber == sortedEpisodes[watchedIndex].episodeNumber
+        }
         .filter { episode ->
             shouldSurfaceNextEpisode(
                 watchedSeasonNumber = watchedEpisodeSeason,

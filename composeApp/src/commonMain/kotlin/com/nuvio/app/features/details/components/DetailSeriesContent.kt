@@ -35,6 +35,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import com.nuvio.app.features.details.seasonProgress
+import com.nuvio.app.features.details.protectedEpisodeTitle
+import com.nuvio.app.features.details.isEpisodeWatchedForActions
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import com.nuvio.app.core.ui.tvFocusGroup
@@ -47,6 +54,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -99,9 +108,7 @@ import com.nuvio.app.features.details.seasonSortKey
 import com.nuvio.app.features.watchprogress.WatchProgressEntry
 import com.nuvio.app.features.watchprogress.buildPlaybackVideoId
 import com.nuvio.app.features.watching.application.WatchingState
-import kotlinx.coroutines.runBlocking
 import nuvio.composeapp.generated.resources.*
-import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.absoluteValue
@@ -199,6 +206,8 @@ fun DetailSeriesContent(
         ) {
             SeriesSeasonSelector(
                 meta = meta,
+                watchedKeys = watchedKeys,
+                progressByVideoId = progressByVideoId,
                 seasons = seasons,
                 groupedEpisodes = groupedEpisodes,
                 currentSeason = currentSeason,
@@ -224,7 +233,7 @@ fun DetailSeriesContent(
                 Column(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    if (!isDesktop || seasons.size <= 1) {
+                    if ((!isDesktop || seasons.size <= 1) && !showSeasonSummary(meta, seasonForContent)) {
                         DetailSectionTitle(
                             title = if (meta.type != "series" && seasonForContent <= 0) {
                                 stringResource(Res.string.details_videos)
@@ -233,7 +242,7 @@ fun DetailSeriesContent(
                             },
                         )
                     }
-                    val seasonEpisodes = groupedEpisodes.getValue(seasonForContent)
+                    val seasonEpisodes = groupedEpisodes[seasonForContent].orEmpty()
                     if (episodeCardStyle == MetaEpisodeCardStyle.Horizontal) {
                         EpisodeHorizontalRow(
                             episodes = seasonEpisodes,
@@ -298,6 +307,8 @@ fun DetailSeriesContent(
 
 @Composable
 internal fun DetailSeriesListHeader(
+    watchedKeys: Set<String>,
+    progressByVideoId: Map<String, WatchProgressEntry>,
     meta: MetaDetails,
     groupedEpisodes: Map<Int, List<MetaVideo>>,
     seasons: List<Int>,
@@ -317,10 +328,12 @@ internal fun DetailSeriesListHeader(
                 currentSeason = currentSeason,
                 sizing = sizing,
                 horizontalScrollPadding = horizontalScrollPadding,
+                watchedKeys = watchedKeys,
+                progressByVideoId = progressByVideoId,
                 onSelect = onSeasonSelect,
                 onLongPress = onSeasonLongPress,
             )
-            if (seasons.size == 1) {
+            if (seasons.size == 1 && !showSeasonSummary(meta, currentSeason)) {
                 DetailSectionTitle(
                     title = if (meta.type != "series" && currentSeason <= 0) {
                         stringResource(Res.string.details_videos)
@@ -378,7 +391,13 @@ internal fun DetailSeriesListEpisode(
 }
 
 @Composable
+private fun showSeasonSummary(meta: MetaDetails, season: Int) =
+    com.nuvio.app.LocalDesktopTvMode.current?.enabled == true && (meta.type == "series" || season > 0)
+
+@Composable
 private fun SeriesSeasonSelector(
+    watchedKeys: Set<String>,
+    progressByVideoId: Map<String, WatchProgressEntry>,
     meta: MetaDetails,
     seasons: List<Int>,
     groupedEpisodes: Map<Int, List<MetaVideo>>,
@@ -388,7 +407,10 @@ private fun SeriesSeasonSelector(
     onSelect: (Int) -> Unit,
     onLongPress: ((Int) -> Unit)?,
 ) {
-    if (seasons.size <= 1) return
+    val single = seasons.size == 1
+    if (seasons.isEmpty() || single && !showSeasonSummary(meta, currentSeason)) return
+    val tv = com.nuvio.app.LocalDesktopTvMode.current?.enabled == true
+    val reduced = com.nuvio.app.LocalApexVisuals.current.reduceMotion
 
     var seasonViewMode by remember {
         mutableStateOf(SeasonViewModeStorage.load() ?: SeasonViewMode.Posters)
@@ -401,7 +423,7 @@ private fun SeriesSeasonSelector(
         ) != null
     }
     Column(
-        modifier = Modifier.animateContentSize(animationSpec = tween(280)),
+        modifier = if (reduced || tv) Modifier else Modifier.animateContentSize(animationSpec = tween(280)),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(
@@ -414,13 +436,36 @@ private fun SeriesSeasonSelector(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = stringResource(Res.string.details_seasons),
+                text = if (single) currentSeason.label() else stringResource(Res.string.details_seasons),
                 style = MaterialTheme.typography.titleLarge.copy(
                     fontSize = sizing.seasonHeaderSize,
                     fontWeight = FontWeight.SemiBold,
                 ),
                 color = MaterialTheme.colorScheme.onBackground,
             )
+            if (tv) {
+                val episodes = groupedEpisodes[currentSeason].orEmpty()
+                val summary = remember(episodes, watchedKeys, progressByVideoId, meta.id, meta.type) {
+                    seasonProgress(episodes, com.nuvio.app.core.time.EpisodeReleaseDatePlatform.nowEpochMs()) {
+                        isEpisodeWatchedForActions(meta, it, watchedKeys, progressByVideoId)
+                    }
+                }
+                val count = summary.total
+                val unit = if (count == 1) com.nuvio.app.htpcText("episódio", "episode")
+                    else com.nuvio.app.htpcText("episódios", "episodes")
+                val status = if (summary.watched == 0) "$count $unit" else com.nuvio.app.htpcText(
+                    "${summary.watched} de ${summary.available} assistidos",
+                    "${summary.watched} of ${summary.available} watched",
+                )
+                Text(status, modifier = Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (onLongPress != null && summary.available > 0) {
+                    IconButton(onClick = { onLongPress(currentSeason) }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Default.MoreHoriz,
+                            stringResource(Res.string.details_actions_menu_label) + " · " + currentSeason.label())
+                    }
+                }
+            }
             if (hasSeasonPosters) {
                 SeasonViewModeToggle(
                     mode = seasonViewMode,
@@ -434,6 +479,7 @@ private fun SeriesSeasonSelector(
             }
         }
 
+        if (single) return@Column
         if (hasSeasonPosters) {
             Crossfade(
                 targetState = seasonViewMode,
@@ -528,12 +574,20 @@ private fun SeasonTextChipScrollRow(
     overArtwork: Boolean = com.nuvio.app.LocalDesktopTvMode.current?.enabled == true,
 ) {
     val seasonListState = rememberLazyListState()
+    val reduced = com.nuvio.app.LocalApexVisuals.current.reduceMotion
     var hasPositionedSeasonRow by remember(seasons) { mutableStateOf(false) }
 
     LaunchedEffect(seasons, currentSeason) {
         val currentIndex = seasons.indexOf(currentSeason)
         if (currentIndex >= 0) {
-            if (hasPositionedSeasonRow) {
+            val layout = seasonListState.layoutInfo
+            val visible = layout.visibleItemsInfo.any {
+                it.index == currentIndex && it.offset >= layout.viewportStartOffset &&
+                    it.offset + it.size <= layout.viewportEndOffset
+            }
+            if (visible) {
+                hasPositionedSeasonRow = true
+            } else if (hasPositionedSeasonRow && !reduced) {
                 seasonListState.animateScrollToItem(currentIndex)
             } else {
                 seasonListState.scrollToItem(currentIndex)
@@ -559,6 +613,7 @@ private fun SeasonTextChipScrollRow(
             val chipShape = RoundedCornerShape(sizing.seasonChipRadius)
             Box(
                 modifier = Modifier
+                    .semantics { selected = isSelected }
                     .clip(chipShape)
                     .background(
                         when {
@@ -767,16 +822,16 @@ private fun EpisodeHorizontalRow(
     val rowMetrics = rememberEpisodeHorizontalCardMetrics(maxWidthDp)
     val verified = verifiedCinemaForActiveProfile()
     val listState = rememberLazyListState()
-    var hasPositioned by remember(episodes) { mutableStateOf(false) }
-
-    LaunchedEffect(episodes, preferredEpisodeNumber) {
-        val targetIndex = if (preferredEpisodeNumber != null) {
-            episodes.indexOfFirst { it.episode == preferredEpisodeNumber }
-        } else {
-            -1
-        }
+    val reduced = com.nuvio.app.LocalApexVisuals.current.reduceMotion
+    val season = episodes.firstOrNull()?.season
+    var hasPositioned by remember(parentMetaId, season) { mutableStateOf(false) }
+    // Metadata refreshes must not pull the viewer away from the episode being browsed.
+    val targetIndex = remember(episodes, preferredEpisodeNumber) {
+        if (preferredEpisodeNumber == null) -1 else episodes.indexOfFirst { it.episode == preferredEpisodeNumber }
+    }
+    LaunchedEffect(parentMetaId, season, targetIndex) {
         if (targetIndex >= 0) {
-            if (hasPositioned) {
+            if (hasPositioned && !reduced) {
                 listState.animateScrollToItem(targetIndex)
             } else {
                 listState.scrollToItem(targetIndex)
@@ -890,7 +945,7 @@ private fun EpisodeHorizontalCard(
         if (imageUrl != null) {
             AsyncImage(
                 model = imageUrl,
-                contentDescription = video.title,
+                contentDescription = null,
                 modifier = Modifier
                     .fillMaxSize()
                     .then(if (shouldBlurArtwork) Modifier.blur(18.dp) else Modifier),
@@ -925,6 +980,7 @@ private fun EpisodeHorizontalCard(
 
         EpisodeAvailabilityBadge(
             video = video,
+            watched = isWatched,
             modifier = Modifier
                 .align(if (isWatched || verified || gaps != null) Alignment.TopStart else Alignment.TopEnd)
                 .padding(metrics.contentPadding),
@@ -952,7 +1008,8 @@ private fun EpisodeHorizontalCard(
             )
 
             Text(
-                text = localizedEpisodeTitle(video.title, video.episode) ?: video.title,
+                text = if (blurUnwatchedEpisodes && !isWatched) protectedEpisodeTitle(video.episode)
+                    else localizedEpisodeTitle(video.title, video.episode) ?: video.title,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontSize = metrics.titleTextSize,
                     fontWeight = FontWeight.ExtraBold,
@@ -963,7 +1020,7 @@ private fun EpisodeHorizontalCard(
                 overflow = TextOverflow.Ellipsis,
             )
 
-            if (!video.overview.isNullOrBlank()) {
+            if ((!blurUnwatchedEpisodes || isWatched) && !video.overview.isNullOrBlank()) {
                 Text(
                     text = video.overview,
                     style = MaterialTheme.typography.bodySmall.copy(
@@ -1328,7 +1385,7 @@ private fun EpisodeListCard(
                 if (imageUrl != null) {
                     AsyncImage(
                         model = imageUrl,
-                        contentDescription = video.title,
+                        contentDescription = null,
                         modifier = Modifier
                             .fillMaxSize()
                             .then(if (shouldBlurArtwork) Modifier.blur(18.dp) else Modifier),
@@ -1366,6 +1423,7 @@ private fun EpisodeListCard(
 
                 EpisodeAvailabilityBadge(
                     video = video,
+                    watched = isWatched,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(
@@ -1393,7 +1451,8 @@ private fun EpisodeListCard(
                 verticalArrangement = Arrangement.spacedBy(sizing.contentSpacing),
             ) {
                 Text(
-                    text = localizedEpisodeTitle(video.title, video.episode) ?: video.title,
+                    text = if (blurUnwatchedEpisodes && !isWatched) protectedEpisodeTitle(video.episode)
+                        else localizedEpisodeTitle(video.title, video.episode) ?: video.title,
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontSize = sizing.titleTextSize,
                         fontWeight = FontWeight.Bold,
@@ -1433,7 +1492,7 @@ private fun EpisodeListCard(
                     }
                 }
 
-                if (!video.overview.isNullOrBlank()) {
+                if ((!blurUnwatchedEpisodes || isWatched) && !video.overview.isNullOrBlank()) {
                     Text(
                         text = video.overview,
                         style = MaterialTheme.typography.bodyMedium.copy(
@@ -1645,18 +1704,20 @@ private fun defaultSeriesContentSizing(maxWidthDp: Float): SeriesContentSizing =
         )
     }
 
+@Composable
 private fun Int.label(): String =
     if (this <= 0) {
-        runBlocking { getString(Res.string.episodes_specials) }
+        stringResource(Res.string.episodes_specials)
     } else {
-        runBlocking { getString(Res.string.episodes_season, this@label) }
+        stringResource(Res.string.episodes_season, this)
     }
 
+@Composable
 private fun MetaVideo.episodeBadge(): String =
     when {
         episode != null || season != null ->
             localizedSeasonEpisodeCode(seasonNumber = season, episodeNumber = episode).orEmpty()
-        else -> runBlocking { getString(Res.string.details_episode_badge_file) }
+        else -> stringResource(Res.string.details_episode_badge_file)
     }
 
 private fun MetaVideo.seasonEpisodeKey(): Pair<Int, Int>? {

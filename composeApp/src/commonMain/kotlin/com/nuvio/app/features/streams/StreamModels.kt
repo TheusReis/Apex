@@ -58,6 +58,16 @@ data class StreamItem(
     val streamSubtitle: String?
         get() = description
 
+    // Presentation only. Keep original descriptions intact for matching, diagnostics and reuse.
+    internal val sourceListDescription: String? by lazy {
+        val lines = streamSubtitle.orEmpty().lineSequence().map { it.trim() }
+            .filter { it.isNotEmpty() && !it.equals(streamLabel.trim(), true) && !it.equals(addonName.trim(), true) }
+            .distinctBy { it.lowercase() }.joinToString("\n")
+        if (lines.isNotBlank()) lines else SmartStreamRanking.formatSummary(this).split(" · ")
+            .filterNot { streamLabel.contains(it, ignoreCase = true) }
+            .joinToString(" · ").ifBlank { null }
+    }
+
     val directPlaybackUrl: String?
         get() = url?.trim()?.takeIf { it.isNotEmpty() }
 

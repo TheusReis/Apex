@@ -15,6 +15,19 @@ class PlayerEpisodeContinuityTest {
     private val current = MetaVideo("one", "Pilot", season = 1, episode = 1)
 
     @Test
+    fun preferPlayableDuplicateWithoutSkippingTheNextEpisode() {
+        val second = current.copy(id = "two", episode = 2)
+        val blocked = second.copy(id = "blocked", available = false)
+        val future = second.copy(id = "future", released = "2999-01-01")
+        val third = current.copy(id = "three", episode = 3)
+        val videos = listOf(third, blocked, current, current.copy(id = "copy"), future)
+        assertEquals(blocked, rules.resolveNextEpisode(videos, 1, 1))
+        assertEquals(second, rules.resolveNextEpisode(videos + second, 1, 1))
+        assertEquals(second, rules.resolveNextEpisode(listOf(second) + videos, 1, 1))
+        assertNull(rules.resolveNextEpisode(videos, 2, 1))
+    }
+
+    @Test
     fun preloadStartsBeforeCreditsOrNearEndWhenCreditsAreUnknown() {
         assertFalse(shouldPreloadEpisode(989_999L, 1_200_000L, 1_000_000L, 10_000L, false))
         assertTrue(shouldPreloadEpisode(990_000L, 1_200_000L, 1_000_000L, 10_000L, false))

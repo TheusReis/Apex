@@ -1220,6 +1220,8 @@ object TmdbMetadataService {
             name = translations.firstNotNullOfOrNull { it.data.displayTitle() }
                 ?: (details.title ?: details.name)?.trim()?.takeIf(String::isNotBlank),
             logo = buildImageUrl(portugueseLogo, "w500"),
+            poster = buildImageUrl(details.images?.posters.orEmpty()
+                .filter { it.iso6391 == "pt" }.selectBestLocalizedImagePath("pt-BR"), "w500"),
             fallbackLogo = buildImageUrl(fallbackLogo, "w500"),
             overview = translations.firstNotNullOfOrNull { it.data.overview?.trim()?.takeIf(String::isNotEmpty) }
                 ?: details.overview?.trim()?.takeIf(String::isNotBlank),
@@ -1246,6 +1248,7 @@ object TmdbMetadataService {
         type: String,
         imdbId: String?,
         seasons: List<Int>,
+        onTitle: (TmdbPortugueseTitle) -> Unit = {},
     ): TmdbDetailText? = coroutineScope {
         if (TmdbSettingsRepository.effectiveApiKey().isBlank()) return@coroutineScope null
         val mediaType = normalizeMetaType(type)
@@ -1254,10 +1257,10 @@ object TmdbMetadataService {
         val episodes = async {
             if (mediaType == "tv") fetchEpisodeEnrichment(tmdbId, seasons, "pt-BR") else emptyMap()
         }
-        TmdbDetailText(
-            title = fetchPortugueseTitle(tmdbId, mediaType),
-            episodes = episodes.await(),
-        )
+        // A slow season must not delay or discard a translated title.
+        val title = fetchPortugueseTitle(tmdbId, mediaType)
+        if (title != null) onTitle(title)
+        TmdbDetailText(title, episodes.await())
     }
 
     private suspend fun fetchEpisodeEnrichment(
@@ -1590,15 +1593,24 @@ internal data class TmdbDetailText(
     val episodes: Map<Pair<Int, Int>, TmdbEpisodeEnrichment>,
 ) {
     fun applyTo(meta: MetaDetails): MetaDetails = meta.copy(
-        name = title?.name ?: meta.name,
+        name = title?.name?.takeIf(String::isNotBlank) ?: meta.name,
+        poster = title?.poster?.takeIf(String::isNotBlank) ?: meta.poster,
+        ageRating = title?.certification ?: meta.ageRating,
+        runtime = meta.runtime?.takeIf(String::isNotBlank) ?: title?.runtimeMinutes?.takeIf { it > 0 }?.let { "$it min" },
         logo = if (title != null) title.localizedLogo(meta.logo) else meta.logo,
-        description = title?.overview ?: meta.description,
+        description = title?.overview?.takeIf(String::isNotBlank) ?: meta.description,
         genres = title?.genres.orEmpty().ifEmpty { meta.genres },
         videos = if (episodes.isEmpty()) meta.videos else meta.videos.map { video ->
             val season = video.season ?: return@map video
             val episode = video.episode ?: return@map video
             val text = episodes[season to episode] ?: return@map video
-            video.copy(title = text.title ?: video.title, overview = text.overview ?: video.overview)
+            video.copy(
+                title = text.title?.takeIf(String::isNotBlank) ?: video.title,
+                overview = text.overview?.takeIf(String::isNotBlank) ?: video.overview,
+                thumbnail = video.thumbnail?.takeIf(String::isNotBlank) ?: text.thumbnail,
+                seasonPoster = text.seasonPoster?.takeIf(String::isNotBlank) ?: video.seasonPoster,
+                runtime = video.runtime?.takeIf { it > 0 } ?: text.runtimeMinutes?.takeIf { it > 0 },
+            )
         },
     )
 }
@@ -2247,6 +2259,7 @@ internal data class TmdbPortugueseTitle(
     val certification: String?,
     val runtimeMinutes: Int?,
     val genres: List<String>,
+    val poster: String? = null,
 ) {
     fun localizedLogo(originalLogo: String?): String? =
         logo ?: if (!name.isNullOrBlank()) null else originalLogo?.takeIf(String::isNotBlank) ?: fallbackLogo

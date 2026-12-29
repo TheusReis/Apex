@@ -13,6 +13,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.time.isEpisodeReleaseAired
 import com.nuvio.app.features.details.MetaVideo
+import com.nuvio.app.features.details.isRecentRelease
+import nuvio.composeapp.generated.resources.cw_new_episode
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.episodes_unavailable
 import org.jetbrains.compose.resources.stringResource
@@ -20,14 +22,17 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 internal fun EpisodeAvailabilityBadge(
     video: MetaVideo,
+    watched: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    if (video.available && isEpisodeReleaseAired(video.released) != false) return
+    val now = com.nuvio.app.core.time.EpisodeReleaseDatePlatform.nowEpochMs()
+    val recent = video.isRecentRelease(now, watched)
+    if (!recent && video.available && isEpisodeReleaseAired(video.released, now) != false) return
 
     Text(
-        text = stringResource(Res.string.episodes_unavailable).uppercase(),
+        text = stringResource(if (recent) Res.string.cw_new_episode else Res.string.episodes_unavailable),
         modifier = modifier
-            .background(Color(0xCC5D4037), RoundedCornerShape(4.dp))
+            .background(if (recent) Color(0xE6225148) else Color(0xCC5D4037), RoundedCornerShape(4.dp))
             .padding(horizontal = 6.dp, vertical = 3.dp),
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.SemiBold,

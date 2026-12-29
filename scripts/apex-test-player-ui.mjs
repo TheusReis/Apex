@@ -37,6 +37,12 @@ async function simulate() {
     playerControls({showOpeningOverlay:false})
     playerUpdate({duration:600, position:150, paused:false, audioTracks:state.audioTracks})
     check('pt-BR', document.documentElement.lang === 'pt-BR')
+    const transport = actionBar.querySelector('.tv-transport')
+    check('Apex layout', root.classList.contains('tv-layout') && transport?.children[1] === toggle &&
+      transport.querySelector('use')?.getAttribute('href') === '#icon-replay10' &&
+      actionBar.querySelector('.tv-left') && actionBar.querySelector('.tv-right'))
+    const playRect = toggle.getBoundingClientRect()
+    check('centered play', playRect.width > 0 && Math.abs(playRect.left + playRect.width / 2 - innerWidth / 2) < 2)
     check('PS', !root.classList.contains('xbox-hints'))
     playerControls({playStationHints: false})
     check('Xbox', root.classList.contains('xbox-hints'))

@@ -218,7 +218,7 @@ internal suspend fun StreamAutoPlayEvaluation.raceQuality(
             return@coroutineScope evaluation
         }
         // If the early link moved out of the first batch, free its slot before starting any more.
-        val firstRow = qualityRounds(eligible).first()
+        val firstRow = qualityRounds(eligible, evaluation.preferences).first()
         val reuse = early != null && first != null &&
             firstRow.indexOf(first) in probeOrder(firstRow.map { SmartStreamRanking.tier(it) }).take(MAX_PROBES)
         if (!reuse) early?.cancelAndJoin()
@@ -236,7 +236,7 @@ internal suspend fun StreamAutoPlayEvaluation.raceQuality(
         val remainingMs = (QUALITY_WAIT_MS - start.elapsedNow().inWholeMilliseconds).coerceAtLeast(1)
         trace("eligible=" + eligible.size + " remainingMs=$remainingMs reuseEarly=$reuse")
         val winner = try {
-            raceRankedLinks(eligible, remainingMs, trace, incoming, partySource) { item ->
+            raceRankedLinks(eligible, remainingMs, trace, incoming, partySource, evaluation.preferences) { item ->
                 if (reuse && item == first && early != null && !early.isCancelled) {
                     try { early.await() } finally { early.cancel() }
                 } else checkLink(item, season, episode, trace)
@@ -259,10 +259,10 @@ internal suspend fun StreamAutoPlayEvaluation.raceQuality(
 // Preserve each provider's order, then rank only peers in the same row.
 private fun StreamItem.providerKey() = addonId.ifBlank { addonName }.trim().lowercase()
 
-internal fun qualityRounds(candidates: List<StreamItem>): List<List<StreamItem>> {
+internal fun qualityRounds(candidates: List<StreamItem>, preferences: StreamPreferences? = null): List<List<StreamItem>> {
     val columns = candidates.groupBy { it.providerKey() }.values
     return List(columns.maxOfOrNull { it.size } ?: 0) { row ->
-        SmartStreamRanking.order(columns.mapNotNull { it.getOrNull(row) }, StreamAutoPlayMode.SMART_QUALITY)
+        SmartStreamRanking.order(columns.mapNotNull { it.getOrNull(row) }, StreamAutoPlayMode.SMART_QUALITY, preferences)
     }
 }
 
@@ -272,6 +272,7 @@ internal suspend fun raceRankedLinks(
     trace: (String) -> Unit = {},
     updates: ReceiveChannel<List<StreamItem>>? = null,
     partySource: PartySource? = null,
+    preferences: StreamPreferences? = null,
     probe: suspend (StreamItem) -> StreamItem?,
 ): Pair<StreamItem, StreamItem>? {
     var best: Pair<StreamItem, StreamItem>? = null
@@ -282,10 +283,11 @@ internal suspend fun raceRankedLinks(
         val seen = candidates.mapTo(mutableSetOf<Any>()) { it.playableDirectUrl ?: it }
         var rowNumber = 0
         while (pending.isNotEmpty()) {
-            val row = qualityRounds(pending).first()
+            val row = qualityRounds(pending, preferences).first()
             pending.removeAll(row.toSet())
             trace("row=" + (++rowNumber) + " candidates=" + row.size)
-            raceRow(row, probe, trace, updates, seen, pending, ::priority) { best = it }
+            raceRow(row, probe, trace, updates, seen, pending, ::priority,
+                preferences.takeIf { partySource == null }) { best = it }
             if (best != null) break
         }
         true
@@ -316,6 +318,7 @@ private suspend fun raceRow(
     seen: MutableSet<Any>,
     pending: MutableList<StreamItem>,
     priority: (StreamItem) -> Int,
+    preferences: StreamPreferences?,
     onReady: (Pair<StreamItem, StreamItem>) -> Unit,
 ) = coroutineScope {
     val providers = ranked.mapTo(mutableSetOf()) { it.providerKey() }
@@ -323,6 +326,7 @@ private suspend fun raceRow(
     val queue = probeOrder(ordered.map(priority)).mapTo(mutableListOf()) { ordered[it] }
     val active = linkedMapOf<StreamItem, Deferred<StreamItem?>>()
     var bestTier = Int.MIN_VALUE
+    var bestAudio = 0
     var arrivals = updates
 
     suspend fun accept(snapshot: List<StreamItem>) {
@@ -379,8 +383,31 @@ private suspend fun raceRow(
                         val tier = priority(item)
                         if (result != null && tier > bestTier) {
                             bestTier = tier
+                            bestAudio = preferences?.let { SmartStreamRanking.audioPriority(item, it) } ?: 0
                             trace("best_candidate=" + item.probeLabel())
                             onReady(item to result)
+                        }
+                    }
+                }
+            }
+        }
+        // A nearly simultaneous response in the preferred language can win a tie.
+        // Keep the already playable link if the other server is slow or fails.
+        if (preferences != null && bestTier >= 0 && bestAudio < 4) {
+            val peers = active.keys.filter { priority(it) == bestTier }
+                .associateWith { SmartStreamRanking.audioPriority(it, preferences) }.toMutableMap()
+            withTimeoutOrNull(350L) {
+                while (peers.values.any { it > bestAudio }) {
+                    select<Unit> {
+                        for ((item, audio) in peers) {
+                            if (audio <= bestAudio) continue
+                            active.getValue(item).onAwait { result ->
+                                peers.remove(item)
+                                if (result != null) {
+                                    bestAudio = audio
+                                    onReady(item to result)
+                                }
+                            }
                         }
                     }
                 }

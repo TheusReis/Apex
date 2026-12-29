@@ -23,6 +23,25 @@ class SmartStreamTest {
 
     @AfterTest fun close() = scope.cancel()
 
+    @Test fun failedReplacementIsRememberedEvenWhenAlreadyInTriedKeys() {
+        if (!com.nuvio.app.isWindows) return
+        val r = runtime()
+        val config = settings().copy(streamAutoPlayMode = SMART_QUALITY)
+        r.playerSettingsUiState = config
+        r.sourceFallbackAttempts = config.streamAutoPlayFallbackMaxSources
+        r.sourceFallbackTriedKeys.add("url:$failedUrl")
+        recentSources.clear()
+        try {
+            assertFalse(r.tryFallbackToNextSourceAfterError("failed"))
+            assertTrue(failedUrl in recentSources.snapshot(1, emptyList()).failed)
+            val failed = high.copy(url = failedUrl)
+            assertEquals(mid, nextSourceFallbackCandidate(listOf(failed, mid), config, emptySet()))
+            assertTrue(recentSources.snapshot(2, emptyList()).failed.isEmpty())
+        } finally {
+            recentSources.clear()
+        }
+    }
+
     @Test fun automaticResolutionLimitAppliesToSelectionAndFallback() {
         val defaults = PlayerSettingsUiState()
         assertEquals(SMART_QUALITY, defaults.streamAutoPlayMode)

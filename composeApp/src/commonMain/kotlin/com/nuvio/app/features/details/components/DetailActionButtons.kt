@@ -36,6 +36,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -90,11 +96,24 @@ fun DetailActionButtons(
     onPlayLongClick: (() -> Unit)? = null,
     focusPrimaryOnEntry: Boolean = false,
     onActionFocused: () -> Unit = {},
+    playProgress: Float? = null,
 ) {
     val playPainter = appIconPainter(AppIconResource.PlayerPlay)
     val tvMode = LocalDesktopTvMode.current?.enabled == true
     val buttonHeight = if (tvMode) 40.dp else if (isTablet) 56.dp else 52.dp
     val iconButtonSize = buttonHeight
+    val progress = playProgress?.takeIf { playEnabled && it > 0f && it < 1f }
+    val ink = MaterialTheme.colorScheme.background
+    val progressModifier = if (progress == null) Modifier else Modifier
+        .semantics { progressBarRangeInfo = ProgressBarRangeInfo(progress, 0f..1f) }
+        .drawWithContent {
+            drawContent()
+            val inset = 20.dp.toPx().coerceAtMost(size.width / 2)
+            val start = Offset(inset, size.height - 4.dp.toPx())
+            val length = size.width - 2 * inset
+            drawLine(ink.copy(alpha = .16f), start, start.copy(x = inset + length), 2.dp.toPx(), StrokeCap.Round)
+            drawLine(ink, start, start.copy(x = inset + length * progress), 2.dp.toPx(), StrokeCap.Round)
+        }
     val playShape = RoundedCornerShape(40.dp)
     val hapticFeedback = LocalHapticFeedback.current
     var actionsExpanded by remember { mutableStateOf(false) }
@@ -157,6 +176,7 @@ fun DetailActionButtons(
                             role = Role.Button,
                         )
                         .secondaryClick(onPlayLongClick)
+                        .then(progressModifier)
                         .height(buttonHeight)
                         .padding(horizontal = if (tvMode) 12.dp else 0.dp),
                     horizontalArrangement = Arrangement.Center,
@@ -193,6 +213,7 @@ fun DetailActionButtons(
                         hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
                         pinnedAction.onClick()
                     },
+                    onLongClick = pinnedAction.onLongClick,
                 )
             }
 

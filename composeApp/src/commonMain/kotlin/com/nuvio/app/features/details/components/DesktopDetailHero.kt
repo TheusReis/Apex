@@ -262,6 +262,7 @@ fun DesktopDetailHero(
     stretchPx: () -> Float = { 0f },
     tvListState: LazyListState? = null,
     onGaps: (() -> Unit)? = null,
+    playProgress: Float? = null,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val space = NuvioTokens.Space
@@ -296,7 +297,7 @@ fun DesktopDetailHero(
                     start = pageHorizontalPadding,
                     end = space.s32,
                     top = if (tvDetails) 12.dp else 0.dp,
-                    bottom = if (tvDetails) 26.dp else space.s40,
+                    bottom = if (!tvDetails) space.s40 else if (viewportHeight < 540.dp) 16.dp else 26.dp,
                 ),
         ) {
             if (tvDetails && onDetailBack != null) {
@@ -322,8 +323,8 @@ fun DesktopDetailHero(
                     Text(
                         text = meta.name,
                         style = MaterialTheme.typography.displayLarge.copy(
-                            fontSize = if (tvDetails) 32.sp else NuvioTokens.Type.displayMd,
-                            lineHeight = if (tvDetails) 36.sp else NuvioTokens.LineHeight.displayMd,
+                            fontSize = if (!tvDetails) NuvioTokens.Type.displayMd else if (viewportHeight < 540.dp) 26.sp else 32.sp,
+                            lineHeight = if (!tvDetails) NuvioTokens.LineHeight.displayMd else if (viewportHeight < 540.dp) 30.sp else 36.sp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = NuvioTokens.LetterSpacing.none,
                         ),
@@ -357,7 +358,7 @@ fun DesktopDetailHero(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            meta.description?.takeIf { it.isNotBlank() }?.let { synopsis ->
+            meta.description?.trim()?.takeIf { it.isNotBlank() && !it.equals(meta.name.trim(), ignoreCase = true) }?.let { synopsis ->
                 Spacer(modifier = Modifier.height(if (tvDetails) 10.dp else space.s16))
                 ExpandableDescription(
                     text = synopsis,
@@ -370,7 +371,7 @@ fun DesktopDetailHero(
                     color = if (tvDetails) Color.White.copy(alpha = .90f) else colorScheme.onSurface,
                 )
             }
-            Spacer(modifier = Modifier.height(if (tvDetails) 18.dp else space.s28))
+            Spacer(modifier = Modifier.height(if (!tvDetails) space.s28 else if (viewportHeight < 540.dp) 12.dp else 18.dp))
             val shuffleAction = onShuffleClick?.let { onClick ->
                 DetailSecondaryAction(
                     label = stringResource(if (shuffleEnabled) Res.string.shuffle_stop else Res.string.random_episode_title),
@@ -379,11 +380,20 @@ fun DesktopDetailHero(
                     onClick = onClick,
                 )
             }
+            val saveAction = DetailSecondaryAction(
+                label = stringResource(if (isSaved) Res.string.hero_remove_from_library else Res.string.hero_add_to_library),
+                icon = if (isSaved) Icons.Default.Check else Icons.Default.Add,
+                isActive = isSaved,
+                onClick = onSaveClick,
+                onLongClick = onSaveLongClick,
+            )
+            val pinned = shuffleAction?.takeIf { shuffleEnabled } ?: saveAction.takeIf { tvDetails }
             DetailActionButtons(
-                modifier = Modifier.widthIn(max = if (tvDetails) (if (shuffleEnabled) 350.dp else 306.dp) else 520.dp),
+                modifier = Modifier.widthIn(max = if (tvDetails) 350.dp else 520.dp),
                 playLabel = if (isPrimaryPlayEnabled) playButtonLabel else stringResource(Res.string.playback_unavailable),
                 playEnabled = isPrimaryPlayEnabled,
-                pinnedAction = shuffleAction?.takeIf { shuffleEnabled },
+                pinnedAction = pinned,
+                playProgress = playProgress.takeIf { tvDetails },
                 secondaryActions = buildList {
                     if (tvDetails && onPlayLongClick != null) add(DetailSecondaryAction(
                         label = stringResource(Res.string.play_manually),
@@ -408,21 +418,7 @@ fun DesktopDetailHero(
                         isActive = isWatched,
                         onClick = onWatchedClick,
                     ))
-                    add(DetailSecondaryAction(
-                        label = if (isSaved) {
-                            stringResource(Res.string.hero_remove_from_library)
-                        } else {
-                            stringResource(Res.string.hero_add_to_library)
-                        },
-                        icon = if (isSaved) {
-                            Icons.Default.Check
-                        } else {
-                            Icons.Default.Add
-                        },
-                        isActive = isSaved,
-                        onClick = onSaveClick,
-                        onLongClick = onSaveLongClick,
-                    ))
+                    if (pinned !== saveAction) add(saveAction)
                     if (tvDetails && onSaveLongClick != null) add(DetailSecondaryAction(
                         label = stringResource(Res.string.library_manage_lists),
                         icon = Icons.Default.Add,

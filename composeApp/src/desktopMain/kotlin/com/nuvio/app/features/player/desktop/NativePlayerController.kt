@@ -1511,12 +1511,15 @@ private data class NativeControlsStructureKey(
     val isInPip: Boolean,
 )
 
-private fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageReady: () -> Unit): String =
+internal fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageReady: () -> Unit): String =
     buildString {
         append('{')
         appendJsonField("tvLayout", tvLayout)
+        append(',')
         appendJsonField("reduceMotion", reduceMotion)
+        append(',')
         appendJsonField("localeTag", localeTag)
+        append(',')
         appendJsonField("playStationHints", playStationHints)
         append(',')
         appendJsonField("tvMoreActionsLabel", tvMoreActionsLabel)

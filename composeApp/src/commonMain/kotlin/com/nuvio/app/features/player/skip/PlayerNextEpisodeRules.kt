@@ -11,21 +11,23 @@ object PlayerNextEpisodeRules {
         currentEpisode: Int?,
     ): MetaVideo? {
         if (currentSeason == null || currentEpisode == null) return null
-        val sortedEpisodes = videos
-            .filter { it.season != null && it.episode != null }
-            .sortedWith(
-                compareBy<MetaVideo> { it.season ?: Int.MAX_VALUE }
-                    .thenBy { it.episode ?: Int.MAX_VALUE }
-            )
-
-        val currentIndex = sortedEpisodes.indexOfFirst {
-            it.season == currentSeason && it.episode == currentEpisode
+        // Keep the next story position even if unavailable. Prefer a playable cut of that
+        // episode without jumping past it or looping back to the current episode.
+        var foundCurrent = false
+        var next: MetaVideo? = null
+        for (video in videos) {
+            val season = video.season ?: continue
+            val episode = video.episode ?: continue
+            if (season == currentSeason && episode == currentEpisode) foundCurrent = true
+            if (season < currentSeason || season == currentSeason && episode <= currentEpisode) continue
+            val candidate = next
+            if (candidate == null || season < (candidate.season ?: Int.MAX_VALUE) ||
+                season == candidate.season && episode < (candidate.episode ?: Int.MAX_VALUE) ||
+                season == candidate.season && episode == candidate.episode &&
+                    availability(candidate) != Availability.PLAYABLE && availability(video) == Availability.PLAYABLE
+            ) next = video
         }
-        if (currentIndex < 0) return null
-        // Some providers return multiple cuts of the same episode.
-        return sortedEpisodes.drop(currentIndex + 1).firstOrNull {
-            it.season != currentSeason || it.episode != currentEpisode
-        }
+        return next.takeIf { foundCurrent }
     }
 
     fun shouldShowNextEpisodeCard(

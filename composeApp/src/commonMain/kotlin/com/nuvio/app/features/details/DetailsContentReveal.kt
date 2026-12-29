@@ -13,11 +13,12 @@ import com.nuvio.app.supportsPosterNavigationMotion
 
 @Composable
 internal fun Modifier.detailsContentReveal(enabled: Boolean): Modifier {
-    if (!supportsPosterNavigationMotion || !enabled) return this
+    val tv = com.nuvio.app.LocalDesktopTvMode.current?.enabled == true
+    if ((!tv && (!supportsPosterNavigationMotion || !enabled)) || com.nuvio.app.LocalApexVisuals.current.reduceMotion) return this
     val opacity = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        withFrameNanos { }
-        opacity.animateTo(1f, tween(350, easing = CubicBezierEasing(0.5f, 0f, 0.14f, 1f)))
+        if (!tv) withFrameNanos { }
+        opacity.animateTo(1f, tween(if (tv) 170 else 350, easing = CubicBezierEasing(0.5f, 0f, 0.14f, 1f)))
     }
     return graphicsLayer {
         alpha = opacity.value

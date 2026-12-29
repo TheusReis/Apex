@@ -991,8 +991,8 @@
     <string name="settings_meta_episode_style_list_description">Cards empilhados com foco em detalhes</string>
     <string name="settings_meta_episodes">Episódios</string>
     <string name="settings_meta_episodes_description">Temporadas e lista de episódios para séries.</string>
-    <string name="settings_meta_blur_unwatched_episodes">Desfocar episódios não assistidos</string>
-    <string name="settings_meta_blur_unwatched_episodes_description">Desfocar miniaturas de episódios até serem assistidos para evitar spoilers.</string>
+    <string name="settings_meta_blur_unwatched_episodes">Ocultar spoilers de episódios</string>
+    <string name="settings_meta_blur_unwatched_episodes_description">Desfoca miniaturas e oculta títulos e sinopses de episódios ainda não vistos nos detalhes e no player.</string>
     <string name="settings_meta_group_label">Grupo %1$d</string>
     <string name="settings_meta_more_like_this">Mais como este</string>
     <string name="settings_meta_more_like_this_description">Imagens de fundo de recomendações do TMDB na página de detalhes</string>

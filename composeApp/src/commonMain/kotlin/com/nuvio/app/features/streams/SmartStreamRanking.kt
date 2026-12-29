@@ -1,14 +1,21 @@
 package com.nuvio.app.features.streams
 
 import com.nuvio.app.features.streams.StreamAutoPlayMode.*
+import com.nuvio.app.features.player.languageMatchesPreference
+import com.nuvio.app.features.player.portugueseVariant
 import io.ktor.http.decodeURLPart
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
 /** Rank only candidates already admitted by the source, plugin and availability filters. */
 internal object SmartStreamRanking {
-    private val portuguese = Regex("""\b(pt[ ._-]?br|pt|por|pob|portugu[eê]s|portuguese|brazilian|dublad[oa])\b|🇧🇷""")
-    private val subtitles = Regex("""\b(?:legendas?|sub(?:titles?)?|subs)\s*[:. -]*[^\n|]*""")
+    private val brazil = Regex("""\b(?:dublad[oa]|pt[ .-]?br|pob)\b|🇧🇷""")
+    private val english = Regex("""\b(?:eng|english|ingl[eê]s)\b|🇬🇧|🇺🇸""")
+    private val spanish = Regex("""\b(?:spa|spanish|espa[nñ]ol|espanhol)\b|🇪🇸""")
+    private val codec = Regex("""\b(?:x26[45]|h[ .-]?26[45]|hevc|avc|av1|vp9)\b""")
+    private val atmosPattern = Regex("""\batmos\b""")
+    private val surround = Regex("""\b(?:atmos|truehd|dts[ .-]?hd|dts|e[ .-]?ac[ .-]?3|ddp|ac[ .-]?3|aac)\b""")
+    private val subtitles = Regex("""\b(?:legendas?|legendad[oa]|sub(?:titles?)?|subs)\s*[:. -]*[^\n|]*""")
     private val lowQuality = Regex("""\b(?:hdcam|camrip|cam|hdts|telesync|telecine|sample|trailer)\b""")
     private val ultra = Regex("""\b(?:2160p?|4[ .-]?k|uhd|ultra[ .-]?hd)\b""")
     private val full = Regex("""\b(?:1080[pi]?|fhd)\b""")
@@ -50,7 +57,7 @@ internal object SmartStreamRanking {
         return listOfNotNull(
             item.name, item.title, item.description, item.behaviorHints.filename, item.clientResolve?.filename,
             filename, item.clientResolve?.torrentName, parsed?.rawTitle, item.qualityHints,
-            raw?.filename, raw?.torrentName, parsed?.resolution, parsed?.quality, parsed?.hdr?.joinToString(" "),
+            raw?.filename, raw?.torrentName, parsed?.resolution, parsed?.quality, parsed?.hdr?.joinToString(" "), parsed?.codec, parsed?.audio?.joinToString(" "),
         ).joinToString("\n").lowercase().replace('_', ' ')
     }
 
@@ -93,8 +100,9 @@ internal object SmartStreamRanking {
     fun exceedsLimit(width: Int, height: Int, maxHeight: Int): Boolean =
         maxHeight > 0 && (height > maxHeight || labelHeight(sizeLabelFor(width, height)) > maxHeight)
 
-    fun declaredQuality(item: StreamItem): String {
-        val text = metadata(item)
+    fun declaredQuality(item: StreamItem): String = declaredQuality(metadata(item))
+
+    private fun declaredQuality(text: String): String {
         val resolution = resolution(text)
         val range = when {
             vision.containsMatchIn(text) -> "DV"
@@ -124,22 +132,79 @@ internal object SmartStreamRanking {
         }
     }
 
-    private fun score(item: StreamItem, mode: StreamAutoPlayMode): Int {
+    private fun languageScore(item: StreamItem, text: String, mode: StreamAutoPlayMode, preferences: StreamPreferences?): Int {
+        val targets = if (mode == SMART_PT_BR || preferences == null) listOf("pt-br") else preferences.languages
+        if (targets.isEmpty()) return 0
+        val tags = item.clientResolve?.stream?.raw?.parsed?.languages.orEmpty().filter { it.isNotBlank() }
+        val audio = if (tags.isEmpty()) subtitles.replace(text, "") else tags.joinToString("|").lowercase()
+        val variant = portugueseVariant(null, audio, null) ?: if (brazil.containsMatchIn(audio)) "pt-br" else null
+        for ((index, target) in targets.take(2).withIndex()) {
+            val match = when (target.substringBefore('-').lowercase()) {
+                "pt" -> when (variant) {
+                    "pt-br" -> if (target.equals("pt-br", true)) 4 else 0
+                    "pt-pt" -> if (target.equals("pt-br", true)) 0 else 4
+                    "pt" -> 3
+                    else -> 0
+                }
+                else -> when {
+                    tags.any { languageMatchesPreference(it, target) } -> 4
+                    target.startsWith("en") && english.containsMatchIn(audio) -> 4
+                    target.startsWith("es") && spanish.containsMatchIn(audio) -> 4
+                    else -> 0
+                }
+            }
+            if (match > 0) return match - index * 2
+        }
+        return 0
+    }
+
+    fun audioPriority(item: StreamItem, preferences: StreamPreferences): Int =
+        languageScore(item, metadata(item), SMART_QUALITY, preferences)
+
+    internal fun formatSummary(item: StreamItem): String {
+        val text = metadata(item)
+        val format = declaredQuality(text).split('/').filterNot { it == "unknown" }
+        val video = when (codec.find(text)?.value?.filter(Char::isLetterOrDigit)) {
+            "hevc", "x265", "h265" -> "HEVC"
+            "avc", "x264", "h264" -> "H.264"
+            "av1" -> "AV1"
+            "vp9" -> "VP9"
+            else -> null
+        }
+        val audio = if (atmosPattern.containsMatchIn(text)) "Atmos" else surround.find(text)?.value?.uppercase()
+        return (format + listOfNotNull(video, audio)).joinToString(" · ")
+    }
+
+    // Only reorder releases of the same provider and tier. Preserve the add-on's quality order.
+    fun rankPeers(input: List<StreamItem>, preferences: StreamPreferences?): List<StreamItem> {
+        if (preferences == null || input.size < 2) return input
+        val result = input.toMutableList()
+        input.indices.groupBy { index ->
+            val item = input[index]
+            item.addonId.ifBlank { item.addonName } to tier(item)
+        }.values.forEach { slots ->
+            if (slots.size > 1) {
+                val peers = order(slots.map(input::get), SMART_QUALITY, preferences)
+                slots.forEachIndexed { i, slot -> result[slot] = peers[i] }
+            }
+        }
+        return result
+    }
+
+    private fun score(item: StreamItem, mode: StreamAutoPlayMode, preferences: StreamPreferences?): Int {
         val raw = item.clientResolve?.stream?.raw
         val text = metadata(item)
-        val audio = raw?.parsed?.languages.orEmpty()
-        val pt = if (audio.isNotEmpty()) audio.any { portuguese.containsMatchIn(it.lowercase()) }
-            else portuguese.containsMatchIn(subtitles.replace(text, ""))
+        val language = languageScore(item, text, mode, preferences)
         val bytes = item.behaviorHints.videoSize ?: raw?.size ?: item.debridCacheStatus?.cachedSize
         val gb = bytes?.takeIf { it > 0 }?.div(1_073_741_824.0) ?: sizeLabel.find(text)?.let {
             val number = it.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return@let null
             if (it.groupValues[2].startsWith("m")) number / 1024 else number
         }
-        val resolution = when {
-            ultra.containsMatchIn(text) -> 4
-            full.containsMatchIn(text) -> 3
-            hd.containsMatchIn(text) -> 2
-            sd.containsMatchIn(text) -> 0
+        val resolution = when (item.playableDirectUrl?.let(::measuredSize) ?: resolution(text)) {
+            "8K", "4K" -> 4
+            "1440p", "1080p" -> 3
+            "720p" -> 2
+            "SD" -> 0
             else -> 1
         }
         val quality = when {
@@ -148,7 +213,7 @@ internal object SmartStreamRanking {
             "web-dl" in text || "web.dl" in text -> 7
             else -> 0
         } + if (hdr.containsMatchIn(text)) 5 else 0
-        val language = if (pt) 1 else 0
+        val reliability = preferences?.scores?.get(item.addonId) ?: 0
         val ready = item.playableDirectUrl != null || item.isCachedDebridTorrentStream ||
             item.clientResolve?.isCached == true || item.serverTarget != null
         val weight = when {
@@ -161,18 +226,18 @@ internal object SmartStreamRanking {
         }
         val base = when (mode) {
             SMART_QUALITY -> tier(item, text) * 60 + quality + language * 6
-            SMART_FAST -> minOf(3, resolution) * 12 + language * 10 - weight * 2 - if (resolution == 4) 12 else 0
-            SMART_PT_BR -> language * 200 + resolution * 18 + quality / 2 - weight
-            else -> resolution * 18 + language * 25 + quality / 2 - weight
+            SMART_FAST -> minOf(3, resolution) * 12 + language * 3 - weight * 2 - if (resolution == 4) 12 else 0
+            SMART_PT_BR -> language * 60 + resolution * 18 + quality / 2 - weight
+            else -> resolution * 18 + language * 7 + quality / 2 - weight
         }
         val availability = if (ready) 0 else if (mode == SMART_FAST) 100 else 30
         val suspect = lowQuality.containsMatchIn(text) || (resolution >= 3 && gb != null && gb < 0.04)
-        return base - availability - if (suspect) 600 else 0
+        return base + reliability - availability - if (suspect) 600 else 0
     }
 
-    fun order(streams: List<StreamItem>, mode: StreamAutoPlayMode): List<StreamItem> {
+    fun order(streams: List<StreamItem>, mode: StreamAutoPlayMode, preferences: StreamPreferences? = null): List<StreamItem> {
         if (!mode.smart || streams.size < 2) return streams
         // Compute metadata once per candidate and preserve provider order for ties.
-        return streams.map { it to score(it, mode) }.sortedByDescending { it.second }.map { it.first }
+        return streams.map { it to score(it, mode, preferences) }.sortedByDescending { it.second }.map { it.first }
     }
 }

@@ -113,6 +113,7 @@ import nuvio.composeapp.generated.resources.details_actions_menu_label
 import nuvio.composeapp.generated.resources.details_show_details
 import nuvio.composeapp.generated.resources.discover_all_genres
 import nuvio.composeapp.generated.resources.hero_add_to_library
+import nuvio.composeapp.generated.resources.hero_mark_watched
 import org.jetbrains.compose.resources.getString
 import org.junit.After
 import org.junit.Rule
@@ -1458,6 +1459,7 @@ class TvInterfacePortTest {
     fun tvDetailsShowsTheTitleAndSeedsPlayWithoutAVisibleBackControl() {
         val moreActions = runBlocking { getString(Res.string.details_actions_menu_label) }
         val addToLibrary = runBlocking { getString(Res.string.hero_add_to_library) }
+        val markWatched = runBlocking { getString(Res.string.hero_mark_watched) }
         val showDetails = runBlocking { getString(Res.string.details_show_details) }
         var width by mutableStateOf(760.dp)
         lateinit var detailScroll: LazyListState
@@ -1505,7 +1507,7 @@ class TvInterfacePortTest {
                             )
                         }
                         item {
-                            Text("Episodes", Modifier.fillMaxWidth().height(230.dp).clickable {})
+                            Text("Episodes", Modifier.fillMaxWidth().height(280.dp).clickable {})
                         }
                         item {
                             DetailTrailersSection(
@@ -1537,10 +1539,13 @@ class TvInterfacePortTest {
         val moreButton = compose.onNodeWithContentDescription(moreActions)
         val playButton = compose.onNodeWithText("Watch T1 E1")
         assertTrue(moreButton.fetchSemanticsNode().boundsInRoot.left - playButton.fetchSemanticsNode().boundsInRoot.right >= 12f)
+        val saveButton = compose.onNodeWithContentDescription(addToLibrary)
+        saveButton.assertIsDisplayed()
         moreButton.performClick()
-        compose.onNodeWithText(addToLibrary).assertIsDisplayed()
-        compose.runOnIdle { ControllerManager.dispatchEvent(ControllerEvent.ButtonPressed(XboxButton.B)) }
+        compose.onNodeWithText(markWatched).assertIsDisplayed()
         compose.onNodeWithText(addToLibrary).assertDoesNotExist()
+        compose.runOnIdle { ControllerManager.dispatchEvent(ControllerEvent.ButtonPressed(XboxButton.B)) }
+        compose.onNodeWithText(markWatched).assertDoesNotExist()
         moreButton.assertIsFocused()
 
         fun move(direction: FocusDirection) = compose.runOnIdle {
@@ -1548,6 +1553,9 @@ class TvInterfacePortTest {
         }
 
         move(FocusDirection.Left)
+        saveButton.assertIsFocused()
+        move(FocusDirection.Left)
+        playButton.assertIsFocused()
         move(FocusDirection.Down)
         compose.onNodeWithText("Episodes").assertIsFocused()
         compose.runOnIdle { assertTrue(detailScroll.canScrollBackward) }

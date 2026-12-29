@@ -117,6 +117,10 @@ internal fun MetaDetails.nextReleasedEpisodeAfter(
     val watchedEpisodeSeason = sortedEpisodes[watchedIndex].season
     val candidates = sortedEpisodes
         .drop(watchedIndex + 1)
+        .dropWhile {
+            it.episode != null && it.season == watchedEpisodeSeason &&
+                it.episode == sortedEpisodes[watchedIndex].episode
+        }
         .filter { episode ->
             shouldSurfaceNextEpisode(
                 watchedSeasonNumber = watchedEpisodeSeason,

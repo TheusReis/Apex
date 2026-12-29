@@ -208,7 +208,7 @@ fun NextEpisodeCard(
                             Res.string.compose_player_episode_title_format,
                             nextEpisode.season,
                             nextEpisode.episode,
-                            nextEpisode.title,
+                            if (blurred) com.nuvio.app.features.details.protectedEpisodeTitle(nextEpisode.episode) else nextEpisode.title,
                         ),
                         color = Color.White,
                         fontSize = 14.sp,

@@ -326,7 +326,7 @@ private fun EpisodeRow(
 ) {
     val tokens = MaterialTheme.nuvio
     val cardShape = RoundedCornerShape(16.dp)
-    val shouldBlurArtwork = blurUnwatchedEpisodes && !isWatched
+    val shouldBlurArtwork = blurUnwatchedEpisodes && !isWatched && !isCurrent
     val playingDescription = stringResource(Res.string.compose_player_playing)
     val episodeCode = when {
         episode.season != null && episode.episode != null -> stringResource(
@@ -371,7 +371,7 @@ private fun EpisodeRow(
             episode.thumbnail?.let { thumbnail ->
                 AsyncImage(
                     model = thumbnail,
-                    contentDescription = episode.title,
+                    contentDescription = null,
                     modifier = Modifier
                         .fillMaxSize()
                         .then(if (shouldBlurArtwork) Modifier.blur(NuvioTokens.Space.s18) else Modifier),
@@ -404,7 +404,8 @@ private fun EpisodeRow(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
-                text = localizedEpisodeTitle(episode.title, episode.episode) ?: episode.title,
+                text = if (shouldBlurArtwork) com.nuvio.app.features.details.protectedEpisodeTitle(episode.episode)
+                    else localizedEpisodeTitle(episode.title, episode.episode) ?: episode.title,
                 color = tokens.colors.textPrimary,
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
@@ -417,7 +418,7 @@ private fun EpisodeRow(
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
-            episode.overview?.takeIf { it.isNotBlank() }?.let { overview ->
+            episode.overview?.takeIf { !shouldBlurArtwork && it.isNotBlank() }?.let { overview ->
                 Text(
                     text = overview,
                     color = tokens.colors.textSecondary,

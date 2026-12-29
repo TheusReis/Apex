@@ -278,11 +278,12 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
     val themeColors = MaterialTheme.nuvio.colors
     val selectedEpisodeLabel = episodeStreamsPanelState.selectedEpisode?.let { selected ->
         val selectedCode = selected.playerControlsEpisodeCode()
+        val selectedTitle = episodeItems.firstOrNull { it.id == selected.id }?.title.orEmpty()
         buildString {
             append(selectedCode)
-            if (selected.title.isNotBlank()) {
+            if (selectedTitle.isNotBlank()) {
                 if (isNotEmpty()) append(" • ")
-                append(selected.title)
+                append(selectedTitle)
             }
         }
     }.orEmpty()
@@ -324,6 +325,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         !isInPip && stillWatchingCountdown == null
     ) {
         val next = failedTvEpisode ?: nextEpisodeInfo
+        val hideNext = next?.isWatched == false && metaScreenSettingsUiState.blurUnwatchedEpisodes
         val artwork = next?.thumbnail?.takeIf { it.isNotBlank() }
         val fallbackArtwork = firstNonBlankUrl(background, poster).orEmpty()
         PlayerTvEndScreen(
@@ -334,11 +336,11 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             episodeNumber = com.nuvio.app.core.i18n.localizedSeasonEpisodeCode(
                 next?.season ?: activeSeasonNumber, next?.episode ?: activeEpisodeNumber,
             ).orEmpty(),
-            episode = (next?.title ?: activeEpisodeTitle).orEmpty().ifBlank { title },
-            overview = next?.overview.orEmpty(),
+            episode = if (hideNext) com.nuvio.app.features.details.protectedEpisodeTitle(next?.episode) else (next?.title ?: activeEpisodeTitle).orEmpty().ifBlank { title },
+            overview = if (hideNext) "" else next?.overview.orEmpty(),
             artwork = firstNonBlankUrl(artwork, activeEpisodeThumbnail.takeIf { next == null }).orEmpty(),
             fallbackArtwork = fallbackArtwork,
-            blurArtwork = artwork != null && next?.isWatched == false && metaScreenSettingsUiState.blurUnwatchedEpisodes,
+            blurArtwork = artwork != null && hideNext,
             status = when {
                 failedTvEpisode != null -> stringResource(Res.string.player_error_unable_to_play_stream)
                 next?.hasAired == false -> next.unairedMessage.orEmpty()
@@ -633,7 +635,9 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             stringResource(Res.string.player_next_episode)
         },
         nextEpisodeTitle = nextEpisodeForControls?.let {
-            stringResource(
+            if (metaScreenSettingsUiState.blurUnwatchedEpisodes && !it.isWatched) {
+                com.nuvio.app.core.i18n.localizedSeasonEpisodeCode(it.season, it.episode).orEmpty()
+            } else stringResource(
                 Res.string.compose_player_episode_title_format,
                 it.season,
                 it.episode,
@@ -1879,7 +1883,7 @@ private fun PlayerScreenRuntime.buildPlayerControlSourceItems(): List<PlayerCont
             index = index,
             filterId = filterId,
             label = stream.streamLabel,
-            subtitle = stream.streamSubtitle.orEmpty(),
+            subtitle = stream.sourceListDescription.orEmpty(),
             addonName = stream.addonName,
             addonLogo = stream.addonLogo.orEmpty(),
             showAddonLogo = showAddonLogo,
@@ -1914,7 +1918,7 @@ private fun PlayerScreenRuntime.buildPlayerControlEpisodeStreamItems(): List<Pla
             index = index,
             filterId = filterId,
             label = stream.streamLabel,
-            subtitle = stream.streamSubtitle.orEmpty(),
+            subtitle = stream.sourceListDescription.orEmpty(),
             addonName = stream.addonName,
             addonLogo = stream.addonLogo.orEmpty(),
             showAddonLogo = showAddonLogo,
@@ -2119,6 +2123,7 @@ private fun formatPlayerControlsCueTimestamp(timeMs: Long): String {
 @Composable
 private fun PlayerScreenRuntime.buildPlayerControlEpisodeItems(): List<PlayerControlEpisodeItem> {
     if (playerMetaVideos.isEmpty()) return emptyList()
+    val episodeLabel = com.nuvio.app.features.details.protectedEpisodeTitle(null)
     val items = mutableListOf<PlayerControlEpisodeItem>()
     // byVideoId is a computed property that regroups every progress entry, so read it once.
     val progressByVideoId = watchProgressUiState.byVideoId
@@ -2138,13 +2143,15 @@ private fun PlayerScreenRuntime.buildPlayerControlEpisodeItems(): List<PlayerCon
                 metaId = parentMetaId,
                 episode = video,
             )
+        val current = video.season == activeSeasonNumber && video.episode == activeEpisodeNumber
+        val hidden = metaScreenSettingsUiState.blurUnwatchedEpisodes && !isWatched && !current
         items.add(
             PlayerControlEpisodeItem(
                 index = index,
                 id = video.id,
-                title = video.title,
+                title = if (hidden) "$episodeLabel ${video.episode}" else video.title,
                 code = video.playerControlsEpisodeCode(),
-                overview = video.overview.orEmpty(),
+                overview = if (hidden) "" else video.overview.orEmpty(),
                 thumbnail = video.thumbnail.orEmpty(),
                 released = video.released
                     ?.takeIf { it.isNotBlank() }
@@ -2152,7 +2159,7 @@ private fun PlayerScreenRuntime.buildPlayerControlEpisodeItems(): List<PlayerCon
                     .orEmpty(),
                 season = video.season?.coerceAtLeast(0) ?: 0,
                 episode = video.episode ?: 0,
-                isCurrent = video.season == activeSeasonNumber && video.episode == activeEpisodeNumber,
+                isCurrent = current,
                 isWatched = isWatched,
             ),
         )

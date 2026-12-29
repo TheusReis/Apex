@@ -109,9 +109,18 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
     LaunchedEffect(activePlaybackKey, retrying, routeActive) {
         if (!isWindows || !routeActive) return@LaunchedEffect
         val watch = PlaybackStallWatch()
+        val sample = com.nuvio.app.features.streams.SourceStartSample()
+        val started = kotlin.time.TimeSource.Monotonic.markNow()
         while (true) {
             delay(1_000L)
             val current = playbackSnapshot
+            val healthy = current.isPlaying && !current.isLoading && current.durationMs > 30_000 &&
+                canMonitorAutomaticSource() && sourceFallbackJob?.isActive != true
+            sample.observe(current.positionMs.takeIf { healthy }, started.elapsedNow().inWholeMilliseconds)?.let { startup ->
+                com.nuvio.app.features.streams.recentSources.record(
+                    profileId, activeProviderAddonId ?: activeStream?.addonId, activeSourceUrl, failed = false, startupMs = startup,
+                )
+            }
             val unchanged = watch.observe(current.takeIf {
                 (canWatchSourceStall() || canWatchFrozenClock()) && sourceFallbackJob?.isActive != true
             })

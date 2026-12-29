@@ -16,6 +16,13 @@ class SeriesContinuityTest {
     )
 
     @Test
+    fun completedEpisodeCannotBeRecommendedAgainFromADifferentSource() {
+        val duplicate = episodes.first().copy(videoId = "other-source")
+        assertEquals(episodes[1], nextReleasedEpisodeAfter(show, episodes + duplicate, 1, 1, "2026-03-16"))
+        assertNull(nextReleasedEpisodeAfter(show, listOf(episodes.first(), duplicate), 1, 1, "2026-03-16"))
+    }
+
+    @Test
     fun seriesLikeContentType_supports_anime_only_when_requested() {
         assertTrue(" TvShow ".isSeriesLikeWatchingContentType())
         assertFalse("anime".isSeriesLikeWatchingContentType())

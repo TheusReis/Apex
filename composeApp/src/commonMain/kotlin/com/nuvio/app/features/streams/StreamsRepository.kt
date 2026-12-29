@@ -313,9 +313,14 @@ object StreamsRepository {
             val autoPlayAddonIds = installedAddonIds + listOfNotNull(usenetSource?.addonId)
             val autoSelectTriggered = MutableStateFlow(false)
             var timeoutElapsed = false
+            val preferences = if (autoPlayMode.smart && partySource == null) {
+                val language = MetaDetailsRepository.peek(type, parentMetaId ?: videoId)?.language
+                playerSettings.streamPreferences(originalLanguage = language)
+            } else null
             fun evaluateAutoPlay(bingeGroupOnly: Boolean = false, state: StreamsUiState = _uiState.value): StreamAutoPlayEvaluation =
                 StreamAutoPlaySelector.evaluateAutoPlayStream(
                     maxAutoResolution = playerSettings.maxAutoResolution,
+                    preferences = preferences,
                     streams = state.groups.flatMap { it.streams },
                     mode = autoPlayMode,
                     regexPattern = playerSettings.streamAutoPlayRegex,
@@ -404,7 +409,8 @@ object StreamsRepository {
 
                 // Try binge group + filename first (most precise), then infoHash
                 if (persistedBingeGroup != null && !timeoutElapsed) {
-                    val allStreams = _uiState.value.groups.flatMap { it.streams }
+                    val allStreams = if (autoPlayMode.smart) evaluateAutoPlay().readyStreams
+                        else _uiState.value.groups.flatMap { it.streams }
                     // Filename match
                     if (persistedFilename != null) {
                         val nextFilename = run {

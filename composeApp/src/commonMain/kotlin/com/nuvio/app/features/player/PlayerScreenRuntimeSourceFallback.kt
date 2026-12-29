@@ -8,6 +8,8 @@ import com.nuvio.app.features.debrid.DirectDebridPlayableResult
 import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
 import com.nuvio.app.features.streams.StreamAutoPlayMode
 import com.nuvio.app.features.streams.StreamAutoPlaySelector
+import com.nuvio.app.features.streams.streamPreferences
+import com.nuvio.app.features.streams.recentSources
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.isDesktop
@@ -217,6 +219,12 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(
     val failedKey = activePlaybackKey
     val failedUrl = activeSourceUrl
     if (failedUrl.isBlank() || failedUrl != autoSelectedSourceUrl) return false
+    if (isWindows && settings.streamAutoPlayMode.smart && !isPartySynced && followingPartyId == null &&
+        "oversized:$failedUrl" !in sourceFallbackTriedKeys && "reported:$failedUrl" !in sourceFallbackTriedKeys &&
+        (stalledAt == null || stillStalledAt(stalledAt))) {
+        sourceFallbackTriedKeys.add("reported:$failedUrl")
+        recentSources.record(profileId, activeProviderAddonId ?: activeStream?.addonId, failedUrl, failed = true)
+    }
     if (sourceFallbackAttempts >= settings.streamAutoPlayFallbackMaxSources) return false
     val videoId = activeVideoId ?: return false
 
@@ -267,6 +275,7 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(
                     streams = state.groups.flatMap { it.streams },
                     settings = playerSettingsUiState,
                     triedKeys = sourceFallbackTriedKeys,
+                    preferences = settings.streamPreferences(profileId, contentLanguage),
                     failedAddonId = failedAddonId,
                     failedInfoHash = failedInfoHash,
                 )
@@ -336,6 +345,7 @@ internal fun nextSourceFallbackCandidate(
         UsenetPlayback.autoPlayAddonNames(),
     debridEnabled: Boolean = DebridSettingsRepository.snapshot().canResolvePlayableLinks,
     activeResolverProviderId: String? = DebridSettingsRepository.snapshot().activeResolverProviderId,
+    preferences: com.nuvio.app.features.streams.StreamPreferences? = null,
 ): StreamItem? {
     val untried = streams.filterNot { stream ->
         val key = stream.playerSourceIdentityKey()
@@ -348,6 +358,7 @@ internal fun nextSourceFallbackCandidate(
     val ready = StreamAutoPlaySelector.evaluateAutoPlayStream(
         maxAutoResolution = settings.maxAutoResolution,
         streams = untried,
+        preferences = if (settings.streamAutoPlayMode.smart) preferences ?: settings.streamPreferences() else null,
         mode = settings.streamAutoPlayMode,
         regexPattern = settings.streamAutoPlayRegex,
         source = settings.streamAutoPlaySource,

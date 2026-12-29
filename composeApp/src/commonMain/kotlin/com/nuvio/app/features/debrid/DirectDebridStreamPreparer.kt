@@ -5,6 +5,7 @@ import com.nuvio.app.features.player.PlayerSettingsUiState
 import com.nuvio.app.features.streams.AddonStreamGroup
 import com.nuvio.app.features.streams.StreamAutoPlayMode
 import com.nuvio.app.features.streams.StreamAutoPlaySelector
+import com.nuvio.app.features.streams.streamPreferences
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.epochMs
 import kotlinx.coroutines.CancellationException
@@ -82,6 +83,7 @@ object DirectDebridStreamPreparer {
         val prioritized = mutableListOf<StreamItem>()
         val autoPlaySelection = StreamAutoPlaySelector.selectAutoPlayStream(
             maxAutoResolution = playerSettings.maxAutoResolution,
+            preferences = if (playerSettings.streamAutoPlayMode.smart) playerSettings.streamPreferences() else null,
             streams = streams,
             mode = playerSettings.streamAutoPlayMode,
             regexPattern = playerSettings.streamAutoPlayRegex,

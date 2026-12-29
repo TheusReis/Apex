@@ -3006,7 +3006,9 @@ const syncActionGroups = () => {
     button.className = "action";
     button.type = "button";
     button.setAttribute("aria-label", (forward ? "+" : "\u2212") + seekSeconds() + " s");
-    button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-' +
+    button.innerHTML = seekSeconds() === 10
+      ? '<svg><use href="#icon-' + (forward ? "forward10" : "replay10") + '"></use></svg>'
+      : '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-' +
       (forward ? "forwardStep" : "replayStep") + '"></use>' +
       '<text x="12" y="18" font-size="7.5" font-weight="700" fill="currentColor" text-anchor="middle">' +
       seekSeconds() + '</text></svg>';

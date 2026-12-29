@@ -83,6 +83,10 @@ object ProfileRepository {
 
     private var activeProfileIndex: Int = 1
     private var loadedCacheForUserId: String? = null
+        set(value) {
+            if (field != value) com.nuvio.app.features.streams.recentSources.clear()
+            field = value
+        }
 
     val activeProfileId: Int get() = activeProfileIndex
 

@@ -14,6 +14,7 @@ import com.nuvio.app.features.player.skip.NextEpisodeInfo
 import com.nuvio.app.features.player.skip.PlayerNextEpisodeRules
 import com.nuvio.app.features.streams.StreamAutoPlayMode
 import com.nuvio.app.features.streams.raceQuality
+import com.nuvio.app.features.streams.streamPreferences
 import com.nuvio.app.features.streams.StreamAutoPlaySelector
 import com.nuvio.app.features.streams.StreamAutoPlaySource
 import com.nuvio.app.features.streams.StreamItem
@@ -269,8 +270,13 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
             settleAutoSelect()
         }
 
+        val preferences = if (effectiveMode.smart) {
+            val language = com.nuvio.app.features.details.MetaDetailsRepository.peek(parentMetaType, parentMetaId)?.language
+            settings.streamPreferences(originalLanguage = language)
+        } else null
         fun evaluateStreams(streams: List<StreamItem>) =
             StreamAutoPlaySelector.evaluateAutoPlayStream(
+                preferences = preferences,
                 maxAutoResolution = settings.maxAutoResolution,
                 streams = streams,
                 mode = effectiveMode,
@@ -291,6 +297,7 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
         fun tryBingeGroupOnly(streams: List<StreamItem>): StreamItem? {
             if (preferredBingeGroup == null || !settings.streamAutoPlayPreferBingeGroup) return null
             return StreamAutoPlaySelector.selectAutoPlayStream(
+                preferences = preferences,
                 maxAutoResolution = settings.maxAutoResolution,
                 streams = streams,
                 mode = effectiveMode,
@@ -377,6 +384,7 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
                         streams = PlayerStreamsRepository.episodeStreamsState.value.groups.flatMap { it.streams },
                         settings = settings,
                         triedKeys = triedKeys,
+                        preferences = preferences,
                         failedAddonId = failed.addonId,
                         failedInfoHash = failed.p2pInfoHash,
                     )

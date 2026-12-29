@@ -818,7 +818,7 @@
     <string name="settings_continue_watching_resume_prompt_description">Mostrar uma janela pop-up para retomar de onde paraste ao abrir a aplicação após sair a partir do leitor.</string>
     <string name="settings_continue_watching_resume_prompt_title">Aviso para retomar no arranque</string>
     <string name="settings_continue_watching_blur_next_up_description">Desfocar miniaturas de episódios por ver em Continuar a ver para evitar spoilers.</string>
-    <string name="settings_continue_watching_blur_next_up_title">Desfocar episódios por ver em Continuar a ver</string>
+    <string name="settings_continue_watching_blur_next_up_title">Ocultar spoilers de episódios em Continuar a ver</string>
     <string name="settings_continue_watching_show_unaired_next_up_description">Incluir episódios futuros em Continuar a ver antes de serem transmitidos.</string>
     <string name="settings_continue_watching_show_unaired_next_up_title">Mostrar episódios futuros em Continuar a ver</string>
     <string name="settings_continue_watching_section_sort_order">ORDEM DE ORDENAÇÃO</string>
@@ -997,7 +997,7 @@
     <string name="settings_meta_episodes">Episódios</string>
     <string name="settings_meta_episodes_description">Lista de temporadas e episódios para séries.</string>
     <string name="settings_meta_blur_unwatched_episodes">Desfocar episódios por ver</string>
-    <string name="settings_meta_blur_unwatched_episodes_description">Desfocar miniaturas de episódios até serem vistos para evitar spoilers.</string>
+    <string name="settings_meta_blur_unwatched_episodes_description">Desfoca miniaturas e oculta títulos e sinopses de episódios ainda não vistos nos detalhes e no player.</string>
     <string name="settings_meta_group_label">Grupo %1$d</string>
     <string name="settings_meta_more_like_this">Mais semelhante a isto</string>
     <string name="settings_meta_more_like_this_description">Fundos de recomendações do TMDB na página de detalhes</string>
