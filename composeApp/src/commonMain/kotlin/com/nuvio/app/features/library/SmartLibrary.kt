@@ -75,6 +75,11 @@ internal class LibraryHistory(
         .distinctBy(::libraryDisplayItemKey).map(::card)
 }
 
+// Compute expensive keys once per item, keeping equal keys in their original order.
+private inline fun <K : Comparable<K>> List<SavedCard>.byDescendingKey(
+    key: (SavedCard) -> K?,
+): List<SavedCard> = map { it to key(it) }.sortedByDescending { it.second }.map { it.first }
+
 internal data class SavedFilters(
     val status: SavedStatus = SavedStatus.All,
     val type: String? = null,
@@ -93,9 +98,9 @@ internal data class SavedFilters(
             SavedOrder.Manual -> selected
             SavedOrder.Added -> selected.sortedByDescending { it.item.savedAtEpochMs }
             SavedOrder.Activity -> selected.sortedByDescending { it.activity }
-            SavedOrder.Title -> selected.sortedBy { it.item.name.lowercase() }
-            SavedOrder.Released -> selected.sortedByDescending { libraryReleaseYear(it.item) }
-            SavedOrder.Rating -> selected.sortedByDescending {
+            SavedOrder.Title -> selected.map { it to it.item.name.lowercase() }.sortedBy { it.second }.map { it.first }
+            SavedOrder.Released -> selected.byDescendingKey { libraryReleaseYear(it.item) }
+            SavedOrder.Rating -> selected.byDescendingKey {
                 it.item.imdbRating?.trim()?.replace(',', '.')?.toDoubleOrNull()?.takeIf { n -> n in 0.0..10.0 }
             }
         }

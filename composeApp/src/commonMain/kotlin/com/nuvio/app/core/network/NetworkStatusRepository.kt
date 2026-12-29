@@ -67,7 +67,9 @@ object NetworkStatusRepository {
     val uiState: StateFlow<NetworkStatusUiState> = _uiState.asStateFlow()
 
     private var started = false
+    @kotlin.concurrent.Volatile
     private var probeInFlight = false
+    internal val checkingConnection: Boolean get() = probeInFlight
     private var pendingProbeAfterCurrent = false
     private var pendingProbeConfirmFailures = false
     private var foregroundRefreshJob: Job? = null

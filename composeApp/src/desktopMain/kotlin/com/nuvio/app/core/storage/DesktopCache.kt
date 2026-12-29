@@ -1,5 +1,6 @@
 package com.nuvio.app.core.storage
 
+import java.io.FileNotFoundException
 import java.net.JarURLConnection
 import java.net.URL
 import java.nio.file.Files
@@ -21,7 +22,7 @@ internal object DesktopCache {
         require(resources.isNotEmpty())
         val directory = versionedDirectory(
             namespace,
-            resources.mapValues { (_, url) -> resourceStamp(url).toByteArray(Charsets.UTF_8) },
+            resourceStamps(resources),
         )
         resources.forEach { (relativePath, url) ->
             val target = resolveTarget(directory, relativePath)
@@ -52,6 +53,33 @@ internal object DesktopCache {
         val target = directory.resolve(relativePath).normalize()
         require(target.startsWith(directory))
         return target
+    }
+
+    // The native runtime contains several files in one JAR. Read its directory once
+    // per installation check without leaving a cached file handle on Windows.
+    private fun resourceStamps(resources: Map<String, URL>): Map<String, ByteArray> {
+        val stamps = mutableMapOf<String, ByteArray>()
+        val archives = mutableMapOf<String, MutableList<Pair<String, JarURLConnection>>>()
+        for ((name, url) in resources) {
+            val jar = if (url.protocol == "jar") url.openConnection() as? JarURLConnection else null
+            if (jar != null && jar.jarFileURL.protocol == "file") {
+                archives.getOrPut(jar.jarFileURL.toExternalForm()) { mutableListOf() }.add(name to jar)
+            } else {
+                stamps[name] = resourceStamp(url).toByteArray()
+            }
+        }
+        for (entries in archives.values) {
+            val first = entries.first().second
+            first.useCaches = false
+            first.jarFile.use { archive ->
+                for ((name, connection) in entries) {
+                    val entry = archive.getJarEntry(connection.entryName)
+                        ?: throw FileNotFoundException(connection.entryName)
+                    stamps[name] = "${entry.size}:${entry.crc}".toByteArray()
+                }
+            }
+        }
+        return stamps
     }
 
     private fun resourceStamp(url: URL): String =

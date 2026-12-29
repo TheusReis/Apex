@@ -1,6 +1,7 @@
 package com.nuvio.app.features.player
 
 import androidx.compose.ui.Modifier
+import com.nuvio.app.core.network.NetworkCondition
 import com.nuvio.app.features.streams.*
 import com.nuvio.app.features.streams.StreamAutoPlayMode.*
 import kotlinx.coroutines.*
@@ -242,6 +243,103 @@ class SmartStreamTest {
         assertFalse(r.recordFallbackAttempt(mid.copy(name = "Duplicate"), mid.url))
         assertFalse(r.recordFallbackAttempt(fast, mid.url))
         assertTrue(r.recordFallbackAttempt(high, high.url))
+    }
+
+    @Test fun retryOnlyTransientFailures() {
+        assertTrue(transientPlaybackFailure("mpv: HTTP/1.1 503 Service Unavailable"))
+        assertTrue(transientPlaybackFailure("Connection reset by peer"))
+        assertTrue(transientPlaybackFailure("Operation timed out"))
+        for (code in listOf(401, 403, 404, 410, 429)) {
+            assertFalse(transientPlaybackFailure("HTTP $code\nconnection reset"))
+        }
+        assertFalse(transientPlaybackFailure("unsupported video codec"))
+    }
+
+    @Test fun reconnectManualSourceOnceWithoutSpendingAnotherSource() {
+        if (!com.nuvio.app.isWindows) return
+        val r = runtime(autoSelected = false)
+        r.initialLoadCompleted = true
+        r.updatePlaybackSnapshot(PlayerPlaybackSnapshot(positionMs = 300_000L, isLoading = false, isPlaying = true))
+        r.updatePlaybackSnapshot(PlayerPlaybackSnapshot(positionMs = 0L))
+        assertTrue(r.queueReconnect("timeout", offline = false))
+        val request = assertNotNull(r.pendingReconnect)
+        assertTrue(r.queueReconnect("timeout", offline = false))
+        assertSame(request, r.pendingReconnect)
+        r.finishReconnect(request, connected = true)
+        assertEquals(300_000L, r.activeInitialPositionMs)
+        assertEquals(r.activePlaybackKey, r.reopenedKey)
+        assertEquals(failedUrl, r.activeSourceUrl)
+        assertNull(r.autoSelectedSourceUrl)
+        assertEquals(0, r.sourceFallbackAttempts)
+        assertFalse(r.queueReconnect("timeout", offline = false))
+    }
+
+    @Test fun reconnectRespectsEpisodeChangesAndRecoveryByEngine() {
+        if (!com.nuvio.app.isWindows) return
+        val r = runtime(initialPositionMs = 20_000L)
+        assertTrue(r.queueReconnect("unavailable", offline = true))
+        val request = assertNotNull(r.pendingReconnect)
+        assertEquals(20_000L, request.resumeMs)
+        r.activeVideoId = "another"
+        r.finishReconnect(request, connected = false)
+        assertNull(r.errorMessage)
+        assertNull(r.reopenedKey)
+        assertTrue(r.queueReconnect("timeout", offline = false))
+        r.updatePlaybackSnapshot(PlayerPlaybackSnapshot(positionMs = 21_000L, isPlaying = true, isLoading = false))
+        r.finishReconnect(assertNotNull(r.pendingReconnect), connected = true)
+        assertNull(r.reopenedKey)
+        assertNull(r.pendingReconnect)
+    }
+
+    @Test fun offlineFailureDoesNotSpendSources() {
+        if (!com.nuvio.app.isWindows) return
+        val r = runtime()
+        assertTrue(r.queueReconnect("offline", offline = true))
+        r.finishReconnect(assertNotNull(r.pendingReconnect), connected = false)
+        assertEquals("offline", r.errorMessage)
+        assertNull(r.reopenedKey)
+        assertEquals(0, r.sourceFallbackAttempts)
+    }
+
+    @Test fun frozenClockRequiresContinuousInactivity() {
+        val watch = PlaybackStallWatch()
+        val frame = PlayerPlaybackSnapshot(positionMs = 20_000L, isPlaying = true, isLoading = false, durationMs = 90_000L)
+        repeat(31) { assertEquals(it, watch.observe(frame)) }
+        assertEquals(0, watch.observe(frame.copy(bufferedPositionMs = 50_000L)))
+        assertEquals(0, watch.observe(frame.copy(positionMs = 21_000L)))
+        watch.observe(null)
+        assertEquals(0, watch.observe(frame.copy(positionMs = 21_000L)))
+        val r = runtime()
+        r.playerSettingsUiState = settings().copy(streamAutoPlayMode = SMART_QUALITY)
+        r.initialLoadCompleted = true
+        r.initialSeekApplied = true
+        r.updatePlaybackSnapshot(frame)
+        assertTrue(r.canWatchFrozenClock())
+        r.shouldPlay = false
+        assertFalse(r.canWatchFrozenClock())
+        assertFalse(r.queueReconnect("timeout", offline = true))
+        r.shouldPlay = true
+        r.isScrubbingTimeline = true
+        assertFalse(r.canWatchFrozenClock())
+        assertFalse(r.queueReconnect("timeout", offline = true))
+        r.isScrubbingTimeline = false
+        r.followingPartyId = "party"
+        assertFalse(r.canWatchFrozenClock())
+        assertFalse(r.queueReconnect("timeout", offline = true))
+    }
+
+    @Test fun simulatedNetworkRecoversOrTimesOut() = kotlinx.coroutines.test.runTest {
+        var probes = 0
+        assertTrue(awaitPlaybackNetwork(
+            condition = { if (probes < 3) NetworkCondition.NoInternet else NetworkCondition.Online },
+            refresh = { probes++ }, checking = { false },
+        ))
+        assertEquals(3, probes)
+        probes = 0
+        assertFalse(awaitPlaybackNetwork({ NetworkCondition.NoInternet }, { probes++ }, { false }))
+        assertEquals(9, probes)
+        assertTrue(awaitPlaybackNetwork({ NetworkCondition.ServersUnreachable }, {}, { false }))
+        assertFalse(awaitPlaybackNetwork({ NetworkCondition.Online }, {}, { true }))
     }
 
     private fun settings() = PlayerSettingsUiState(

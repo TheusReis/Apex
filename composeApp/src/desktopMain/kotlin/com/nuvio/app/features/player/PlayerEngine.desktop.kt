@@ -135,6 +135,7 @@ private fun NativePlayerSurface(
     val platformDensity = LocalNuvioPlatformDensity.current
     val host = remember { NativePlayerHost() }
     val controller = remember(host) { NativePlayerController(host) }
+    val attached = remember(controller, sourceUrl, sourceHeaders, initialPositionRequestKey) { mutableStateOf(false) }
     val hostFirstPaintComplete = remember { mutableStateOf(false) }
     val hostFirstFullSizePaintComplete = remember { mutableStateOf(false) }
     val playbackHeaders = remember(sourceHeaders) { sanitizePlaybackHeaders(sourceHeaders) }
@@ -272,6 +273,7 @@ private fun NativePlayerSurface(
             nvidiaRtxHdrEnabled = nvidiaRtxHdrEnabled,
             onError = onError,
         )
+        attached.value = true
         initialPositionRequestKey?.let { key ->
             latestOnInitialPositionHandled.value(key, initialPositionMs > 0L)
         }
@@ -337,9 +339,9 @@ private fun NativePlayerSurface(
         }
     }
 
-    if (sourceAvailable) {
+    if (sourceAvailable && attached.value) {
         DesktopPlaybackSnapshots(
-            sourceUrl, playbackHeaders, clearKeys,
+            sourceUrl, playbackHeaders, clearKeys, attachmentKey = initialPositionRequestKey,
             read = {
                 if (controller.isReleasing) null else withContext(Dispatchers.IO) {
                     controller.snapshot() to controller.isPausedForMediaControls()

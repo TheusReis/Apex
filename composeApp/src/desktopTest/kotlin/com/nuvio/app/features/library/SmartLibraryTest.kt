@@ -39,6 +39,15 @@ class SmartLibraryTest {
         marked: WatchedUiState = WatchedUiState(), complete: Set<String> = emptySet(), hidden: Set<String> = emptySet()) =
         LibraryHistory(WatchProgressUiState(entries = progress.toList(), hiddenContentIds = hidden), marked, complete, nextUp)
 
+    @Test fun expensiveSortKeysPreserveTiesAndMissingValues() {
+        val items = listOf(planned, movie, movie.copy(id = "copy"), show)
+        val cards = items.map { SavedCard(it, SavedStatus.Planned, 0L, null, false) }
+        for (order in listOf(SavedOrder.Released, SavedOrder.Rating)) {
+            assertEquals(listOf(show, movie, items[2], planned), SavedFilters(order = order).apply(cards).map { it.item })
+        }
+        assertEquals(items.sortedBy { it.name.lowercase() }, SavedFilters(order = SavedOrder.Title).apply(cards).map { it.item })
+    }
+
     @Test fun separatesMovieAndShowAndAggregatesLists() {
         val cards = history(entry, episode).cards(sections)
         assertEquals(3, cards.size)

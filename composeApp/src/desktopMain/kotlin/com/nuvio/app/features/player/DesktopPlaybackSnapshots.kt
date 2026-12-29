@@ -11,11 +11,12 @@ internal fun DesktopPlaybackSnapshots(
     sourceUrl: String,
     playbackHeaders: Map<String, String>,
     clearKeys: String?,
+    attachmentKey: String? = null,
     read: suspend () -> Pair<PlayerPlaybackSnapshot, Boolean>?,
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit,
     onPaused: (Boolean) -> Unit,
 ) {
-    LaunchedEffect(sourceUrl, playbackHeaders, clearKeys) {
+    LaunchedEffect(sourceUrl, playbackHeaders, clearKeys, attachmentKey) {
         while (true) {
             read()?.let { (snapshot, paused) ->
                 onSnapshot(snapshot)

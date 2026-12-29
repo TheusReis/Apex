@@ -14,7 +14,11 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DesktopPlaybackSnapshotsTest {
-    @Test fun replacementReceivesProgressPastStartupDeadlineAndCancelsOldRead() = runTest {
+    @Test fun replacementReceivesProgressPastStartupDeadlineAndCancelsOldRead() = verifyReplacement("working")
+
+    @Test fun reconnectCancelsOldReadEvenWhenUrlIsUnchanged() = verifyReplacement("broken", "retry")
+
+    private fun verifyReplacement(nextUrl: String, key: String? = null) = runTest {
         val recomposer = Recomposer(coroutineContext)
         val composition = Composition(object : AbstractApplier<Unit>(Unit) {
             override fun insertBottomUp(index: Int, instance: Unit) {}
@@ -26,12 +30,12 @@ class DesktopPlaybackSnapshotsTest {
         val oldRead = CompletableDeferred<Unit>()
         var cancelled = false
         val received = mutableListOf<String>()
-        fun attach(url: String) {
+        fun attach(url: String, attachment: String? = null) {
             composition.setContent {
                 DesktopPlaybackSnapshots(
-                    url, emptyMap(), null,
+                    url, emptyMap(), null, attachmentKey = attachment,
                     read = {
-                        if (url == "broken") {
+                        if (url == "broken" && attachment == null) {
                             try { oldRead.await() } finally { cancelled = true }
                         }
                         PlayerPlaybackSnapshot(isLoading = false, isPlaying = true) to false
@@ -44,12 +48,12 @@ class DesktopPlaybackSnapshotsTest {
         try {
             attach("broken")
             runCurrent()
-            attach("working")
+            attach(nextUrl, key)
             runCurrent()
             assertTrue(cancelled)
             oldRead.complete(Unit)
             advanceTimeBy(16_000)
-            assertEquals(List(64) { "working" }, received)
+            assertEquals(List(64) { nextUrl }, received)
         } finally {
             composition.dispose()
             recomposer.cancel()

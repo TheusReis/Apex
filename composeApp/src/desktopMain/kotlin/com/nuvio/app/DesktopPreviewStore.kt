@@ -18,6 +18,11 @@ internal class DesktopPreviewStore(
     private val directory: Path = DesktopStorage.rootDir.resolve("detail-previews"),
     private val capacity: Int = 160,
 ) : PreviewStore {
+    init { require(capacity > 0) }
+
+    // Only accessed by the serial writer. Reconcile external changes periodically.
+    private val oldestFirst = linkedSetOf<Path>()
+    private var writesUntilScan = 0
     private val io = Dispatchers.IO.limitedParallelism(1)
     private val scope = CoroutineScope(SupervisorJob() + io)
 
@@ -41,17 +46,28 @@ internal class DesktopPreviewStore(
 
     internal fun persist(key: String, preview: DetailPreview) {
         Files.createDirectories(directory)
+        val target = file(key)
+        if (writesUntilScan <= 0) {
+            val files = Files.newDirectoryStream(directory, "*.json").use { it.toList() }
+            val ordered = files.associateWith { Files.getLastModifiedTime(it) }.entries.sortedBy { it.value }
+            oldestFirst.clear()
+            ordered.forEach { oldestFirst.add(it.key) }
+            writesUntilScan = capacity.coerceAtLeast(1)
+        }
         val tmp = Files.createTempFile(directory, "preview", ".tmp")
         try {
             Files.writeString(tmp, Json.encodeToString(preview))
-            Files.move(tmp, file(key), StandardCopyOption.REPLACE_EXISTING)
+            Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING)
         } finally {
             Files.deleteIfExists(tmp)
         }
-        val files = Files.newDirectoryStream(directory, "*.json").use { it.toList() }
-        if (files.size > capacity) {
-            files.associateWith { Files.getLastModifiedTime(it) }.entries.sortedBy { it.value }
-                .take(files.size - capacity).forEach { Files.deleteIfExists(it.key) }
+        writesUntilScan--
+        oldestFirst.remove(target)
+        oldestFirst.add(target)
+        while (oldestFirst.size > capacity) {
+            val expired = oldestFirst.first()
+            Files.deleteIfExists(expired)
+            oldestFirst.remove(expired)
         }
     }
 }

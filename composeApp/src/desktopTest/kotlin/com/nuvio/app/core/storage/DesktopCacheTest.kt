@@ -35,6 +35,51 @@ class DesktopCacheTest {
         }
     }
 
+    @Test fun multipleEntriesStayDistinctAndReleaseTheJarOnFailure() {
+        val namespace = "test-${UUID.randomUUID()}"
+        val dir = Files.createTempDirectory("apex-archive")
+        try {
+            val jar = dir.resolve("sample space.jar")
+            JarOutputStream(Files.newOutputStream(jar)).use { out ->
+                for (name in listOf("one", "two")) {
+                    out.putNextEntry(JarEntry(name))
+                    out.write(name.toByteArray())
+                    out.closeEntry()
+                }
+            }
+            fun entry(name: String) = URL("jar:${jar.toUri()}!/$name")
+            val files = mapOf("a" to entry("one"), "b" to entry("two"))
+            val path = DesktopCache.installVersionedResources(namespace, files)
+            assertEquals("one", Files.readString(path.resolve("a")))
+            assertEquals("two", Files.readString(path.resolve("b")))
+            assertEquals(path, DesktopCache.installVersionedResources(namespace, files))
+            kotlin.test.assertFailsWith<java.io.FileNotFoundException> {
+                DesktopCache.installVersionedResources(namespace, files + ("c" to entry("missing")))
+            }
+            Files.delete(jar)
+        } finally {
+            deleteRecursively(DesktopStorage.cacheDir.resolve(namespace))
+            deleteRecursively(dir)
+        }
+    }
+
+    @Test fun windowCoordinatesPersistTogetherWithoutOverwritingOtherPreferences() {
+        val dir = Files.createTempDirectory("apex-window")
+        try {
+            val path = dir.resolve("state.properties")
+            val store = DesktopStorage.Store(path)
+            store.putBoolean("fullscreen", false)
+            store.putFloats(mapOf("x" to -20f, "width" to 800f))
+            store.putFloats(mapOf("x" to -20f, "width" to 900f))
+            val loaded = DesktopStorage.Store(path)
+            assertEquals(false, loaded.getBoolean("fullscreen"))
+            assertEquals(-20f, loaded.getFloat("x"))
+            assertEquals(900f, loaded.getFloat("width"))
+        } finally {
+            deleteRecursively(dir)
+        }
+    }
+
     @Test
     fun file_resources_are_installed() {
         val namespace = "test-${UUID.randomUUID()}"

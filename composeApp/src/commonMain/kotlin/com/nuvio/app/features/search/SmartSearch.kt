@@ -34,12 +34,25 @@ private fun near(a: String, b: String): Boolean {
     }
 }
 
+// Scan word boundaries without allocating every word for every keystroke.
+private fun containsNearWord(title: String, query: String): Boolean {
+    if (query.length !in 5..96) return false
+    var start = 0
+    while (start < title.length) {
+        val space = title.indexOf(' ', start)
+        val end = if (space < 0) title.length else space
+        if (abs(end - start - query.length) <= 1 && near(query, title.substring(start, end))) return true
+        start = end + 1
+    }
+    return false
+}
+
 private fun score(query: String, title: String): Int = when {
     title == query -> 0
     title.startsWith(query) -> 1
     " $query" in title -> 2
     query in title -> 3
-    near(query, title) || (query.length >= 5 && title.split(' ').any { near(query, it) }) -> 4
+    near(query, title) || containsNearWord(title, query) -> 4
     else -> 5
 }
 
@@ -54,10 +67,13 @@ internal class TitleIndex(items: List<MetaPreview>, localized: (MetaPreview) -> 
     fun alternatives(text: String): List<String> {
         val words = searchKey(text).split(' ').filter { it.length >= 4 }.distinct()
         if (words.isEmpty()) return emptyList()
+        val prefixes = words.map { " $it" }
         return entries.mapNotNull { (item, names) ->
-            val count = words.count { word -> names.any { name -> name.split(' ').any { it.startsWith(word) } } }
+            val count = words.indices.count { i ->
+                names.any { name -> name.startsWith(words[i]) || prefixes[i] in name }
+            }
             if (count > 0) item.name to count else null
-        }.sortedByDescending { it.second }.map { it.first }.distinctBy(::searchKey).take(4)
+        }.sortedByDescending { it.second }.asSequence().map { it.first }.distinctBy(::searchKey).take(4).toList()
     }
 
     fun matches(query: String, includeUnmatched: Boolean = false): List<Pair<MetaPreview, Int>> =
@@ -110,9 +126,11 @@ internal data class DiscoveryFilters(
             DiscoveryOrder.Source -> matches
             DiscoveryOrder.Popularity -> matches.sortedWith(compareByDescending<MetaPreview> { it.popularity }
                 .thenByDescending { it.voteCount })
-            DiscoveryOrder.Rating -> matches.sortedByDescending { it.rating() }
-            DiscoveryOrder.Recent -> matches.sortedWith(compareByDescending<MetaPreview> { it.firstYear() }
-                .thenByDescending { it.rawReleaseDate })
+            DiscoveryOrder.Rating -> matches.map { it to it.rating() }.sortedByDescending { it.second }.map { it.first }
+            DiscoveryOrder.Recent -> matches.map { it to it.firstYear() }
+                .sortedWith(compareByDescending<Pair<MetaPreview, String?>> { it.second }
+                    .thenByDescending { it.first.rawReleaseDate })
+                .map { it.first }
         }
     }
 }

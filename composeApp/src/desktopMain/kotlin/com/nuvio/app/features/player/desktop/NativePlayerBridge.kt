@@ -26,7 +26,6 @@ internal object NativePlayerBridge {
     @Volatile
     var nativeLibraryDirectory: File? = null
         private set
-    private val preloadStarted = AtomicBoolean(false)
 
     private val log = Logger.withTag("NativePlayerBridge")
 
@@ -158,35 +157,15 @@ internal object NativePlayerBridge {
     }
     private val controlsPageAssets: ControlsPageAssets by lazy { exportControlsPageAssets() }
 
-    fun preloadAsync() {
-        if (!preloadStarted.compareAndSet(false, true)) return
-        Thread {
-            val controlsPage = runCatching { controlsPageAssets }
-                .getOrNull()
-                ?: return@Thread
-            // Linux warms the WebKitGTK engine through the same entry point
-            // (the bridge maps warmupWebView2 to a hidden WebKitGTK view).
-            if (DesktopHostOs.current == DesktopHostOs.WINDOWS ||
-                DesktopHostOs.current == DesktopHostOs.LINUX
-            ) {
-                runCatching { warmupWebView2(controlsPage.url) }
+    fun warmUp() {
+        ensureLoaded()
+        val page = controlsPageAssets
+        if (DesktopHostOs.current == DesktopHostOs.WINDOWS || DesktopHostOs.current == DesktopHostOs.LINUX) {
+            try {
+                warmupWebView2(page.url)
+            } finally {
+                if (DesktopHostOs.current == DesktopHostOs.WINDOWS) shutdownWebView2Warmup()
             }
-            if (DesktopHostOs.current == DesktopHostOs.WINDOWS) {
-                runCatching { shutdownWebView2Warmup() }
-            }
-        }.apply {
-            name = "nuvio-native-player-preload"
-            isDaemon = true
-            start()
-        }
-        if (DesktopHostOs.current == DesktopHostOs.LINUX) {
-            Runtime.getRuntime().addShutdownHook(
-                Thread {
-                    runCatching { shutdownWebView2Warmup() }
-                }.apply {
-                    name = "nuvio-webview2-warmup-shutdown"
-                }
-            )
         }
     }
 
@@ -387,13 +366,33 @@ internal object NativePlayerBridge {
     )
 }
 
+// Accessing NativePlayerBridge itself loads the native libraries. Keep that first
+// reference inside the worker so class initialization cannot delay the window.
+internal class PlayerPreloader(private val warmUp: () -> Unit) {
+    private val started = AtomicBoolean(false)
+
+    fun start() {
+        if (!started.compareAndSet(false, true)) return
+        kotlin.concurrent.thread(isDaemon = true, name = "nuvio-native-player-preload") {
+            runCatching(warmUp).onFailure { error ->
+                Logger.withTag("NativePlayerBridge").w(error) { "Player warmup unavailable" }
+            }
+        }
+    }
+}
+
+private val playerPreloader = PlayerPreloader {
+    if (DesktopHostOs.current == DesktopHostOs.LINUX) {
+        Runtime.getRuntime().addShutdownHook(Thread({
+            runCatching { NativePlayerBridge.shutdownWebView2Warmup() }
+        }, "nuvio-webview2-warmup-shutdown"))
+    }
+    NativePlayerBridge.warmUp()
+}
+
 internal fun preloadNativePlayerBridgeAsync() {
     if (DesktopHostOs.current == DesktopHostOs.MACOS ||
         DesktopHostOs.current == DesktopHostOs.WINDOWS ||
         DesktopHostOs.current == DesktopHostOs.LINUX
-    ) {
-        runCatching {
-            NativePlayerBridge.preloadAsync()
-        }
-    }
+    ) playerPreloader.start()
 }

@@ -1,0 +1,20 @@
+// ./gradlew --no-configuration-cache -I scripts/apex-benchmark.gradle :composeApp:apexBenchmark
+gradle.afterProject { app ->
+    if (app.path != ':composeApp') return
+    def tests = app.tasks.named('desktopTest', Test)
+    app.tasks.register('apexBenchmark', JavaExec) {
+        dependsOn 'desktopTestClasses'
+        classpath = tests.get().classpath
+        javaLauncher.set(tests.get().javaLauncher)
+        mainClass.set('com.nuvio.app.ApexBenchmark')
+        minHeapSize = '512m'
+        maxHeapSize = '512m'
+        def home = temporaryDir.toPath().resolve('isolated').toFile()
+        home.mkdirs()
+        systemProperty 'user.home', home.absolutePath
+        systemProperty 'apex.benchmark', 'isolated'
+        ['APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME'].each {
+            environment it, home.absolutePath
+        }
+    }
+}

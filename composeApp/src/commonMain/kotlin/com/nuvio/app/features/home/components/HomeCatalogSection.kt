@@ -159,13 +159,33 @@ private const val DesktopRowPrefetchAheadCount = 6
 private const val DesktopRowPrefetchSettleDelayMs = 60L
 private const val DesktopPrefetchedKeyCapacity = 200
 
-// Bounded LRU smaller than the ~370-poster memory cache so evicted posters can be re-prefetched
-// cleanly when scrolling back through large catalogs.
-private val DesktopPrefetchedKeysLock = SynchronizedObject()
-private val DesktopPrefetchedKeys = LinkedHashSet<String>(DesktopPrefetchedKeyCapacity)
+// Reserve a key before waiting for a slot. Only successful loads enter the bounded history.
+internal class PosterPrefetchQueue(private val capacity: Int = DesktopPrefetchedKeyCapacity) {
+    private val lock = SynchronizedObject()
+    private val completed = LinkedHashSet<String>(capacity)
+    private val pending = mutableSetOf<String>()
+    private val slots = Semaphore(3)
 
-// Leave network and decoder capacity for the focused backdrop and visible cards.
-private val posterPrefetchSlots = Semaphore(3)
+    fun known(key: String): Boolean = synchronized(lock) { key in completed || key in pending }
+
+    suspend fun fetch(key: String, load: suspend () -> Boolean) {
+        if (!synchronized(lock) { key !in completed && pending.add(key) }) return
+        var success = false
+        try {
+            success = slots.withPermit { load() }
+        } finally {
+            synchronized(lock) {
+                pending.remove(key)
+                if (success) {
+                    completed.add(key)
+                    if (completed.size > capacity) completed.remove(completed.first())
+                }
+            }
+        }
+    }
+}
+
+private val posterPrefetch = PosterPrefetchQueue()
 
 internal suspend fun prefetchDesktopPosterItems(
     platformContext: PlatformContext,
@@ -192,43 +212,27 @@ internal suspend fun prefetchDesktopPosterItems(
                 item.poster
             } ?: continue
             val cacheTrackingKey = if (animated) "$imageUrl#anim" else imageUrl
-            if (synchronized(DesktopPrefetchedKeysLock) { cacheTrackingKey in DesktopPrefetchedKeys }) continue
+            if (posterPrefetch.known(cacheTrackingKey)) continue
             val fallbackUrl = if (isLandscapeMode && !effectiveLandscapePoster.isNullOrBlank()) {
                 item.banner ?: item.rawPosterUrl
             } else {
                 item.rawPosterUrl
             }
             val hasFallback = !fallbackUrl.isNullOrBlank() && fallbackUrl != imageUrl
-            val request = ImageRequest.Builder(platformContext)
-                .data(imageUrl)
-                .applyDesktopCardPrefetchOptions(animated = animated)
-                .apply {
-                    if (hasFallback) {
-                        memoryCacheKeyExtra(CustomPosterFallbackInterceptor.FALLBACK_URL_KEY, fallbackUrl!!)
-                    }
-                }
-                .build()
             launch {
-                posterPrefetchSlots.withPermit {
-                    if (synchronized(DesktopPrefetchedKeysLock) { cacheTrackingKey in DesktopPrefetchedKeys }) return@withPermit
-                    if (imageLoader.execute(request) is coil3.request.SuccessResult) {
-                        recordDesktopPrefetchedKey(cacheTrackingKey)
-                    }
+                posterPrefetch.fetch(cacheTrackingKey) {
+                    val request = ImageRequest.Builder(platformContext)
+                        .data(imageUrl)
+                        .applyDesktopCardPrefetchOptions(animated = animated)
+                        .apply {
+                            if (hasFallback) {
+                                memoryCacheKeyExtra(CustomPosterFallbackInterceptor.FALLBACK_URL_KEY, fallbackUrl!!)
+                            }
+                        }
+                        .build()
+                    imageLoader.execute(request) is coil3.request.SuccessResult
                 }
             }
         }
     }
-}
-
-private fun recordDesktopPrefetchedKey(key: String): Boolean = synchronized(DesktopPrefetchedKeysLock) {
-    if (DesktopPrefetchedKeys.remove(key)) {
-        DesktopPrefetchedKeys.add(key)
-        return@synchronized false
-    }
-    DesktopPrefetchedKeys.add(key)
-    if (DesktopPrefetchedKeys.size > DesktopPrefetchedKeyCapacity) {
-        val oldest = DesktopPrefetchedKeys.iterator().next()
-        DesktopPrefetchedKeys.remove(oldest)
-    }
-    return@synchronized true
 }

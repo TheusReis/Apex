@@ -122,6 +122,16 @@ internal object DesktopStorage {
         fun getFloat(key: String): Float? =
             getString(key)?.toFloatOrNull()
 
+        fun putFloats(values: Map<String, Float>) = synchronized(lock) {
+            ensureLoaded()
+            var changed = false
+            for ((key, value) in values) {
+                val text = value.toString()
+                if (properties.setProperty(key, text) != text) changed = true
+            }
+            if (changed) persist()
+        }
+
         fun putFloat(key: String, value: Float) {
             putString(key, value.toString())
         }

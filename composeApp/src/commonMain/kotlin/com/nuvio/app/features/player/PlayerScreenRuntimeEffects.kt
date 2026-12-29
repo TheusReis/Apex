@@ -89,16 +89,43 @@ private fun rememberNetworkCondition(): NetworkCondition {
 @Composable
 internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
     val networkCondition = rememberNetworkCondition()
-    // Ignore ordinary buffering, seeks and group synchronization. Reset on fresh data.
-    val stall = if (isWindows && networkCondition == NetworkCondition.Online &&
-        sourceFallbackAttempts < playerSettingsUiState.streamAutoPlayFallbackMaxSources &&
-        canWatchSourceStall() && LocalPlayerRouteActive.current.invoke()
-    ) playbackSnapshot else null
-    LaunchedEffect(activePlaybackKey, stall?.positionMs, stall?.bufferedPositionMs) {
-        val stalledAt = stall ?: return@LaunchedEffect
-        delay(30_000L)
-        if (!stillStalledAt(stalledAt) || sourceFallbackJob?.isActive == true) return@LaunchedEffect
-        tryFallbackToNextSourceAfterError(getString(Res.string.player_error_stream_unavailable), stalledAt)
+    val reconnect = pendingReconnect
+    val retrying = reopenedKey == activePlaybackKey
+    val routeActive = LocalPlayerRouteActive.current.invoke()
+    LaunchedEffect(activePlaybackKey, reconnect, routeActive) {
+        if (reconnect == null) return@LaunchedEffect
+        if (reconnect.key != activePlaybackKey) {
+            pendingReconnect = null
+            return@LaunchedEffect
+        }
+        if (!routeActive) return@LaunchedEffect
+        playerNotificationMessage = getString(Res.string.apex_reconnecting_stream)
+        playerNotificationToken++
+        val connected = awaitPlaybackNetwork()
+        finishReconnect(reconnect, connected)
+    }
+
+    // Sample the clock without restarting an effect for every frame of healthy playback.
+    LaunchedEffect(activePlaybackKey, retrying, routeActive) {
+        if (!isWindows || !routeActive) return@LaunchedEffect
+        val watch = PlaybackStallWatch()
+        while (true) {
+            delay(1_000L)
+            val current = playbackSnapshot
+            val unchanged = watch.observe(current.takeIf {
+                (canWatchSourceStall() || canWatchFrozenClock()) && sourceFallbackJob?.isActive != true
+            })
+            if (unchanged == 8) NetworkStatusRepository.requestRefresh()
+            if (unchanged < 30 && !(unchanged >= 10 && isNetworkOffline())) continue
+            val message = getString(Res.string.player_error_stream_unavailable)
+            if (isNetworkOffline()) {
+                if (!queueReconnect(message)) showErrorUnlessSourceFallback(message)
+            } else if (stillStalledAt(current) && !tryFallbackToNextSourceAfterError(message, current)) {
+                errorMessage = message
+                controlsVisible = !playerControlsLocked
+            }
+            watch.observe(null)
+        }
     }
 
     val currentFeedback = liveGestureFeedback ?: gestureFeedback
@@ -141,7 +168,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         }
     }
 
-    LaunchedEffect(activePlaybackKey, activeSourceUrl, activeSourceAudioUrl, activeSourceHeaders, activeSourceResponseHeaders) {
+    LaunchedEffect(activePlaybackKey, activeSourceUrl, activeSourceAudioUrl, activeSourceHeaders, activeSourceResponseHeaders, retrying) {
         errorMessage = null
         playerController = null
         playerControllerSourceUrl = null
@@ -187,10 +214,11 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         WatchProgressRepository.ensureLoaded()
 
         // A native open may stall without ever reporting an error. Manual playback stays cancellable.
-        if (isWindows && !canTimeOutAutoSource(playerSettingsUiState, activeSourceUrl, autoSelectedSourceUrl)) return@LaunchedEffect
+        if (isWindows && !retrying && !canTimeOutAutoSource(playerSettingsUiState, activeSourceUrl, autoSelectedSourceUrl)) return@LaunchedEffect
         val startupTimeoutSeconds = playerSettingsUiState.streamAutoPlayFallbackStartupTimeoutSeconds
-        if (awaitSourceDeadline(startupTimeoutSeconds * 1_000L)) {
+        if (awaitSourceDeadline(startupTimeoutSeconds * 1_000L) && pendingReconnect == null) {
             val message = getString(Res.string.player_error_source_startup_timeout, startupTimeoutSeconds)
+            if (isWindows && isNetworkOffline() && queueReconnect(message)) return@LaunchedEffect
             if (isDesktop) showErrorUnlessSourceFallback(message) else tryFallbackToNextSourceAfterError(message)
         }
     }
@@ -1206,10 +1234,11 @@ private fun PlayerScreenRuntime.retryServerSourceAfterError(message: String?): B
     val failedUrl = activeSourceUrl
     if (credentialRefreshAttemptedSourceUrl == failedUrl) return false
     credentialRefreshAttemptedSourceUrl = failedUrl
-    val savedPositionMs = playbackSnapshot.positionMs.coerceAtLeast(0L)
+    val savedPositionMs = resumePoint().coerceAtLeast(0L)
     errorMessage = null
     credentialRefreshJob = scope.launch {
         val playback = ServerPlayback.fallback(failedUrl)
+        if (activeSourceUrl != failedUrl) return@launch
         if (playback == null) {
             errorMessage = message
             controlsVisible = !playerControlsLocked

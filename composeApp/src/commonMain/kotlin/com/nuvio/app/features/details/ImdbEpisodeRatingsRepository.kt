@@ -19,7 +19,7 @@ object ImdbEpisodeRatingsRepository {
     private val log = Logger.withTag("ImdbEpisodeRatingsRepo")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutex = Mutex()
-    private val cache = mutableMapOf<String, CacheEntry>()
+    private val cache = RecentMetadata<CacheEntry>(32)
     private val inFlight = mutableMapOf<String, Deferred<List<ExternalEpisodeRating>>>()
 
     internal suspend fun getEpisodeRatings(
@@ -39,14 +39,11 @@ object ImdbEpisodeRatingsRepository {
 
         val cacheKey = normalizedImdbId?.let { "imdb:$it" } ?: "tmdb:$normalizedTmdbId"
         val now = currentTimeMs()
-        mutex.withLock {
+        val deferred = mutex.withLock {
             cache[cacheKey]?.let { cached ->
                 if (cached.expiresAtMs > now) return cached.episodes
                 cache.remove(cacheKey)
             }
-        }
-
-        val deferred = mutex.withLock {
             inFlight[cacheKey] ?: scope.async {
                 try {
                     fetchEpisodeRatings(

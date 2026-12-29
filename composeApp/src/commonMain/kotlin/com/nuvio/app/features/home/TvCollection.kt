@@ -173,19 +173,22 @@ internal fun PrefetchTvHomeHeroes(
                 for ((item, episode) in batch) launch {
                     withTimeoutOrNull(2_500) {
                         val imdbId = MetaDetailsRepository.peek(item.type, item.id)?.imdbId
-                        val tmdbId = if (TmdbSettingsRepository.effectiveApiKey().isBlank()) null else TmdbService.ensureTmdbId(item.id, item.type, imdbId)?.let { "tmdb:$it" }
                         val season = episode?.seasonNumber
                         val number = episode?.episodeNumber
+                        val needsRuntime = season != null && number != null && (episode?.durationMs ?: 0L) <= 0L
+                        val tmdbId = if ((portuguese || needsRuntime) && TmdbSettingsRepository.effectiveApiKey().isNotBlank()) {
+                            TmdbService.ensureTmdbId(item.id, item.type, imdbId)?.let { "tmdb:$it" }
+                        } else null
                         coroutineScope {
                             launch {
-                                val title = tmdbId?.let { TmdbMetadataService.fetchPortugueseTitle(it, item.type, null) }
+                                val title = tmdbId?.takeIf { portuguese }?.let { TmdbMetadataService.fetchPortugueseTitle(it, item.type, null) }
                                 val logo = if (portuguese && title != null) title.localizedLogo(item.logo) else item.logo
                                 if (logo != null) loader.execute(ImageRequest.Builder(context).data(logo).build())
                             }
                             if (tmdbId != null && portuguese) launch {
                                 TmdbMetadataService.fetchPortugueseHomeTranslation(tmdbId, item.type, season, number)
                             }
-                            if (tmdbId != null && season != null && number != null && (episode?.durationMs ?: 0L) <= 0L) launch {
+                            if (tmdbId != null && season != null && number != null && needsRuntime) launch {
                                 TmdbMetadataService.fetchHomeEpisodeRuntime(tmdbId, null, season, number)
                             }
                             val ratingsId = imdbId ?: item.id.substringBefore(':').takeIf { it.startsWith("tt") }

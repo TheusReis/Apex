@@ -35,6 +35,7 @@ PERFORMANCE_FINDINGS.md
 scripts/*
 !scripts/preview-ui.ps1
 !scripts/apex-test-player-ui.mjs
+!scripts/apex-benchmark.gradle
 !scripts/sign-ios-device-app.py
 iosApp/Configuration/DeviceSigning.local.json
 

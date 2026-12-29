@@ -1736,6 +1736,7 @@
     <string name="apex_smart_playback_description">Escolha de fontes, retomada e preparação do próximo episódio</string>
     <string name="apex_continuity_section">Retomada e próximo episódio</string>
     <string name="apex_smart_resume_description">Volta 5 segundos após meia hora de pausa ou 10 segundos após um dia.</string>
+    <string name="apex_reconnecting_stream">Reconectando à fonte…</string>
     <string name="apex_finding_replacement">Buscando outra fonte…</string>
     <string name="apex_opening_replacement">Abrindo outra fonte (tentativa %1$d)…</string>
     <string name="player_loading_subtitles">Buscando legendas…</string>

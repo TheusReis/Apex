@@ -12,6 +12,20 @@ class SmartSearchTest {
         imdbRating = "8.4", popularity = 40.0)
     private val other = MetaPreview("2", "movie", "Outro")
 
+    @Test fun searchKeepsWordBoundariesAndStableTies() {
+        val middle = movie.copy(name = "Uma viagem inesquecível", originalTitle = null)
+        val last = middle.copy(id = "2", name = "Outra viagem")
+        val index = TitleIndex(listOf(middle, last))
+        assertEquals(listOf(middle, last), index.matches("viajem").map { it.first })
+        assertEquals(listOf(middle.name, last.name), index.alternatives("viag"))
+        assertTrue(index.alternatives("iagem").isEmpty())
+        val items = listOf(other, last, middle)
+        assertEquals(listOf(last, middle, other), DiscoveryFilters(order = DiscoveryOrder.Rating).applyTo(items))
+        val dated = middle.copy(rawReleaseDate = "2022-04-01")
+        assertEquals(listOf(dated, last, other),
+            DiscoveryFilters(order = DiscoveryOrder.Recent).applyTo(listOf(other, last, dated)))
+    }
+
     @Test fun matchesAliasesAndCachedTranslations() {
         val index = TitleIndex(listOf(movie, show))
         for (q in listOf("coracao-de FOGO", "CORAÇÃO DE FOGO", "Fireheart")) {

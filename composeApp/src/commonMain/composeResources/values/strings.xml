@@ -1843,6 +1843,7 @@
     <string name="apex_smart_playback_description">Choose sources, resume playback and preload upcoming episodes</string>
     <string name="apex_continuity_section">Resume and next episode</string>
     <string name="apex_smart_resume_description">Go back 5 seconds after 30 minutes away or 10 seconds after a day.</string>
+    <string name="apex_reconnecting_stream">Reconnecting to the stream…</string>
     <string name="apex_finding_replacement">Looking for another source…</string>
     <string name="apex_opening_replacement">Trying another source (attempt %1$d)…</string>
     <string name="player_loading_subtitles">Fetching subtitles…</string>

@@ -430,7 +430,7 @@ private fun HomeHeroTrailerLayer(
 /** Trailer lookups for banner titles, kept for a while so a title that comes round again starts at once. */
 private object HomeHeroTrailerSources {
     private const val MAX_AGE_MS = 30L * 60L * 1000L
-    private val entries = mutableMapOf<String, Pair<TimeSource.Monotonic.ValueTimeMark, TrailerPlaybackSource>>()
+    private val entries = com.nuvio.app.features.details.RecentMetadata<Pair<TimeSource.Monotonic.ValueTimeMark, TrailerPlaybackSource>>(24)
 
     fun cached(item: MetaPreview): TrailerPlaybackSource? {
         val (storedAt, source) = entries[key(item)] ?: return null

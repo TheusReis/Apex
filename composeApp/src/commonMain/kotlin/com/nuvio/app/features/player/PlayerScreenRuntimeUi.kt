@@ -230,6 +230,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
     val openingStatus = when {
         !playerSettingsUiState.showPlayerLoadingStatus -> null
         pendingEpisode != null -> stringResource(Res.string.player_next_episode_finding_source)
+        pendingReconnect != null || (reopenedKey == activePlaybackKey && !initialLoadCompleted) ->
+            stringResource(Res.string.apex_reconnecting_stream)
         findingReplacement -> stringResource(Res.string.apex_finding_replacement)
         p2pInitialLoadingMessage != null -> p2pInitialLoadingMessage
         sourceFallbackAttempts > 0 && !initialLoadCompleted ->
@@ -706,7 +708,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
     ) {
         val playbackKey = activePlaybackKey
         val sourcePlaybackKey = playbackKey.copy(playbackEngine = null)
-        val initialPositionRequestKey = currentInitialPositionRequestKey()
+        val attachmentKey = currentInitialPositionRequestKey()
 
         val resolvedAutoEngineState = remember(sourcePlaybackKey) {
             mutableStateOf<AndroidPlaybackEngine?>(null)
@@ -766,7 +768,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 },
                 onInitialPositionHandled = { key, handled ->
                     if (key == currentInitialPositionRequestKey()) {
-                        initialSeekApplied = handled
+                        initialSeekApplied = handled || (activeInitialPositionMs <= 0 && activeInitialProgressFraction == null)
                     }
                 },
                 onControllerReady = { controller ->
@@ -776,7 +778,9 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     playerControllerSourceUrl = controllerSourceUrl
                 },
                 onSnapshot = { snapshot ->
-                    if (controllerSourceUrl != null && controllerSourceUrl != activeSourceUrl) return@PlatformPlayerSurface
+                    if (controllerSourceUrl != null && (controllerSourceUrl != activeSourceUrl ||
+                        com.nuvio.app.isWindows && (playbackKey != activePlaybackKey ||
+                            attachmentKey != currentInitialPositionRequestKey()))) return@PlatformPlayerSurface
                     if ("clip-addon:$activeProviderAddonId" in sourceFallbackTriedKeys &&
                         activeSourceUrl == autoSelectedSourceUrl && (sourceFallbackJob?.isActive == true || errorMessage != null)
                     ) return@PlatformPlayerSurface
@@ -816,7 +820,15 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     }
                 },
                 onError = { message ->
-                    if (controllerSourceUrl != null && controllerSourceUrl != activeSourceUrl) return@PlatformPlayerSurface
+                    if (controllerSourceUrl != null && (controllerSourceUrl != activeSourceUrl ||
+                        com.nuvio.app.isWindows && (playbackKey != activePlaybackKey ||
+                            attachmentKey != currentInitialPositionRequestKey()))) return@PlatformPlayerSurface
+                    if (message != null && queueReconnect(message)) return@PlatformPlayerSurface
+                    if (message != null && com.nuvio.app.isWindows && isNetworkOffline()) {
+                        errorMessage = message
+                        controlsVisible = !playerControlsLocked
+                        return@PlatformPlayerSurface
+                    }
                     if (message != null && tryRefreshExpiredLinkAfterError(message)) {
                         return@PlatformPlayerSurface
                     }
@@ -914,6 +926,7 @@ private val PlayerScreenRuntime.activeAddonLogo: String?
     }
 
 private fun PlayerScreenRuntime.currentInitialPositionRequestKey(): String? {
+    if (reopenedKey == activePlaybackKey) return "reconnect:$activePlaybackIdentity:${activeVideoId.orEmpty()}:$activeInitialPositionMs"
     val positionMs = activeInitialPositionMs.takeIf { it > 0L } ?: return null
     return "$activePlaybackIdentity:${activeVideoId.orEmpty()}:$positionMs"
 }

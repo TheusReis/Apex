@@ -14,6 +14,12 @@ import androidx.compose.ui.platform.PlatformPrefetchScheduler
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioReorderableLazyColumn
+import com.nuvio.app.features.home.components.PosterPrefetchQueue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -22,6 +28,38 @@ import kotlin.test.assertTrue
 @OptIn(InternalComposeUiApi::class)
 class HomePrefetchTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun overlappingRowsDoNotStartDuplicateLoads() = runBlocking {
+        val queue = PosterPrefetchQueue(capacity = 2)
+        val release = CompletableDeferred<Unit>()
+        var calls = 0
+        val jobs = List(12) {
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                queue.fetch("same") { calls++; release.await(); true }
+            }
+        }
+        release.complete(Unit)
+        jobs.forEach { it.join() }
+        queue.fetch("same") { error("Already loaded") }
+        assertEquals(1, calls)
+        queue.fetch("same#anim") { true }
+        queue.fetch("third") { true }
+        assertTrue(!queue.known("same") && queue.known("same#anim"))
+    }
+
+    @Test fun failedAndCancelledPrefetchesCanRetry() = runBlocking {
+        val queue = PosterPrefetchQueue()
+        val job = launch(start = CoroutineStart.UNDISPATCHED) {
+            queue.fetch("poster") { kotlinx.coroutines.awaitCancellation() }
+        }
+        assertTrue(queue.known("poster"))
+        job.cancelAndJoin()
+        assertTrue(!queue.known("poster"))
+        queue.fetch("poster") { false }
+        assertTrue(!queue.known("poster"))
+        queue.fetch("poster") { true }
+        assertTrue(queue.known("poster"))
+    }
 
     @Test
     fun requestsPrefetchForTheNextRowWithoutMeasuringTheWholeList() {

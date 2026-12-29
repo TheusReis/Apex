@@ -32,7 +32,6 @@ import com.nuvio.app.core.ui.ProvideDesktopWindowInsets
 import com.nuvio.app.core.ui.platformTouchScroll
 import com.nuvio.app.features.discordrpc.DiscordPresenceManager
 import com.nuvio.app.features.p2p.P2pStreamingEngine
-import com.nuvio.app.features.plugins.configureDesktopQuickJsLibrary
 import com.nuvio.app.features.player.PlatformPlayerSurface
 import com.nuvio.app.features.player.desktop.DesktopAppFullscreenController
 import com.nuvio.app.features.player.desktop.DesktopHostOs
@@ -57,7 +56,9 @@ import java.awt.Desktop
 import javax.imageio.ImageIO
 import java.awt.Color as AwtColor
 import javax.swing.JComponent
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 private val NuvioDesktopNativeBackground = AwtColor(0x0D, 0x0D, 0x0D)
 private const val MacosDarkAquaAppearance = "NSAppearanceNameDarkAqua"
@@ -87,7 +88,6 @@ fun main(args: Array<String>) {
     applyDesktopRendererPreference()
     DesktopJnaBootstrap.configure()
     SentryInitializer.start()
-    configureDesktopQuickJsLibrary()
     configureDesktopChrome()
     configureLinuxSwingGlobalsBeforeAwt()
     installDesktopOpenUriHandler()
@@ -192,11 +192,10 @@ fun main(args: Array<String>) {
                 if (apexBrand && appIconState.selected == AppIconOption.ORIGINAL) return@LaunchedEffect
                 val backgroundSuffix = "-transparent"
                 val iconPath = "icons/app-icon-${appIconState.selected.key}$backgroundSuffix.png"
-                runCatching {
-                    Thread.currentThread().contextClassLoader.getResourceAsStream(iconPath)?.use { stream ->
-                        ImageIO.read(stream)
-                    }
-                }.getOrNull()?.let { image ->
+                val loader = Thread.currentThread().contextClassLoader
+                withContext(Dispatchers.IO) {
+                    runCatching { loader.getResourceAsStream(iconPath)?.use { ImageIO.read(it) } }.getOrNull()
+                }?.let { image ->
                     window.iconImages = listOf(image)
                 }
             }
@@ -247,14 +246,14 @@ fun main(args: Array<String>) {
                         }
                         val isWindowed = placement == WindowPlacement.Floating && !isFullscreen && !windowState.isMinimized
                         if (isWindowed && position.isSpecified) {
-                            DesktopWindowModeStorage.saveWindowedGeometry(
-                                DesktopWindowGeometry(
-                                    x = position.x.value,
-                                    y = position.y.value,
-                                    width = size.width.value,
-                                    height = size.height.value,
-                                ),
+                            val geometry = DesktopWindowGeometry(
+                                x = position.x.value,
+                                y = position.y.value,
+                                width = size.width.value,
+                                height = size.height.value,
                             )
+                            // Keep writes ordered while snapshotFlow coalesces intermediate drag events.
+                            withContext(Dispatchers.IO) { DesktopWindowModeStorage.saveWindowedGeometry(geometry) }
                         }
                     }
             }

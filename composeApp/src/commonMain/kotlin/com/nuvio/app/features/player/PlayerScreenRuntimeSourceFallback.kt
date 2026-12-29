@@ -70,7 +70,7 @@ internal suspend fun PlayerScreenRuntime.awaitSourceDeadline(timeoutMs: Long): B
     val video = activeVideoId
     delay(timeoutMs)
     val expired = !initialLoadCompleted && errorMessage == null && activeSourceUrl == url && activeVideoId == video &&
-        (!isWindows || canTimeOutAutoSource(playerSettingsUiState, url, autoSelectedSourceUrl))
+        (!isWindows || reopenedKey == activePlaybackKey || canTimeOutAutoSource(playerSettingsUiState, url, autoSelectedSourceUrl))
     if (expired) log.i { "Startup timeout provider=$activeProviderName timeoutMs=$timeoutMs" }
     return expired
 }
@@ -83,9 +83,12 @@ internal fun PlayerScreenRuntime.recordFallbackAttempt(candidate: StreamItem, re
 }
 
 internal fun PlayerScreenRuntime.canWatchSourceStall(): Boolean =
+    playbackSnapshot.isLoading && !playbackSnapshot.isPlaying && canMonitorAutomaticSource()
+
+internal fun PlayerScreenRuntime.canMonitorAutomaticSource(): Boolean =
     initialLoadCompleted && initialSeekApplied && shouldPlay && !isScrubbingTimeline &&
         scrubbingPositionMs == null && playbackSnapshotKey == activePlaybackKey &&
-        playbackSnapshot.isLoading && !playbackSnapshot.isEnded && !playbackSnapshot.isPlaying &&
+        pendingReconnect == null && !playbackSnapshot.isEnded && !playerReleaseSurfaceRetention.inFlight &&
         lastPlayablePositionMs > 0L && errorMessage == null && activeTorrentInfoHash == null &&
         !showSourcesPanel && !showEpisodesPanel && openingNextEpisode == null &&
         credentialRefreshJob?.isActive != true && usenetFallbackJob?.isActive != true &&
@@ -94,9 +97,8 @@ internal fun PlayerScreenRuntime.canWatchSourceStall(): Boolean =
         followingPartyId == null && !isPartySynced
 
 internal fun PlayerScreenRuntime.stillStalledAt(before: PlayerPlaybackSnapshot): Boolean =
-    canWatchSourceStall() && !isNetworkOffline() &&
-        playbackSnapshot.positionMs == before.positionMs &&
-        playbackSnapshot.bufferedPositionMs == before.bufferedPositionMs
+    (canWatchSourceStall() || canWatchFrozenClock()) && !isNetworkOffline() &&
+        samePlaybackClock(before, playbackSnapshot)
 
 private const val SOURCE_FALLBACK_POLL_COUNT = 30
 private const val SOURCE_FALLBACK_POLL_INTERVAL_MS = 500L
@@ -112,7 +114,9 @@ internal fun PlayerScreenRuntime.playReplacementSource(stream: StreamItem, url: 
         saveDirectStreamForReuse(stream, url, videoId, activeSeasonNumber, activeEpisodeNumber)
     }
     if (activeSourceUrl == autoSelectedSourceUrl) autoSelectedSourceUrl = url
-    val position = playbackSnapshot.positionMs.takeIf { it > 0L } ?: lastPlayablePositionMs
+    pendingReconnect = null
+    reopenedKey = null
+    val position = resumePoint()
     if (initialLoadCompleted && playbackSnapshotKey == activePlaybackKey && position > 0L) {
         activeInitialPositionMs = position
         activeInitialProgressFraction = null
@@ -203,11 +207,14 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(
     stalledAt: PlayerPlaybackSnapshot? = null,
 ): Boolean {
     if (sourceFallbackJob?.isActive == true) return true
+    if (isWindows && (isNetworkOffline() || pendingReconnect != null)) return false
     val settings = playerSettingsUiState
     if (!settings.streamAutoPlayFallbackActive) return false
     if (!isIos && !isDesktop && settings.autoSwitchPlaybackEngineOnError) return false
     val started = initialLoadCompleted
     if (started && (message == null || !settings.streamAutoPlayMode.smart)) return false
+    if (isWindows && started && (followingPartyId != null || isPartySynced)) return false
+    val failedKey = activePlaybackKey
     val failedUrl = activeSourceUrl
     if (failedUrl.isBlank() || failedUrl != autoSelectedSourceUrl) return false
     if (sourceFallbackAttempts >= settings.streamAutoPlayFallbackMaxSources) return false
@@ -225,9 +232,21 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(
     val episode = activeEpisodeNumber
     errorMessage = null
 
-    fun stillOpening() = initialLoadCompleted == started && activeVideoId == videoId && activeSourceUrl == failedUrl &&
-        canTimeOutAutoSource(playerSettingsUiState, failedUrl, autoSelectedSourceUrl) &&
-        (stalledAt == null || stillStalledAt(stalledAt))
+    fun stillOpening(): Boolean {
+        if (activePlaybackKey != failedKey || activeSourceUrl != failedUrl ||
+            !canTimeOutAutoSource(playerSettingsUiState, failedUrl, autoSelectedSourceUrl) ||
+            playerReleaseSurfaceRetention.inFlight || showSourcesPanel || openingNextEpisode != null) return false
+        if (started && isWindows && (followingPartyId != null || isPartySynced)) return false
+        if (initialLoadCompleted != started) return false
+        if (isWindows && isNetworkOffline()) {
+            if (message != null && !queueReconnect(message, offline = true, fromFallback = true)) {
+                errorMessage = message
+                controlsVisible = !playerControlsLocked
+            }
+            return false
+        }
+        return stalledAt == null || stillStalledAt(stalledAt)
+    }
 
     sourceFallbackJob = scope.launch {
         findingReplacement = true
@@ -292,7 +311,7 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(
             }
         } finally {
             findingReplacement = false
-            PlayerStreamsRepository.stopSourcesLoading()
+            if (!showSourcesPanel) PlayerStreamsRepository.stopSourcesLoading()
         }
         if (!stillOpening()) return@launch
         // The last source that failed may have been saved for reuse.

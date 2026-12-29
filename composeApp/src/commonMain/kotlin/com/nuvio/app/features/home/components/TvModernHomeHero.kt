@@ -115,27 +115,39 @@ internal fun TvModernHomeHero(
 }
 
 @Composable
+internal fun rememberRequestedBackdrop(backdrop: String?, hasArtwork: Boolean): String? {
+    val requested = remember { mutableStateOf(backdrop) }
+    // A new selection cancels the pending load before it reaches Coil.
+    LaunchedEffect(backdrop) {
+        if (backdrop != null && requested.value != backdrop && hasArtwork) delay(55)
+        requested.value = backdrop
+    }
+    return requested.value
+}
+
+@Composable
 private fun TvHeroBackdrop(backdrop: String?, mode: MetaScreenBackgroundMode) {
     val base = MaterialTheme.colorScheme.background
     val immersive = mode != MetaScreenBackgroundMode.Normal
-    val painter = remember(backdrop) { mutableStateOf<Painter?>(null) }
     val visible = remember { mutableStateOf<Painter?>(null) }
     val artwork = Modifier.fillMaxWidth(if (immersive) 1f else .72f)
         .fillMaxHeight(if (immersive) 1f else .78f)
 
-    LaunchedEffect(backdrop, painter.value) {
-        if (backdrop == null || painter.value != null) visible.value = painter.value
+    val source = rememberRequestedBackdrop(backdrop, visible.value != null)
+    val currentSource = androidx.compose.runtime.rememberUpdatedState(source)
+    LaunchedEffect(source) {
+        if (source == null) visible.value = null
     }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopEnd) {
-        if (backdrop != null) {
+        if (source != null) {
             NuvioAsyncImage(
-                model = backdrop,
+                model = source,
                 contentDescription = null,
                 modifier = artwork,
                 alpha = 0f,
-                onSuccess = { painter.value = it.painter },
-                onError = { visible.value = null },
+                onSuccess = { if (currentSource.value == source) visible.value = it.painter },
+                onError = { if (currentSource.value == source) visible.value = null },
                 contentScale = ContentScale.Crop,
             )
         }
