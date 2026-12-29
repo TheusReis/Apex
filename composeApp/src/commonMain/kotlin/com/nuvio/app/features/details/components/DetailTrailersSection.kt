@@ -299,12 +299,12 @@ private fun TrailerCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .nuvioFocusBorder(RoundedCornerShape(cornerRadius))
                 .clip(RoundedCornerShape(cornerRadius))
                 .nuvioCardDepth(
                     shape = RoundedCornerShape(cornerRadius),
                     surface = NuvioCardDepthSurface.Trailers,
                 )
-                .nuvioFocusBorder(RoundedCornerShape(cornerRadius))
                 .then(if (tvMode) Modifier.focusRequester(focusRequester).onFocusChanged {
                     focused = it.isFocused
                     if (focused) onFocused(focusRequester)

@@ -38,7 +38,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.foundation.shape.CircleShape
+import com.nuvio.app.core.ui.tvPadAction
 import com.nuvio.app.features.details.seasonProgress
 import com.nuvio.app.features.details.protectedEpisodeTitle
 import com.nuvio.app.features.details.isEpisodeWatchedForActions
@@ -460,9 +461,20 @@ private fun SeriesSeasonSelector(
                 Text(status, modifier = Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (onLongPress != null && summary.available > 0) {
-                    IconButton(onClick = { onLongPress(currentSeason) }, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Default.MoreHoriz,
-                            stringResource(Res.string.details_actions_menu_label) + " · " + currentSeason.label())
+                    val openSeason = { onLongPress(currentSeason) }
+                    Box(
+                        Modifier.size(36.dp).nuvioFocusBorder(CircleShape)
+                            .clip(CircleShape).background(Color.White.copy(alpha = .10f))
+                            .tvPadAction(onSelect = openSeason)
+                            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = openSeason),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Default.MoreHoriz,
+                            stringResource(Res.string.details_actions_menu_label) + " · " + currentSeason.label(),
+                            modifier = Modifier.size(21.dp),
+                            tint = Color.White,
+                        )
                     }
                 }
             }
@@ -614,6 +626,7 @@ private fun SeasonTextChipScrollRow(
             Box(
                 modifier = Modifier
                     .semantics { selected = isSelected }
+                    .nuvioFocusBorder(chipShape)
                     .clip(chipShape)
                     .background(
                         when {
@@ -623,7 +636,6 @@ private fun SeasonTextChipScrollRow(
                             else -> Color.Transparent
                         },
                     )
-                    .nuvioFocusBorder(chipShape)
                     .combinedClickable(
                         onClick = { onSelect(season) },
                         onLongClick = onSecondaryClick,
@@ -924,6 +936,7 @@ private fun EpisodeHorizontalCard(
         modifier = Modifier
             .width(metrics.cardWidth)
             .height(metrics.cardHeight)
+            .nuvioFocusBorder(cardShape)
             .clip(cardShape)
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
             .nuvioCardDepth(
@@ -931,7 +944,6 @@ private fun EpisodeHorizontalCard(
                 surface = NuvioCardDepthSurface.EpisodeCards,
                 fallbackBorderAlpha = 0.12f,
             )
-            .nuvioFocusBorder(cardShape)
             .tvFocusAboveHints()
             .tvEpisodeFocus(video.id, onClick != null)
             .posterCardClickable(
@@ -1352,6 +1364,7 @@ private fun EpisodeListCard(
         modifier = modifier
             .fillMaxWidth()
             .height(sizing.cardHeight)
+            .nuvioFocusBorder(cardShape)
             .clip(cardShape)
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
             .border(
@@ -1359,7 +1372,6 @@ private fun EpisodeListCard(
                 color = Color.White.copy(alpha = 0.1f),
                 shape = cardShape,
             )
-            .nuvioFocusBorder(cardShape)
             .tvFocusAboveHints()
             .tvEpisodeFocus(video.id, onClick != null)
             .posterCardClickable(

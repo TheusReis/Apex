@@ -34,6 +34,14 @@ async function simulate() {
     })
     playerControls({showOpeningOverlay:true, openingTitle:'Eu, a Patroa e as Crianças', openingMessage:'Carregando…'})
     check('opening', !openingOverlay.hidden && openingTitle.textContent === 'Eu, a Patroa e as Crianças')
+    const canClickExit = () => {
+      const rect = tvExit.getBoundingClientRect()
+      return rect.width >= 40 && rect.x < innerWidth * .1 && rect.y < innerHeight * .1 &&
+        document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === tvExit
+    }
+    check('exit during opening', canClickExit())
+    const arrow = getComputedStyle(tvExit.querySelector('path'))
+    check('exit arrow', arrow.fill === 'none' && arrow.stroke !== 'none')
     playerControls({showOpeningOverlay:false})
     playerUpdate({duration:600, position:150, paused:false, audioTracks:state.audioTracks})
     check('pt-BR', document.documentElement.lang === 'pt-BR')
@@ -196,6 +204,35 @@ async function simulate() {
     expect('backFromTvEnd', 0)
     playerControls({tvEndScreen:null, playbackErrorMessage:'Falha na reprodução', controlsVisible:false})
     nuvioTvPlaybackInput(5)
+    expect('back', 0)
+    playerControls({playbackErrorMessage:'', controlsVisible:true, isEnded:false, isFullscreen:true})
+    await wait(600)
+    const escape = (repeat = false) => document.dispatchEvent(new KeyboardEvent('keydown',
+      {key:'Escape', code:'Escape', repeat, bubbles:true, cancelable:true}))
+    check('exit at top left', canClickExit() && tvExit.getAttribute('aria-label') === 'Sair do player')
+    events.length = 0
+    tvExit.click()
+    tvExit.click()
+    escape()
+    check('single exit on multiple clicks', events.filter(e => e.type === 'back').length === 1)
+    await wait(600)
+    events.length = 0
+    openPlayerModal('audio')
+    check('exit hidden under menu', !canClickExit())
+    escape()
+    check('escape closes menu first', !activeModal && !events.some(e => e.type === 'back'))
+    await wait(200)
+    playerControls({controlsVisible:true})
+    events.length = 0
+    escape(true)
+    check('held escape ignored', !events.some(e => e.type === 'back'))
+    escape()
+    expect('back', 0)
+    await wait(600)
+    playerControls({controlsVisible:true})
+    nuvioTvPlaybackInput(5)
+    check('controller hides controls first', !events.some(e => e.type === 'back') && !canClickExit())
+    nuvioTvPlaybackInput(22)
     expect('back', 0)
     report('PASS ' + checks.join(', '))
   } catch (e) {

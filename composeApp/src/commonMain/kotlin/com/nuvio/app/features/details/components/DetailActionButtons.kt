@@ -261,7 +261,8 @@ fun DetailActionButtons(
                 if (tvMode) Spacer(modifier = Modifier.width(12.dp))
                 Surface(
                     modifier = Modifier
-                        .size(iconButtonSize),
+                        .size(iconButtonSize)
+                        .nuvioFocusBorder(CircleShape),
                     shape = CircleShape,
                     color = if (actionsExpanded) {
                         MaterialTheme.colorScheme.onBackground
@@ -278,7 +279,6 @@ fun DetailActionButtons(
                         modifier = Modifier
                             .size(iconButtonSize)
                             .focusRequester(moreFocus)
-                            .nuvioFocusBorder(CircleShape)
                             .clickable(role = Role.Button) {
                                 hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 actionsExpanded = !actionsExpanded
@@ -403,7 +403,7 @@ internal fun DetailIconAction(
             alpha = progress
             scaleX = 0.86f + (0.14f * progress)
             scaleY = 0.86f + (0.14f * progress)
-        },
+        }.nuvioFocusBorder(CircleShape),
         shape = CircleShape,
         color = if (active) {
             MaterialTheme.colorScheme.onBackground
@@ -420,7 +420,6 @@ internal fun DetailIconAction(
         Box(
             modifier = Modifier
                 .size(size)
-                .nuvioFocusBorder(CircleShape)
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = onLongClick,

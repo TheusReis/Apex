@@ -105,6 +105,7 @@ internal fun StreamCard(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = if (tvStreams) 76.dp else 68.dp)
+            .nuvioFocusBorder(cardShape)
             .shadow(
                 elevation = if (tvStreams) 0.dp else 2.dp,
                 shape = cardShape,
@@ -139,7 +140,6 @@ internal fun StreamCard(
                     Modifier
                 },
             )
-            .nuvioFocusBorder(cardShape)
             .then(if (directSelect) Modifier.onFocusChanged { focused = it.isFocused } else Modifier)
             .combinedClickable(
                 enabled = enabled,

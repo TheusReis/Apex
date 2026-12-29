@@ -341,6 +341,12 @@ class SocialRoomsTest {
         compose.onNodeWithText("Cancelar").performClick()
         compose.onNodeWithText("Sessão rápida").performClick()
         compose.onNodeWithText("Criar sala").assertIsDisplayed()
+        val area = compose.onNodeWithTag("quick_session_area").fetchSemanticsNode().boundsInRoot
+        val card = compose.onNodeWithTag("quick_session_card").fetchSemanticsNode().boundsInRoot
+        assertEquals(area.center.x, card.center.x, 1f)
+        assertEquals(area.center.y, card.center.y, 1f)
+        assertTrue(card.height < area.height)
+        capture("quick80")
     }
 
     @Test fun waitingRoomVoteAndTransferAreOptional() {

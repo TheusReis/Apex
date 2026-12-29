@@ -16,7 +16,7 @@ import androidx.compose.animation.togetherWith
 import com.nuvio.app.LocalDesktopTvMode
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import com.nuvio.app.tvDockSurface
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -29,8 +29,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,6 +60,8 @@ import org.jetbrains.compose.resources.stringResource
 private val KeyFill = Color(0xFFE0E1E4)
 private val KeyInk = Color(0xFF292B31)
 internal val TvControllerHintSafeArea = 12.dp
+// One row of hints, its bottom offset and clearance for the poster outline.
+internal val TvLibraryHintInset = 56.dp
 
 /**
  * Contextual controls for the active gamepad, anchored to the bottom right.
@@ -72,6 +72,7 @@ internal val TvControllerHintSafeArea = 12.dp
 fun ControllerHintToolbar(
     modifier: Modifier = Modifier,
     hideForNativePlayer: Boolean = false,
+    hazeState: dev.chrisbanes.haze.HazeState? = null,
 ) {
     val isControllerActive by ControllerManager.isControllerActive.collectAsState()
     val screenContext by ControllerManager.screenContext.collectAsState()
@@ -124,29 +125,29 @@ fun ControllerHintToolbar(
                 fadeIn(tween(140, delayMillis = 55)) togetherWith fadeOut(tween(85))
             },
             label = "controller_hints_content",
-        ) { currentHints -> ControllerHintBar(currentHints) }
+        ) { currentHints -> ControllerHintBar(currentHints, hazeState = hazeState) }
     }
 }
 
-private val hintShape = RoundedCornerShape(21.dp)
-private val hintSurface = Brush.verticalGradient(listOf(Color(0xF32B2C31), Color(0xF215161A)))
-private val hintRim = Brush.verticalGradient(listOf(Color(0x42FFFFFF), Color(0x14FFFFFF)))
+private val LocalLightHints = androidx.compose.runtime.compositionLocalOf { false }
 
 @Composable
-internal fun ControllerHintBar(hints: List<ControllerHintItem>, modifier: Modifier = Modifier) {
+internal fun ControllerHintBar(
+    hints: List<ControllerHintItem>,
+    modifier: Modifier = Modifier,
+    hazeState: dev.chrisbanes.haze.HazeState? = null,
+) {
     if (hints.isEmpty()) return
-    val solid = com.nuvio.app.LocalApexVisuals.current.solidDock
-    val background = if (solid) Modifier.background(Color(0xFF202126), hintShape)
-        else Modifier.background(hintSurface, hintShape)
+    val light = com.nuvio.app.LocalTvDockConfiguration.current.preferences.style == com.nuvio.app.TvDockStyle.Frosted
     FlowRow(
-        modifier = modifier.shadow(6.dp, hintShape, clip = false)
-            .then(background).border(1.dp, hintRim, hintShape)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+        modifier = modifier.tvDockSurface(hazeState).padding(horizontal = 14.dp, vertical = 7.dp),
         horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        hints.forEach { item -> ControllerHintChip(item) }
+        androidx.compose.runtime.CompositionLocalProvider(LocalLightHints provides light) {
+            hints.forEach { item -> ControllerHintChip(item) }
+        }
     }
 }
 
@@ -305,7 +306,7 @@ private fun ControllerHintChip(
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.1.sp,
             ),
-            color = Color(0xFFF2F2F5),
+            color = if (LocalLightHints.current) KeyInk else Color(0xFFF2F2F5),
             overflow = TextOverflow.Ellipsis,
             maxLines = 1,
         )
@@ -370,14 +371,16 @@ private fun ControllerKey(glyph: XboxGlyph, modifier: Modifier, playStation: Boo
         return
     }
 
+    val fill = if (LocalLightHints.current) KeyInk else KeyFill
+    val ink = if (LocalLightHints.current) KeyFill else KeyInk
     if (glyph in XboxGlyph.A..XboxGlyph.Y) {
-        val face = modifier.size(20.dp).background(KeyFill, CircleShape)
-        if (playStation) DualSenseFaceSymbol(glyph, KeyInk, face)
+        val face = modifier.size(20.dp).background(fill, CircleShape)
+        if (playStation) DualSenseFaceSymbol(glyph, ink, face)
         else Box(face, contentAlignment = Alignment.Center) {
             // Center the cap height instead of the line box, which reserves room for descenders.
             Text(glyph.label, Modifier.offset(x = if (glyph == XboxGlyph.B) (-.5).dp else 0.dp, y = (-1).dp),
                 fontSize = 13.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold,
-                letterSpacing = 0.sp, color = KeyInk, maxLines = 1)
+                letterSpacing = 0.sp, color = ink, maxLines = 1)
         }
         return
     }
@@ -396,7 +399,7 @@ private fun ControllerKey(glyph: XboxGlyph, modifier: Modifier, playStation: Boo
     val textKey = glyph in XboxGlyph.LB..XboxGlyph.RS
     Box(modifier.size(if (textKey) 24.dp else 21.dp, 20.dp), contentAlignment = Alignment.Center) {
         val key = Modifier.fillMaxSize().padding(vertical = 1.dp)
-            .background(KeyFill, RoundedCornerShape(4.dp))
+            .background(fill, RoundedCornerShape(4.dp))
         if (textKey) {
             Box(key, contentAlignment = Alignment.Center) {
                 val bearing = when (label.last()) {
@@ -406,12 +409,12 @@ private fun ControllerKey(glyph: XboxGlyph, modifier: Modifier, playStation: Boo
                 }
                 Text(label, Modifier.offset(x = bearing, y = (-.5).dp),
                     fontSize = 11.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.sp, color = KeyInk, maxLines = 1)
+                    letterSpacing = 0.sp, color = ink, maxLines = 1)
             }
         } else Canvas(key.semantics { contentDescription = label }) {
             val unit = size.minDimension / 18f
             fun line(x: Float, y: Float, endX: Float, endY: Float) {
-                drawLine(KeyInk, center + Offset(x, y) * unit,
+                drawLine(ink, center + Offset(x, y) * unit,
                     center + Offset(endX, endY) * unit, 1.8f * unit, StrokeCap.Round)
             }
             when (glyph) {
@@ -419,10 +422,10 @@ private fun ControllerKey(glyph: XboxGlyph, modifier: Modifier, playStation: Boo
                 XboxGlyph.View -> if (!playStation) {
                     val box = Size(9f * unit, 7f * unit)
                     val edge = Stroke(width = 1.5f * unit)
-                    drawRect(KeyInk, center + Offset(-6.5f, -5.5f) * unit, box, style = edge)
+                    drawRect(ink, center + Offset(-6.5f, -5.5f) * unit, box, style = edge)
                     val front = center + Offset(-2.5f, -1.5f) * unit
-                    drawRect(KeyFill, front, box)
-                    drawRect(KeyInk, front, box, style = edge)
+                    drawRect(fill, front, box)
+                    drawRect(ink, front, box, style = edge)
                 } else {
                     line(-6f, -2.5f, -3f, 2.5f)
                     line(0f, -5.5f, 0f, 1.5f)
@@ -436,7 +439,7 @@ private fun ControllerKey(glyph: XboxGlyph, modifier: Modifier, playStation: Boo
                             lineTo(center.x + 3.4f * unit, center.y - 3f * unit)
                             lineTo(center.x - 3.4f * unit, center.y - 3f * unit)
                             close()
-                        }, KeyInk)
+                        }, ink)
                     }
                 }
                 else -> Unit

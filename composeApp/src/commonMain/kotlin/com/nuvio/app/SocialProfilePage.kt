@@ -1,5 +1,6 @@
 package com.nuvio.app
 
+import com.nuvio.app.core.ui.tvDirectionalFocus
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -652,7 +653,7 @@ internal fun ProfileAction(
     val gameFocus by ControllerFocusEngine.focusedNodeId.collectAsState()
     var keyboardFocus by remember { mutableStateOf(false) }
     val navigating = rememberIsControllerNavigationActive()
-    val focused = enabled && navigating && (keyboardFocus || gameFocus == id)
+    val focused = enabled && navigating && (gameFocus == id || (gameFocus == null && keyboardFocus))
     val ink = if (background == ProfileActionBackground.Primary) ProfileBackground else ProfileWhite
     val fill = when {
         background == ProfileActionBackground.Primary -> ProfileWhite
@@ -664,8 +665,9 @@ internal fun ProfileAction(
         .controllerFocusable(id = id, enabled = enabled, shape = shape, hideFocusRing = true, selectLabel = label,
             groupKey = groupKey, onSelect = action)
         .onFocusChanged { keyboardFocus = it.isFocused }
+        .then(if (navigating) Modifier.tvDirectionalFocus(shape, focused) else Modifier)
         .clip(shape).background(fill)
-        .border(1.dp, ProfileWhite.copy(alpha = if (focused) 1f else if (background == ProfileActionBackground.Subtle) .13f else 0f), shape)
+        .border(1.dp, ProfileWhite.copy(alpha = if (background == ProfileActionBackground.Subtle) .13f else 0f), shape)
         .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = action)
         .then(if (iconOnly) Modifier.semantics { contentDescription = label } else Modifier)
         .padding(horizontal = if (compactHeader) 0.dp else if (iconOnly) 7.dp else 9.dp, vertical = if (compactHeader) 0.dp else 5.dp), contentAlignment = Alignment.Center) {

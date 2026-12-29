@@ -366,6 +366,7 @@ fun LibraryScreen(
             horizontalPadding = 0.dp,
             topPadding = if (topChromePadding != null) 0.dp else null,
             listState = listState,
+            bottomPadding = if (tvLibrary) com.nuvio.app.controller.TvLibraryHintInset else null,
             showDesktopScrollbar = !tvLibrary,
             transparentBackground = tvLibrary,
         ) {

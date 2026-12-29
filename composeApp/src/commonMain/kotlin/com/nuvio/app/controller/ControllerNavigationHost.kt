@@ -160,12 +160,15 @@ internal fun ControllerNavigationHost(
 
 /** Bottom-right controller hints for screens that show them. */
 @Composable
-internal fun BoxScope.ControllerMainOverlay(currentRoute: AppRoute?, htpcTab: HtpcTab? = null) {
+internal fun BoxScope.ControllerMainOverlay(currentRoute: AppRoute?, htpcTab: HtpcTab? = null,
+    hazeState: dev.chrisbanes.haze.HazeState? = null,
+) {
     val tvMode = LocalDesktopTvMode.current?.enabled == true
     val home = tvMode && currentRoute is TabsRoute && htpcTab == HtpcTab.Home
     val tvKeyboardOpen = tvMode && PlatformVirtualKeyboard.isKeyboardActive
     if (currentRoute !is PlayerRoute && !home && !tvKeyboardOpen) {
         ControllerHintToolbar(
+            hazeState = hazeState,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(

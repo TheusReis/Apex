@@ -1,7 +1,6 @@
 package com.nuvio.app.core.ui
 
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.border
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusTargetModifierNode
 import androidx.compose.ui.focus.Focusability
@@ -51,7 +50,7 @@ internal fun Modifier.tvOwnedFocusRing(shape: Shape): Modifier {
         focused = it.isFocused
         if (it.isFocused) owner?.value = key else release()
     }.then(
-        if (focused && navigating && mayShow && !expanded) Modifier.border(2.dp, Color.White, shape)
+        if (navigating && mayShow && !expanded) Modifier.tvDirectionalFocus(shape, focused)
         else Modifier,
     )
 }
@@ -96,14 +95,16 @@ private class OptionsRingNode(var style: OptionsRing) : DelegatingNode(), DrawMo
         if (bounds.isEmpty || bounds.bottom <= 0 || bounds.top >= size.height) return
         val tint = style.tint
         val stroke = 2.dp.toPx()
-        val width = bounds.width - stroke
-        val height = bounds.height - stroke
+        val inset = 3.dp.toPx()
+        val width = bounds.width - inset * 2
+        val height = bounds.height - inset * 2
         if (width <= 0 || height <= 0) return
         val radius = CornerRadius(minOf(15.dp.toPx(), height / 2))
-        val origin = bounds.topLeft + Offset(stroke / 2, stroke / 2)
+        val origin = bounds.topLeft + Offset(inset, inset)
         val area = Size(width, height)
         clipRect {
             drawRoundRect(tint.copy(alpha = .08f), origin, area, radius)
+            drawRoundRect(Color.Black.copy(alpha = .86f), origin, area, radius, style = Stroke(5.dp.toPx()))
             drawRoundRect(tint, origin, area, radius, style = Stroke(stroke))
         }
     }

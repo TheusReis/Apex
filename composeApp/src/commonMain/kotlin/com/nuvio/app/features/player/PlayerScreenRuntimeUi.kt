@@ -83,7 +83,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
     val systemBackRegistration = args.onSystemBackHandlerChanged
     DisposableEffect(runtime, systemBackRegistration) {
         systemBackRegistration {
-            if (!runtime.dispatchTvBack()) runtime.requestBack()
+            if (!runtime.dispatchTvBack(TvPlaybackInput.Escape)) runtime.requestBack()
         }
         onDispose { systemBackRegistration(null) }
     }
@@ -1127,11 +1127,12 @@ internal fun releaseRetainedPlayerBeforeNavigation(
     }
 }
 
-internal fun PlayerScreenRuntime.dispatchTvBack(): Boolean {
+internal fun PlayerScreenRuntime.dispatchTvBack(input: TvPlaybackInput = TvPlaybackInput.Back): Boolean {
+    if (playerReleaseSurfaceRetention.inFlight) return true
     if (!useTvControls || isPanelOpen) return false
     if (dismissNextEpisodeOpening()) return true
     if ((!initialLoadCompleted || errorMessage != null) && failedTvEndEpisode == null) return false
-    return playerController?.dispatchTvPlaybackInput(TvPlaybackInput.Back) == true
+    return playerController?.dispatchTvPlaybackInput(input) == true
 }
 
 internal fun PlayerScreenRuntime.requestBack(toSeries: Boolean = false) {

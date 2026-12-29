@@ -1090,7 +1090,7 @@ public:
     }
 
     bool dispatchTvPlaybackInput(int command) {
-        if (command < 0 || command > 21 || shuttingDown.load() || !controlsWebReady.load()) return false;
+        if (command < 0 || command > 22 || shuttingDown.load() || !controlsWebReady.load()) return false;
         postUiTask([self = shared_from_this(), command]() {
             if (!self->webView) return;
             const std::wstring script =
@@ -2700,6 +2700,13 @@ LRESULT CALLBACK containerWindowProc(HWND hwnd, UINT message, WPARAM wParam, LPA
     switch (message) {
         case WM_KEYDOWN:
         case WM_SYSKEYDOWN:
+            // The video host can temporarily own keyboard focus instead of WebView2.
+            if (message == WM_KEYDOWN && wParam == VK_ESCAPE && player) {
+                if ((lParam & (1L << 30)) == 0 && !player->dispatchTvPlaybackInput(22)) {
+                    player->sendPlayerEvent("back", 0.0);
+                }
+                return 0;
+            }
             if (wParam == VK_F11) {
                 if (player) player->sendPlayerEvent("toggleFullscreen", 0.0);
                 return 0;

@@ -6,7 +6,6 @@ import com.nuvio.app.core.ui.tvPadAction
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.nuvio.app.controller.rememberIsControllerNavigationActive
@@ -86,8 +85,7 @@ import com.nuvio.app.core.ui.NuvioSectionLabel
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioConsumePointerEvents
 import com.nuvio.app.core.ui.nuvioFocusBorder
-import com.nuvio.app.core.ui.focusRingBrush
-import com.nuvio.app.core.ui.themePalette
+import com.nuvio.app.core.ui.tvDirectionalFocus
 import com.nuvio.app.LocalDesktopTvMode
 import com.nuvio.app.ProfileCardShape
 import com.nuvio.app.ProfileControlFill
@@ -154,12 +152,8 @@ private fun Modifier.settingsFocus(shape: Shape, tvShape: Shape = shape): Modifi
     var focused by remember { mutableStateOf(false) }
     val colors = MaterialTheme.nuvio.colors
     return onFocusChanged { focused = it.isFocused }
-        .then(
-            if (focused && navigating) Modifier
-                .background(colors.textPrimary.copy(alpha = 0.1f), tvShape)
-                .border(2.dp, MaterialTheme.themePalette.focusRingBrush(), tvShape)
-            else Modifier,
-        )
+        .then(if (navigating) Modifier.tvDirectionalFocus(tvShape, focused, inside = true) else Modifier)
+        .then(if (focused && navigating) Modifier.background(colors.textPrimary.copy(alpha = .1f), tvShape) else Modifier)
 }
 
 @Composable

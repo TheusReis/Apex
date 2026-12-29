@@ -42,6 +42,7 @@ const sourcesLabel = document.getElementById("sourcesLabel");
 const episodesLabel = document.getElementById("episodesLabel");
 const submitIntroButton = document.getElementById("submitIntroButton");
 const videoSettingsButton = document.getElementById("videoSettingsButton");
+const tvExit = document.getElementById("tvExit");
 const backButton = document.getElementById("backButton");
 const openingOverlay = document.getElementById("openingOverlay");
 const openingArtwork = document.getElementById("openingArtwork");
@@ -576,7 +577,13 @@ const chromeInteractionSelector = [
 ].join(",");
 
 let nextEpisodeBlockedUntil = 0;
+let exitBlockedUntil = 0;
 const send = (type, value = 0) => {
+  if (type === "back" && state.tvLayout) {
+    const now = performance.now();
+    if (now < exitBlockedUntil) return;
+    exitBlockedUntil = now + 550;
+  }
   if (type === "playNextEpisode") {
     const now = performance.now();
     if (state.searchingNextEpisode || now < nextEpisodeBlockedUntil) return;
@@ -3124,6 +3131,9 @@ const renderChrome = () => {
   }
   syncFullscreenButtons();
   setAttr(backButton, "aria-label", state.closeLabel || "Close player");
+  const exitLabel = /^pt/i.test(state.localeTag) ? "Sair do player" : state.closeLabel || "Close player";
+  setAttr(tvExit, "aria-label", exitLabel);
+  setAttr(tvExit, "title", exitLabel + " (Esc)");
   setAttr(submitIntroButton, "aria-label", state.submitIntroLabel || "Submit Intro");
   setAttr(videoSettingsButton, "aria-label", state.videoSettingsLabel || "Video settings");
   setProgress(positionMs, durationMs, bufferedPositionMs);
@@ -4459,6 +4469,12 @@ brightnessClose.addEventListener("click", () => {
 
 window.nuvioTvPlaybackInput = command => {
   if (!state.tvLayout) return;
+  // Keep scene, menu and credits navigation intact. Only the gamepad hides the transport first.
+  const escape = command === 22;
+  if (escape) {
+    clearSpaceHoldTimerAndStopSpeedBoost();
+    command = 5;
+  }
   const repeated = command === 16 || command === 17;
   if (repeated) command -= 16;
   if (command === 20 || command === 21) {
@@ -4568,7 +4584,7 @@ window.nuvioTvPlaybackInput = command => {
   }
 
   if (command === 5) {
-    if (state.controlsVisible && !state.isEnded && !playbackErrorText()) {
+    if (!escape && state.controlsVisible && !state.isEnded && !playbackErrorText()) {
       if (root.classList.contains("tv-more-open")) {
         tvMoreActions.click();
         tvFocusPlayer(tvMoreActions);
@@ -5123,7 +5139,7 @@ document.addEventListener("keydown", event => {
     if (tvKey !== undefined) {
       event.preventDefault();
       if (tvKey === 5 && event.repeat) return;
-      window.nuvioTvPlaybackInput(event.repeat && tvKey < 2 ? tvKey + 16 : tvKey);
+      window.nuvioTvPlaybackInput(tvKey === 5 ? 22 : event.repeat && tvKey < 2 ? tvKey + 16 : tvKey);
       return;
     }
     if (!tvEndScreen.hidden) return;

@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.nuvio.app.controller.controllerFocusable
+import com.nuvio.app.core.ui.nuvioFocusBorder
 import com.nuvio.app.core.ui.NuvioAsyncImage
 import com.nuvio.app.core.ui.PlatformBackHandler
 import com.nuvio.app.features.party.*
@@ -79,7 +80,7 @@ internal fun RoomAction(label: String, primary: Boolean = false, enabled: Boolea
 
 @Composable
 internal fun RoomInput(value: String, hint: String, change: (String) -> Unit, submit: () -> Unit) {
-    BasicTextField(value, change, Modifier.fillMaxWidth().clip(ProfileFieldShape).background(ProfileControlFill)
+    BasicTextField(value, change, Modifier.fillMaxWidth().nuvioFocusBorder(ProfileFieldShape).clip(ProfileFieldShape).background(ProfileControlFill)
         .padding(horizontal = 15.dp, vertical = 12.dp), singleLine = true,
         cursorBrush = SolidColor(ProfileWhite), textStyle = MaterialTheme.typography.bodyMedium.copy(color = ProfileWhite),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { submit() }),
@@ -215,7 +216,7 @@ private fun Friends(rooms: SocialRooms, party: ActiveParty?, modifier: Modifier,
                 Column(Modifier.weight(1f)) {
                     Text(friend.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyMedium, color = ProfileWhite)
-                    RoomHint(if (rooms.offline) "Indisponível" else info.socialPlayback()?.label ?: when (status) {
+                    RoomHint(if (rooms.offline) "Indisponível" else info.socialPlayback()?.localized()?.label ?: when (status) {
                         "here" -> "Nesta sala"
                         "room" -> "Em outra sala"
                         "watching", "online" -> "Online"
@@ -480,8 +481,8 @@ internal fun SocialRoomPage(back: () -> Unit, watch: (PartyMedia) -> Unit, choos
     val scope = rememberCoroutineScope()
     val open by rememberUpdatedState(watch)
     val entry: @Composable () -> Unit = {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            Box(Modifier.widthIn(max = 560.dp)) {
+        Box(Modifier.fillMaxSize().testTag("quick_session_area"), contentAlignment = Alignment.Center) {
+            Box(Modifier.widthIn(max = 560.dp).testTag("quick_session_card")) {
                 RoomEntry(rooms, state) { code ->
                     scope.launch {
                         val services = rooms?.services

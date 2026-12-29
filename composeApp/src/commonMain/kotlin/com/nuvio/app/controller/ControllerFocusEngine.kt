@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import com.nuvio.app.core.ui.themePalette
 import com.nuvio.app.core.ui.focusRingBrush
+import com.nuvio.app.core.ui.tvDirectionalFocus
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -2724,6 +2725,7 @@ fun Modifier.controllerFocusable(
     scaleOnFocus: Float? = null,
     posterFocus: Boolean = false,
     hideFocusRing: Boolean = false,
+    focusInside: Boolean = false,
     focusBottomInset: Dp = 0.dp,
     selectLabel: String = "Select",
     actionLabel: String? = null,
@@ -2847,7 +2849,12 @@ fun Modifier.controllerFocusable(
     }
 
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
-    val focusBottomInsetPx = with(androidx.compose.ui.platform.LocalDensity.current) { focusBottomInset.toPx() }
+    val libraryInset = if (isFocused && htpc && effectiveZone == ControllerFocusZone.Content &&
+        ControllerManager.screenContext.value.screenType == ControllerScreenType.Library
+    ) TvLibraryHintInset else 0.dp
+    val focusBottomInsetPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+        maxOf(focusBottomInset, libraryInset).toPx()
+    }
     LaunchedEffect(isFocused, focusBottomInsetPx) {
         if (isFocused && !ControllerFocusEngine.alignsFocusedItemToStart(node)) {
             val size = node.layoutCoordinates?.size
@@ -2918,6 +2925,9 @@ fun Modifier.controllerFocusable(
             }
         }
         .zIndex(if (isFocused) 15f else 0f)
+        .then(if (htpc && !hideFocusRing) Modifier.tvDirectionalFocus(
+            shape ?: RoundedCornerShape(cornerRadius), isFocused, inside = focusInside,
+        ) else Modifier)
         .graphicsLayer {
             if (scale != 1f) {
                 scaleX = scale
@@ -2929,19 +2939,7 @@ fun Modifier.controllerFocusable(
         }
         .drawWithContent {
             drawContent()
-            if (htpc) {
-                if (isFocused && !hideFocusRing) {
-                    val stroke = 2.dp.toPx()
-                    if (size.minDimension > stroke) {
-                        val innerSize = Size(size.width - stroke, size.height - stroke)
-                        val outline = (shape ?: RoundedCornerShape(cornerRadius)).createOutline(innerSize, layoutDirection, this)
-                        translate(stroke / 2, stroke / 2) {
-                            drawOutline(outline, color = Color.White, style = Stroke(stroke))
-                        }
-                    }
-                }
-                return@drawWithContent
-            }
+            if (htpc) return@drawWithContent
             if (!posterFocus && sheenProgress > 0.01f) {
                 val sheenShape = shape ?: RoundedCornerShape(cornerRadius)
                 val sheenPath = Path().apply {

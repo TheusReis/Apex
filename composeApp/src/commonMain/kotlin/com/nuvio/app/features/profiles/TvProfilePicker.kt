@@ -1,5 +1,6 @@
 package com.nuvio.app.features.profiles
 
+import com.nuvio.app.core.ui.tvDirectionalFocus
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.PathEffect
@@ -203,9 +204,12 @@ private fun ProfilePickerTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val highlighted = enabled && (hovered || (focused && rememberIsControllerNavigationActive()))
-        Box(Modifier.size(avatarSize + 8.dp), contentAlignment = Alignment.Center) {
-            if (highlighted) Box(Modifier.matchParentSize().border(2.dp, Color(0xFFFF9959), CircleShape))
+        val navigating = rememberIsControllerNavigationActive()
+        val highlighted = enabled && (hovered || (focused && navigating))
+        Box(Modifier.size(avatarSize + 8.dp).then(
+            if (navigating) Modifier.tvDirectionalFocus(CircleShape, enabled && focused) else Modifier
+        ), contentAlignment = Alignment.Center) {
+            if (enabled && hovered && !navigating) Box(Modifier.matchParentSize().border(2.dp, Color(0xFFFF9959), CircleShape))
             if (profile == null) {
                 Box(Modifier.size(avatarSize).background(ProfileWhite.copy(alpha = .04f), CircleShape)
                     .drawBehind {

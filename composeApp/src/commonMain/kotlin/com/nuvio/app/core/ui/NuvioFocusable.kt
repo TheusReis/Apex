@@ -73,10 +73,9 @@ internal fun Modifier.tvFocusAboveHints(): Modifier {
 @Composable
 internal fun Modifier.nuvioFocusBorder(shape: Shape, focused: Boolean): Modifier {
     val navigating = rememberIsControllerNavigationActive()
-    if (!isDesktop || !focused || !navigating) return this
-    return if (LocalDesktopTvMode.current?.enabled == true) {
-        border(2.dp, MaterialTheme.themePalette.focusRingBrush(), shape)
-    } else border(3.dp, MaterialTheme.nuvio.colors.focusRing, shape)
+    if (!isDesktop || !navigating) return this
+    if (LocalDesktopTvMode.current?.enabled == true) return tvDirectionalFocus(shape, focused)
+    return if (focused) border(3.dp, MaterialTheme.nuvio.colors.focusRing, shape) else this
 }
 
 fun Modifier.nuvioFocusBorder(
@@ -86,6 +85,7 @@ fun Modifier.nuvioFocusBorder(
     this
 } else {
     composed {
+        if (LocalDesktopTvMode.current?.enabled == true) return@composed this.tvOwnedFocusRing(shape)
         var focused by remember { mutableStateOf(false) }
         val navigating = rememberIsControllerNavigationActive()
         val tokens = MaterialTheme.nuvio
@@ -93,8 +93,8 @@ fun Modifier.nuvioFocusBorder(
             .onFocusChanged { focused = it.isFocused }
             .then(
                 if (focused && navigating) Modifier.border(
-                    width = if (LocalDesktopTvMode.current?.enabled == true) borderWidth.coerceAtMost(2.dp) else borderWidth,
-                    brush = if (LocalDesktopTvMode.current?.enabled == true) MaterialTheme.themePalette.focusRingBrush() else androidx.compose.ui.graphics.SolidColor(tokens.colors.focusRing),
+                    width = borderWidth,
+                    color = tokens.colors.focusRing,
                     shape = shape,
                 ) else Modifier,
             )

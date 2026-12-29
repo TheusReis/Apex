@@ -551,7 +551,7 @@ private fun MedalShelf(
                 }
                 Column(Modifier.width(width).testTag(focusKey).controllerFocusable(
                     id = focusKey, groupKey = "trophy_shelf_$kind", isDefaultFocus = (individual || kind == TrophyCategory.Films) && index == 0,
-                    posterFocus = true, hideFocusRing = true, focusScale = 1f,
+                    posterFocus = true, hideFocusRing = !individual, focusInside = true, focusScale = 1f,
                     shape = ProfileCardShape,
                     selectLabel = item.name, onFocused = { focus(item.id) }, onSelect = choose,
                     onMoveUp = { verticalMove(-1) }, onMoveDown = { verticalMove(1) }, onMoveLeft = { move(-1) }, onMoveRight = { move(1) },
@@ -560,7 +560,7 @@ private fun MedalShelf(
                 ).clip(ProfileCardShape)
                     .then(if (individual) Modifier.background(ProfilePanelBrush) else Modifier)
                     .background(if (active) ProfileControlFill else Color.Transparent)
-                    .then(if (active) Modifier.border(1.dp, colors.textPrimary.copy(alpha = .42f), ProfileCardShape) else Modifier)
+                    .then(if (active && (!individual || !navigating)) Modifier.border(1.dp, colors.textPrimary.copy(alpha = .42f), ProfileCardShape) else Modifier)
                     .clickable(
                         interactionSource = interactions,
                         indication = LocalIndication.current,

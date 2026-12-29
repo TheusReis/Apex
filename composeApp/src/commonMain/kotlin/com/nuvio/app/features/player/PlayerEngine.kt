@@ -12,6 +12,7 @@ enum class TvPlaybackInput(val code: Int) {
     BrightnessDown(14), BrightnessUp(15),
     HoldLeft(16), HoldRight(17),
     PreviewBack(18), PreviewForward(19), ReleasePreviewBack(20), ReleasePreviewForward(21),
+    Escape(22),
 }
 
 interface PlayerEngineController {

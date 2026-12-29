@@ -3937,6 +3937,38 @@ svg {
 
 /* NuvioTV PlayerControlsOverlay layout, adapted for the native Windows video surface. */
 .action.tv-more, .action.tv-party { display: none; }
+
+.tv-exit { display: none; }
+.player.tv-layout:not(.pip-mode, .modal-open, .tv-episode-ended) .tv-exit {
+  position: absolute;
+  z-index: 24;
+  top: clamp(14px, 3vh, 36px);
+  left: clamp(18px, 3vw, 54px);
+  width: clamp(40px, 4.6vh, 60px);
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid #ffffff30;
+  border-radius: 50%;
+  background: #101115b8;
+  color: white;
+  cursor: pointer;
+  transition: opacity 160ms ease, background 140ms ease;
+}
+.tv-exit svg { width: 54%; height: 54%; pointer-events: none; fill: none; stroke: currentColor; }
+.player.tv-layout .tv-exit:hover, .player.tv-layout .tv-exit:focus-visible {
+  background: #f6f5f3;
+  color: #101115;
+}
+.player.chrome-hidden:not(.opening-active, .error-active) .tv-exit {
+  visibility: hidden;
+  pointer-events: none;
+  opacity: 0;
+}
+.player.tv-layout:not(.chrome-hidden, .pip-mode) .parental-guide {
+  left: calc(clamp(18px, 3vw, 54px) + clamp(40px, 4.6vh, 60px) + 12px);
+}
 .player.tv-layout:not(.pip-mode) .header-actions { display: none; }
 .player.tv-layout :is(#backButton, #openingBackButton, #playbackErrorAction, #episodeBackButton,
   #sourceCloseButton, #chaptersCloseButton, #episodesCloseButton, #episodeStreamsCloseButton,
@@ -4036,8 +4068,9 @@ svg {
   color: white;
 }
 .player.tv-layout :is(.next-episode-card, .skip-prompt):focus-visible {
-  outline: 3px solid white;
-  outline-offset: 3px;
+  outline: 2px solid white;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px #101114;
 }
 .player.tv-layout:not(.pip-mode) .scrub:focus { outline: none; }
 .player.tv-layout:not(.pip-mode) .player-toast-text {
@@ -4452,7 +4485,7 @@ svg {
   & .action-pill .action:is(.focused,:focus-visible) {
     background: var(--theme-accent);
     color: var(--theme-on-accent);
-    box-shadow: 0 0 calc(.46 * var(--unit)) color-mix(in srgb, var(--theme-accent) 23%, transparent);
+    box-shadow: 0 0 0 2px #101114, 0 0 0 4px white, 0 0 0 5px #101114;
     transform: scale(1.04);
   }
   &.modal-open .progress { visibility: hidden; }
@@ -4558,6 +4591,6 @@ svg {
   }
   & .track-row:focus-visible {
     outline: none;
-    box-shadow: inset 0 0 0 2px var(--theme-accent);
+    box-shadow: inset 0 0 0 2px white, inset 0 0 0 4px #101114;
   }
 }

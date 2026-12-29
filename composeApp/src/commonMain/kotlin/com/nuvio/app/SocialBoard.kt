@@ -47,7 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.controller.controllerFocusable
-import com.nuvio.app.core.format.formatCompactReleaseDate
+import androidx.compose.ui.draw.rotate
 import com.nuvio.app.core.ui.NuvioAsyncImage
 import com.nuvio.app.core.ui.NuvioDropdownChip
 import com.nuvio.app.core.ui.NuvioDropdownOption
@@ -162,12 +162,12 @@ internal fun SocialBoard(
     apexWatching: Map<String, SocialPlayback> = emptyMap(),
 ) {
     val liveByPerson = linkedMapOf<String, LiveActivity>()
-    watching.forEach { liveByPerson[it.person.lowercase()] = LiveActivity(it.person, it, it.name, "Assistindo a ${it.name}") }
+    watching.forEach { liveByPerson[it.person.lowercase()] = LiveActivity(it.person, it) }
     apexWatching.forEach { (slug, playback) ->
         val artwork = playback.media.takeIf { it.isNotBlank() }?.let {
             SocialEvent(slug, "", "Assistindo agora", playback.title, it, if (playback.series) "series" else "movie")
         }
-        liveByPerson[slug.lowercase()] = LiveActivity(slug, artwork, playback.label)
+        liveByPerson[slug.lowercase()] = LiveActivity(slug, artwork, playback)
     }
     val live = liveByPerson.values.toList()
     fun person(slug: String) = directory[slug] ?: SocialPerson(slug, "", "")
@@ -355,7 +355,7 @@ private fun SocialFriendCard(
                     }
                 }
                 SocialCaption("@${person.slug}")
-                if (watching != null) SocialCaption(watching.friendLabel)
+                if (watching != null) SocialCaption(watching.playback?.localized()?.label ?: "Assistindo a ${watching.event?.displayTitle().orEmpty()}")
             }
         }
         Box(
@@ -367,7 +367,7 @@ private fun SocialFriendCard(
     }
 }
 
-private data class LiveActivity(val slug: String, val event: SocialEvent?, val label: String, val friendLabel: String = label)
+private data class LiveActivity(val slug: String, val event: SocialEvent?, val playback: SocialPlayback? = null)
 
 @Composable
 private fun SocialWatching(rows: List<LiveActivity>, person: (String) -> SocialPerson, onPerson: (String) -> Unit) {
@@ -384,7 +384,7 @@ private fun SocialWatching(rows: List<LiveActivity>, person: (String) -> SocialP
             val interactions = remember(author.slug) { MutableInteractionSource() }
             val hovered by interactions.collectIsHoveredAsState()
             val highlight by animateFloatAsState(if (hovered) .065f else 0f, tween(130))
-            Row(Modifier.fillMaxWidth().height(56.dp).padding(vertical = 3.dp)
+            Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(vertical = 6.dp)
                 .controllerFocusable(id = "social_live_${author.slug}",
                     shape = ProfileCardShape, selectLabel = author.displayName, onSelect = open)
                 .clip(ProfileCardShape).background(Color.White.copy(alpha = highlight))
@@ -393,8 +393,15 @@ private fun SocialWatching(rows: List<LiveActivity>, person: (String) -> SocialP
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SocialAvatar(author, 32.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    SocialTitle(author.displayName)
-                    SocialCaption(activity.label)
+                    val current = activity.playback?.localized()
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(author.displayName, Modifier.weight(1f, fill = false), color = ProfileWhite,
+                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (current?.paused == true) SocialCaption("Pausado")
+                    }
+                    Text(current?.title ?: activity.event?.displayTitle().orEmpty(), color = ProfileMuted,
+                        style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 activity.event?.let { SocialArtwork(it, 58.dp) }
             }
@@ -411,58 +418,84 @@ private fun SocialActivityCard(
     onTitle: (String, String, String) -> Unit,
 ) {
     val id = event.feedKey()
-    var expanded by remember(id) { mutableStateOf(false) }
+    var expanded by androidx.compose.runtime.saveable.rememberSaveable(id) { mutableStateOf(false) }
+    val count = event.items.size
+    val batch = count > 1
     val openPerson = { onPerson(person.slug) }
-    fun openTitle(item: SocialEvent) {
-        if (item.type == "medal") onPerson(item.person) else onTitle(item.type, item.id, item.name)
+    fun openTitle(item: SocialEvent, title: String) {
+        if (item.type == "medal") onPerson(item.person) else onTitle(item.type, item.id, title)
     }
+    val heading = if (batch) when (event.kind) {
+        "Lista" -> "${person.displayName} adicionou $count títulos à lista"
+        "Conquista" -> "${person.displayName} ganhou $count conquistas"
+        else -> "${person.displayName} · $count atividades"
+    } else event.displayTitle()
+    val action = when {
+        !batch -> heading
+        expanded -> "Recolher atividades"
+        else -> "Expandir atividades"
+    }
+    val open: () -> Unit = { if (batch) expanded = !expanded else openTitle(event, heading) }
     val interactions = remember(id) { MutableInteractionSource() }
     val hovered by interactions.collectIsHoveredAsState()
     val highlight by animateFloatAsState(if (hovered) .065f else 0f, tween(130))
-    val open = { openTitle(event) }
-    Column(Modifier.fillMaxWidth().socialCard()
-        .background(Color.White.copy(alpha = highlight), ProfileCardShape)
-        .clickable(interactionSource = interactions, indication = null, onClickLabel = event.name, onClick = open)
-        .padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxWidth().socialCard()) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 84.dp)
+            .background(Color.White.copy(alpha = highlight))
+            .clickable(interactionSource = interactions, indication = null, onClickLabel = action, onClick = open)
+            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             SocialAvatar(person, 46.dp, Modifier.controllerFocusable(id = "social_actor_$id", shape = CircleShape,
                 selectLabel = person.displayName, onSelect = openPerson)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
                     onClickLabel = "Abrir perfil", onClick = openPerson))
             Row(Modifier.weight(1f).controllerFocusable(id = "social_event_$id", shape = ProfileCardShape,
-                selectLabel = event.name, onSelect = open),
+                focusInside = true, selectLabel = action, onSelect = open)
+                .padding(horizontal = 11.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(1f).heightIn(min = 57.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
-                    val activity = when (event.kind) {
-                        "Conquista" -> "ganhou ${event.note}"
-                        "Assistiu" -> "assistiu a"
-                        "Nota" -> "avaliou"
-                        "Lista" -> "adicionou à lista"
-                        else -> event.kind
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    if (!batch) {
+                        val activity = when (event.kind) {
+                            "Conquista" -> "ganhou ${event.note}"
+                            "Assistiu" -> "assistiu a"
+                            "Nota" -> "avaliou"
+                            "Lista" -> "adicionou à lista"
+                            else -> event.kind
+                        }
+                        SocialCaption("${person.displayName} $activity")
                     }
-                    SocialCaption("${person.displayName} $activity")
-                    SocialTitle(event.name)
-                    val date = event.date.take(10).takeIf { it.length == 10 }?.let(::formatCompactReleaseDate)
-                    val details = listOfNotNull(date, event.note.takeIf { it.isNotBlank() && event.kind != "Conquista" })
+                    SocialTitle(heading, maxLines = 2)
+                    val details = listOfNotNull(socialDate(event.date),
+                        event.note.takeIf { !batch && it.isNotBlank() && event.kind != "Conquista" })
                     if (details.isNotEmpty()) SocialCaption(details.joinToString(" · "))
                 }
-                if (event.items.size > 1) {
-                    ProfileAction("social_group_$id", if (expanded) "Recolher" else "Ver ${event.items.size} atividades") {
-                        expanded = !expanded
-                    }
+                when {
+                    batch -> Icon(Icons.Outlined.ChevronRight,
+                        null, Modifier.size(22.dp).rotate(if (expanded) -90f else 90f), tint = ProfileMuted)
+                    event.type == "medal" -> FeedMedal(event, 64.dp)
+                    wide -> SocialArtwork(event, 114.dp)
                 }
-                if (event.type == "medal") FeedMedal(event, 64.dp)
-                else if (wide && event.items.size <= 1) SocialArtwork(event, 114.dp)
             }
         }
-        if (event.items.size > 1) {
-            if (expanded) event.items.forEachIndexed { index, item ->
-                val label = listOf(item.name, item.episode, item.note).filter { it.isNotBlank() }.distinct().joinToString(" · ")
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (item.type == "medal") FeedMedal(item, 44.dp)
-                    ProfileAction("social_group_${id}_$index", label, trailingIcon = Icons.Outlined.ChevronRight) { openTitle(item) }
+        if (batch && expanded) {
+            event.items.forEachIndexed { index, item ->
+                val title = item.displayTitle()
+                val detail = listOf(item.episode, item.note).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+                val select = { openTitle(item, title) }
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = ProfileWhite.copy(alpha = .07f))
+                Row(Modifier.fillMaxWidth().heightIn(min = 46.dp)
+                    .controllerFocusable(id = "social_group_${id}_$index", shape = ProfileCardShape,
+                        focusInside = true, selectLabel = title, onSelect = select)
+                    .clickable(onClick = select).padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (item.type == "medal") FeedMedal(item, 36.dp)
+                    else Text((index + 1).toString(), Modifier.width(24.dp), style = MaterialTheme.typography.labelMedium, color = ProfileMuted)
+                    Column(Modifier.weight(1f)) {
+                        Text(title, style = MaterialTheme.typography.bodyMedium, color = ProfileWhite,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (detail.isNotBlank()) SocialCaption(detail)
+                    }
+                    Icon(Icons.Outlined.ChevronRight, null, Modifier.size(16.dp), tint = ProfileMuted)
                 }
             }
         }
@@ -522,9 +555,9 @@ private fun SocialArtwork(event: SocialEvent, width: Dp) {
 }
 
 @Composable
-private fun SocialTitle(text: String) {
+private fun SocialTitle(text: String, maxLines: Int = 1) {
     Text(text, color = ProfileWhite, style = MaterialTheme.typography.bodyMedium,
-        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        fontWeight = FontWeight.SemiBold, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable

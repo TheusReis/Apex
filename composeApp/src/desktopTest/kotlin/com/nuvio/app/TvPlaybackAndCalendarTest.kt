@@ -44,7 +44,8 @@ class TvPlaybackAndCalendarTest {
         assertEquals(TvPlaybackInput.PreviewForward, ControllerEvent.ButtonPressed(XboxButton.RT).toTvPlaybackInput())
         assertEquals(TvPlaybackInput.ReleasePreviewBack, ControllerEvent.ButtonReleased(XboxButton.LT).toTvPlaybackInput())
         assertEquals(TvPlaybackInput.ReleasePreviewForward, ControllerEvent.ButtonReleased(XboxButton.RT).toTvPlaybackInput())
-        assertEquals((0..21).toList(), TvPlaybackInput.entries.map { it.code })
+        assertEquals(22, TvPlaybackInput.Escape.code)
+        assertEquals((0..22).toList(), TvPlaybackInput.entries.map { it.code })
     }
 
     @Test

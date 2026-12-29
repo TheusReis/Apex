@@ -344,7 +344,10 @@ class TrophyRoomTest {
             ControllerManager.notifyControllerInput()
             assertTrue(ControllerFocusEngine.requestFocus("trophy_${first.id}", triggerScroll = false))
         }
-        assertEquals(hovered, topEdgeBrightness(card), .02f)
+        // The controller uses a brighter inset outline, while the mouse keeps a thin edge.
+        val focused = card.captureToImage().toPixelMap()
+        assertTrue((1..5).maxOf { focused[focused.width / 2, it].red } > hovered + .25f)
+        assertEquals(resting, topEdgeBrightness(next), .02f)
         assertEquals(liftedMedalCenter, medal.fetchSemanticsNode().boundsInRoot.center.y, 1f)
         compose.runOnIdle { ControllerManager.forceDeactivateController() }
         assertEquals(resting, topEdgeBrightness(card), .02f)

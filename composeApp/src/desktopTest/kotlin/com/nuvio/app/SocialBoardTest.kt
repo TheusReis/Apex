@@ -42,12 +42,14 @@ class SocialBoardTest {
                 }
             }
         }
-        compose.onNodeWithText("Assistindo · Uma série · T2 E5").assertIsDisplayed()
+        compose.onNodeWithText("Uma série · T2 E5").assertIsDisplayed()
+        compose.onNodeWithText("Pausado").assertDoesNotExist()
         compose.onNodeWithText("Bia").performClick()
         assertEquals("bia", visited)
         compose.runOnIdle { title.value = true }
         compose.onNodeWithText("Bia").assertIsDisplayed()
-        compose.onNodeWithText("Pausado · Uma série · T2 E5").assertIsDisplayed()
+        compose.onNodeWithText("Pausado").assertIsDisplayed()
+        compose.onNodeWithText("Uma série · T2 E5").assertIsDisplayed()
         compose.onNodeWithText("No player do Apex").assertDoesNotExist()
         compose.runOnIdle { active.value = false }
         compose.onNodeWithText("Dark").assertIsDisplayed()

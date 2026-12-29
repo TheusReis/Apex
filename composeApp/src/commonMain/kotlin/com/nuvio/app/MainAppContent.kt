@@ -325,6 +325,7 @@ internal fun MainAppContent(
         var selectedPosterActionTarget by remember { mutableStateOf<PosterActionTarget?>(null) }
         var selectedPosterAnchor by remember { mutableStateOf<PosterZoomAnchor?>(null) }
         val posterOverlayHazeState = rememberHazeState()
+        val dockHaze = rememberHazeState()
         var selectedContinueWatchingForActions by remember { mutableStateOf<ContinueWatchingItem?>(null) }
         var selectedContinueWatchingZoomAnchor by remember { mutableStateOf<PosterZoomAnchor?>(null) }
         val libraryDisintegrationRequests = remember { DisintegrationRequestController<String>() }
@@ -1638,7 +1639,6 @@ internal fun MainAppContent(
                     selectHtpcTab(htpcTab.move(step), step)
                     return true
                 }
-                val dockHaze = rememberHazeState()
                 PlatformEscapeShortcut {
                     if (tvModeEnabled && currentRoute != null && currentRoute !is PlayerRoute) {
                         ControllerFocusEngine.handleEvent(
@@ -2728,7 +2728,8 @@ internal fun MainAppContent(
                     .zIndex(20f),
             )
 
-            ControllerMainOverlay(currentRoute, if (htpcOnly && selectedTab == htpcTab.appTab) htpcTab else null)
+            ControllerMainOverlay(currentRoute, if (htpcOnly && selectedTab == htpcTab.appTab) htpcTab else null,
+                hazeState = dockHaze.takeIf { htpcOnly && currentRoute is TabsRoute })
             if (LocalDesktopTvMode.current?.enabled == true && currentRoute !is PlayerRoute &&
                 currentRoute != null && !profileSwitchLoading
             ) {

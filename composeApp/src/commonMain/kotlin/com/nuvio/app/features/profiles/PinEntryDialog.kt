@@ -258,8 +258,8 @@ fun PinEntryDialog(
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
                         .nuvioFocusBorder(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .onFocusChanged { if (it.isFocused) focusedAction = onForgotPin }
                         .clickable(onClick = onForgotPin)
                         .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -353,9 +353,9 @@ private fun PinKeypad(
                         Box(
                             modifier = Modifier
                                 .size(keySize)
+                                .nuvioFocusBorder(shape)
                                 .clip(shape)
                                 .background(fill)
-                                .then(if (tv) Modifier else Modifier.nuvioFocusBorder(shape))
                                 .then(
                                     if (key == "5" && initialFocusRequester != null) {
                                         Modifier.focusRequester(initialFocusRequester)

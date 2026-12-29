@@ -1,5 +1,6 @@
 package com.nuvio.app.features.search
 
+import com.nuvio.app.core.ui.tvDirectionalFocus
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -196,6 +197,9 @@ internal fun TvSearchInput(
     }
     Row(
         modifier = Modifier.size(width, 33.dp * scale)
+            .then(if (com.nuvio.app.controller.rememberIsControllerNavigationActive())
+                Modifier.tvDirectionalFocus(shape, focusedNode == DockSearchInputId ||
+                    (focusedNode == null && hasTextFocus), inside = true) else Modifier)
             .clip(shape)
             .border(.6.dp, if (hasTextFocus || focusedNode == DockSearchInputId) {
                 focusRing.copy(alpha = minOf(focusRing.alpha, .40f))

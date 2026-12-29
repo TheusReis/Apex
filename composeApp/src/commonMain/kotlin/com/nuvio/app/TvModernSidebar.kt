@@ -1,5 +1,6 @@
 package com.nuvio.app
 
+import com.nuvio.app.core.ui.tvDirectionalFocus
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -128,6 +129,26 @@ private fun HtpcTab.focusId(): String = when (this) {
     else -> "tv_sidebar_${name.lowercase()}"
 }
 
+@Composable
+internal fun Modifier.tvDockSurface(hazeState: HazeState? = null): Modifier {
+    val preferences = LocalTvDockConfiguration.current.preferences
+    val visuals = LocalApexVisuals.current
+    val glass = preferences.style == TvDockStyle.Glass
+    val palette = remember(preferences.style) { preferences.style.palette() }
+    val dockRadius = 24.dp
+    val shape = RoundedCornerShape(dockRadius)
+    return this.clip(shape)
+        .then(if (hazeState == null || visuals.solidDock) Modifier else Modifier.hazeEffect(state = hazeState) {
+            backgroundColor = if (preferences.style == TvDockStyle.Frosted) Color(0xFFE8EDF0) else Color(0xFF171619)
+            blurRadius = palette.blur
+            tints = listOf(HazeTint(palette.hazeTint))
+        })
+        .then(if (glass && hazeState == null && !visuals.solidDock) Modifier.background(Color(0x9914171B)) else Modifier)
+        .background(Brush.linearGradient(if (visuals.solidDock) palette.surface.map { it.copy(alpha = 1f) } else palette.surface))
+        .then(if (glass) Modifier.softDockOutline(palette.edge, dockRadius)
+            else Modifier.border(.65.dp, palette.edge, shape))
+}
+
 private fun Modifier.softDockOutline(color: Color, cornerRadius: Dp): Modifier = drawWithCache {
     val radius = minOf(cornerRadius.toPx(), size.width / 2, size.height / 2)
     val sideWidth = .35.dp.toPx()
@@ -200,8 +221,6 @@ internal fun TvModernSidebar(
     val hoverSource = remember { MutableInteractionSource() }
     val hovered by hoverSource.collectIsHoveredAsState()
     var focusedTab by remember { mutableStateOf<HtpcTab?>(null) }
-    val dockRadius = 24.dp
-    val shape = RoundedCornerShape(dockRadius)
     var dockOpen by remember { mutableStateOf(true) }
     var openRequests by remember { mutableIntStateOf(0) }
     val rooms = LocalSocialRooms.current
@@ -302,16 +321,7 @@ internal fun TvModernSidebar(
                     }
                 }
             } else if (open) {
-                val dockSurface = Modifier.clip(shape)
-                    .then(if (hazeState == null || visuals.solidDock) Modifier else Modifier.hazeEffect(state = hazeState) {
-                        backgroundColor = if (preferences.style == TvDockStyle.Frosted) Color(0xFFE8EDF0) else Color(0xFF171619)
-                        blurRadius = palette.blur
-                        tints = listOf(HazeTint(palette.hazeTint))
-                    })
-                    .then(if (glass && hazeState == null && !visuals.solidDock) Modifier.background(Color(0x9914171B)) else Modifier)
-                    .background(Brush.linearGradient(if (visuals.solidDock) palette.surface.map { it.copy(alpha = 1f) } else palette.surface))
-                    .then(if (glass) Modifier.softDockOutline(palette.edge, dockRadius)
-                        else Modifier.border(.65.dp, palette.edge, shape))
+                val dockSurface = Modifier.tvDockSurface(hazeState)
                 @Composable
                 fun DockTab(tab: HtpcTab, modifier: Modifier) {
                     val label = when (tab) {
@@ -339,8 +349,8 @@ internal fun TvModernSidebar(
                                 keyboardFocus = it.isFocused
                                 if (it.isFocused) focusedTab = tab else if (focusedTab == tab) focusedTab = null
                             }
+                            .then(if (navigating) Modifier.tvDirectionalFocus(itemShape, focused, inside = true) else Modifier)
                             .clip(itemShape)
-                            .border(1.dp, if (focused) palette.focus else Color.Transparent, itemShape)
                             .clickable(enabled = !preview, role = Role.Tab, onClick = action)
                             .semantics { selected = active; contentDescription = label },
                         contentAlignment = Alignment.Center,

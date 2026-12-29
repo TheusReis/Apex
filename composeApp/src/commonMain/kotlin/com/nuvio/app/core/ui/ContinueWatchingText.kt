@@ -57,14 +57,25 @@ internal fun rememberContinueWatchingTitle(item: ContinueWatchingItem): String {
 internal fun rememberHomeTitle(id: String, type: String, fallback: String): String {
     if (!isDesktop || Locale.current.language != "pt" || type !in setOf("movie", "series")) return fallback
 
+    return rememberPortugueseTitle(id, type, fallback)
+}
+
+@Composable
+internal fun rememberPortugueseTitle(id: String, type: String, fallback: String): String {
     val settings by TmdbSettingsRepository.uiState.collectAsStateWithLifecycle()
     val key = ContinueWatchingTitleKey(type, id)
     var title by remember(key, settings.apiKey) { mutableStateOf(continueWatchingTitles[key]) }
     ScreenActivityEffect(id, type, settings.apiKey) { active ->
         if (!active || title != null) return@ScreenActivityEffect
-        title = withTimeoutOrNull(5_000) {
-            TmdbMetadataService.fetchPortugueseTitle(id, type, MetaDetailsRepository.peek(type, id)?.imdbId)?.name
-        }?.also { cacheContinueWatchingTitle(key, it) }
+        title = try {
+            withTimeoutOrNull(5_000) {
+                TmdbMetadataService.fetchPortugueseTitle(id, type, MetaDetailsRepository.peek(type, id)?.imdbId)?.name
+            }?.takeIf { it.isNotBlank() }?.also { cacheContinueWatchingTitle(key, it) }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
     }
     return title ?: fallback
 }
