@@ -218,6 +218,12 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
     val pendingEpisode = openingNextEpisode
     val episodeOpening = pendingEpisode ?: nextEpisodeOpeningHandoff
     val failedTvEpisode = failedTvEndEpisode
+    val startupTiming = LocalStartupTiming.current
+    val sharedOpening = com.nuvio.app.LocalSharedPlaybackOpening.current
+    val holdingOpening = sharedOpening?.launch != null
+    if (holdingOpening && (initialLoadCompleted || errorMessage != null || isInPip)) {
+        androidx.compose.runtime.SideEffect { sharedOpening?.launch = null }
+    }
     val openingOverlayWanted = episodeOpening != null && errorMessage == null || playerSettingsUiState.showLoadingOverlay &&
         !initialLoadCompleted &&
         errorMessage == null
@@ -572,7 +578,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         notificationToken = playerNotificationToken,
         party = partyControls,
         badges = playerBadges,
-        showOpeningOverlay = openingOverlayWanted,
+        showOpeningOverlay = openingOverlayWanted && !holdingOpening,
         searchingNextEpisode = pendingEpisode != null,
         openingArtwork = episodeOpening?.thumbnail ?: activeEpisodeThumbnail ?: background ?: poster,
         openingLogo = logo,
@@ -580,7 +586,9 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         openingMessage = if (pendingEpisode != null) {
             stringResource(Res.string.player_next_episode_finding_source)
         } else if (playerSettingsUiState.showPlayerLoadingStatus) {
-            p2pInitialLoadingMessage ?: playerLoadingStatusMessage(
+            p2pInitialLoadingMessage ?: if (isDesktop && !initialLoadCompleted) {
+                stringResource(Res.string.player_loading_preparing)
+            } else playerLoadingStatusMessage(
                 showStatus = true,
                 controllerReady = playerController != null,
                 snapshot = playbackSnapshot,
@@ -701,6 +709,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         val resolvedAutoEngine = resolvedAutoEngineState.value
 
         if (renderPlayerSurface) {
+            val overLimit = stringResource(Res.string.smart_stream_over_limit)
+            val invalidSource = stringResource(Res.string.player_error_source_invalid_content, "clip")
             val surfaceSource = currentPlayerSurfaceSource
             val sourceAvailable = surfaceSource != null
             // Torrent effects use the logical source URL after it resolves to local HTTP.
@@ -714,7 +724,13 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 clearKeys = surfaceSource?.clearKeys,
                 externalSubtitles = surfaceSource?.externalSubtitles.orEmpty(),
                 streamType = surfaceSource?.streamType,
-                modifier = if (showDesktopStartupError) Modifier.size(1.dp) else videoModifier,
+                // A heavyweight Windows canvas always covers Compose. Keep a live
+                // peer above the 1px initialization threshold until video is ready.
+                modifier = when {
+                    showDesktopStartupError -> Modifier.size(1.dp)
+                    holdingOpening -> Modifier.align(Alignment.BottomEnd).size(4.dp)
+                    else -> videoModifier
+                },
                 playWhenReady = shouldPlay && sourceAvailable,
                 initialPositionMs = surfaceSource?.initialPositionMs,
                 initialPositionRequestKey = surfaceSource?.initialPositionRequestKey,
@@ -743,10 +759,32 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     playerControllerSourceUrl = controllerSourceUrl
                 },
                 onSnapshot = { snapshot ->
+                    if (controllerSourceUrl != null && controllerSourceUrl != activeSourceUrl) return@PlatformPlayerSurface
+                    if ("clip-addon:$activeProviderAddonId" in sourceFallbackTriedKeys &&
+                        activeSourceUrl == autoSelectedSourceUrl && (sourceFallbackJob?.isActive == true || errorMessage != null)
+                    ) return@PlatformPlayerSurface
+                    if (!snapshot.isLoading && rejectProviderClip(snapshot.durationMs, invalidSource)) {
+                        return@PlatformPlayerSurface
+                    }
+                    if (!snapshot.isLoading && rejectOversizedSource(snapshot, overLimit)) return@PlatformPlayerSurface
                     val wasEnded = playbackSnapshotKey == activePlaybackKey && playbackSnapshot.isEnded
                     if (!updatePlaybackSnapshot(snapshot)) return@PlatformPlayerSurface
+                    if (snapshot.isPlaying && !snapshot.isLoading && snapshot.durationMs > 30_000L &&
+                        activeSourceUrl == autoSelectedSourceUrl && snapshot.videoWidth > 0 && snapshot.videoHeight > 0
+                    ) {
+                        com.nuvio.app.features.streams.SmartStreamRanking.recordSize(
+                            activeSourceUrl, snapshot.videoWidth, snapshot.videoHeight,
+                        )
+                    }
+                    startupTiming?.onPlayback(snapshot, sourceFallbackAttempts)
                     refreshAudioTracksIfChanged()
                     if (!snapshot.isLoading) {
+                        if (!initialLoadCompleted && activeSourceUrl == autoSelectedSourceUrl) {
+                            playerControlsLog.i {
+                                "Auto playback ready provider=$activeProviderName durationMs=${snapshot.durationMs} " +
+                                    "size=${snapshot.videoWidth}x${snapshot.videoHeight} attempts=$sourceFallbackAttempts"
+                            }
+                        }
                         initialLoadCompleted = true
                         if (nextEpisodeOpeningHandoff?.videoId == activeVideoId) nextEpisodeOpeningHandoff = null
                     }
@@ -761,6 +799,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     }
                 },
                 onError = { message ->
+                    if (controllerSourceUrl != null && controllerSourceUrl != activeSourceUrl) return@PlatformPlayerSurface
                     if (message != null && tryRefreshExpiredLinkAfterError(message)) {
                         return@PlatformPlayerSurface
                     }

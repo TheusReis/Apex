@@ -96,6 +96,19 @@ internal fun CinemaCollectionScreen(route: CinemaCollectionRoute, onBack: () -> 
             }
         }
         val displayed = remember(collection, translation) { collection.withEpisodeTitles(translation) }
+        val settingsState by remember {
+            com.nuvio.app.features.player.PlayerSettingsRepository.ensureLoaded()
+            com.nuvio.app.features.player.PlayerSettingsRepository.uiState
+        }.collectAsStateWithLifecycle()
+        val primary = collection.remaining.firstOrNull() ?: collection.watched.minByOrNull { it.releaseDate.orEmpty() }
+        LaunchedEffect(active, series, primary, settingsState.streamAutoPlayMode) {
+            if (primary == null || settingsState.streamAutoPlayMode != com.nuvio.app.features.streams.StreamAutoPlayMode.SMART_QUALITY) return@LaunchedEffect
+            kotlinx.coroutines.delay(400)
+            val request = resolveCollectionTarget(primary, series)
+            com.nuvio.app.features.streams.StreamsRepository.prefetch(
+                active, request.type, request.video, request.season, request.number,
+            )
+        }
         CinemaCollectionContent(displayed, onBack) { onFilm(it, series) }
     } else {
         val message = when {

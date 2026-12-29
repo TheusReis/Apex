@@ -85,7 +85,10 @@ internal fun PlayerDestination(
         launch.videoId?.let { ResumePromptRepository.markPlayerEntered(it) }
     }
     val routeActive = remember(navController, route) { { navController.currentRoute == route } }
-    CompositionLocalProvider(LocalPlayerRouteActive provides routeActive) {
+    CompositionLocalProvider(
+        LocalPlayerRouteActive provides routeActive,
+        com.nuvio.app.features.player.LocalStartupTiming provides launch.startupTiming,
+    ) {
         PlayerScreen(
             profileId = launch.profileId,
             title = launch.title,

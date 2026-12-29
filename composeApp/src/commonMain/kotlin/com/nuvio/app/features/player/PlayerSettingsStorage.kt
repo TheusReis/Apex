@@ -135,6 +135,8 @@ internal expect object PlayerSettingsStorage {
     fun saveBackBufferDurationMs(value: Int)
     fun loadTargetBufferSizeMb(): Int?
     fun saveTargetBufferSizeMb(value: Int)
+    fun loadMaxAutoResolution(): Int?
+    fun saveMaxAutoResolution(value: Int)
     fun loadStreamAutoPlayMode(): String?
     fun saveStreamAutoPlayMode(mode: String)
     fun loadStreamAutoPlaySource(): String?

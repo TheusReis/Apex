@@ -6,6 +6,7 @@ import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.debrid.DirectDebridPlayableResult
 import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
+import com.nuvio.app.features.streams.StreamAutoPlayMode
 import com.nuvio.app.features.streams.StreamAutoPlaySelector
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.streams.StreamItem
@@ -19,6 +20,48 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+// A provider can return a playable warning clip with HTTP 200. Reject it before
+// publishing any snapshot so it cannot advance the episode or overwrite a resume point.
+internal fun PlayerScreenRuntime.rejectProviderClip(durationMs: Long, message: String): Boolean {
+    if (durationMs !in 1L..30_000L || (contentType ?: parentMetaType) !in listOf("movie", "series")) return false
+    if (playerSettingsUiState.streamAutoPlayMode != StreamAutoPlayMode.SMART_QUALITY ||
+        activeSourceUrl.isBlank() || activeSourceUrl != autoSelectedSourceUrl) return false
+    if (playbackSnapshotKey == activePlaybackKey && playbackSnapshot.durationMs > 30_000L) return false
+    if (sourceFallbackJob?.isActive == true || errorMessage != null) return true
+    initialLoadCompleted = false
+    activeProviderAddonId?.let { sourceFallbackTriedKeys.add("clip-addon:$it") }
+    log.i { "Ignoring short automatic source (${durationMs}ms), excluding its add-on for this playback" }
+    if (!tryFallbackToNextSourceAfterError(message)) {
+        errorMessage = message
+        controlsVisible = !playerControlsLocked
+    }
+    playerController?.pause()
+    return true
+}
+
+// Check once at startup. Never interrupt a playing film when settings change.
+internal fun PlayerScreenRuntime.rejectOversizedSource(snapshot: PlayerPlaybackSnapshot, message: String): Boolean {
+    val url = activeSourceUrl
+    if (url.isBlank() || url != autoSelectedSourceUrl) return false
+    if ("oversized:$url" in sourceFallbackTriedKeys) return true
+    if (initialLoadCompleted && playbackSnapshot.videoWidth > 0 && playbackSnapshot.videoHeight > 0) return false
+    if (snapshot.videoWidth <= 0 || snapshot.videoHeight <= 0) return false
+    val limit = playerSettingsUiState.maxAutoResolution
+    if (!com.nuvio.app.features.streams.SmartStreamRanking.exceedsLimit(snapshot.videoWidth, snapshot.videoHeight, limit)) return false
+    if (sourceFallbackJob?.isActive == true) return true
+    com.nuvio.app.features.streams.SmartStreamRanking.recordSize(url, snapshot.videoWidth, snapshot.videoHeight)
+    sourceFallbackTriedKeys.add("oversized:$url")
+    initialLoadCompleted = false
+    log.i { "Above automatic resolution limit provider=$activeProviderName limit=$limit size=" +
+        snapshot.videoWidth + "x" + snapshot.videoHeight }
+    playerController?.pause()
+    if (!tryFallbackToNextSourceAfterError(message)) {
+        errorMessage = message
+        controlsVisible = !playerControlsLocked
+    }
+    return true
+}
+
 internal fun canTimeOutAutoSource(settings: PlayerSettingsUiState, url: String, autoUrl: String?): Boolean =
     settings.streamAutoPlayFallbackActive && url.isNotBlank() && url == autoUrl
 
@@ -26,8 +69,10 @@ internal suspend fun PlayerScreenRuntime.awaitSourceDeadline(timeoutMs: Long): B
     val url = activeSourceUrl
     val video = activeVideoId
     delay(timeoutMs)
-    return !initialLoadCompleted && errorMessage == null && activeSourceUrl == url && activeVideoId == video &&
+    val expired = !initialLoadCompleted && errorMessage == null && activeSourceUrl == url && activeVideoId == video &&
         (!isWindows || canTimeOutAutoSource(playerSettingsUiState, url, autoSelectedSourceUrl))
+    if (expired) log.i { "Startup timeout provider=$activeProviderName timeoutMs=$timeoutMs" }
+    return expired
 }
 
 // For direct streams the candidate identity is the URL itself. Check before recording it.
@@ -51,8 +96,8 @@ internal fun PlayerScreenRuntime.playReplacementSource(stream: StreamItem, url: 
         saveDirectStreamForReuse(stream, url, videoId, activeSeasonNumber, activeEpisodeNumber)
     }
     if (activeSourceUrl == autoSelectedSourceUrl) autoSelectedSourceUrl = url
-    if (initialLoadCompleted) {
-        activeInitialPositionMs = playbackSnapshot.positionMs.coerceAtLeast(0L)
+    if (initialLoadCompleted && playbackSnapshot.positionMs > 0L) {
+        activeInitialPositionMs = playbackSnapshot.positionMs
         activeInitialProgressFraction = null
     }
     flushWatchProgress()
@@ -130,7 +175,7 @@ internal fun PlayerScreenRuntime.tryNextUsenetReleaseAfterError(message: String?
 }
 
 /**
- * When the auto-selected source fails before playback starts, quietly plays the next source that
+ * When the auto-selected source fails, quietly plays the next source that
  * auto source selection would pick, up to the configured number of further sources. It never
  * applies to a source the user picked, and it excludes the engine switch on error.
  *
@@ -141,7 +186,8 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: Stri
     val settings = playerSettingsUiState
     if (!settings.streamAutoPlayFallbackActive) return false
     if (!isIos && !isDesktop && settings.autoSwitchPlaybackEngineOnError) return false
-    if (initialLoadCompleted) return false
+    val started = initialLoadCompleted
+    if (started && (message == null || settings.streamAutoPlayMode != StreamAutoPlayMode.SMART_QUALITY)) return false
     val failedUrl = activeSourceUrl
     if (failedUrl.isBlank() || failedUrl != autoSelectedSourceUrl) return false
     if (sourceFallbackAttempts >= settings.streamAutoPlayFallbackMaxSources) return false
@@ -151,12 +197,15 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: Stri
     activeSourceIdentityKey?.let(sourceFallbackTriedKeys::add)
     activeStream?.playerSourceIdentityKey()?.let(sourceFallbackTriedKeys::add)
     val failedInfoHash = activeStream?.p2pInfoHash ?: currentStreamInfoHash
-    val failedAddonId = activeProviderAddonId
+    val failedAddonId = activeProviderAddonId ?: activeStream?.addonId
+    if (settings.streamAutoPlayMode == StreamAutoPlayMode.SMART_QUALITY && !failedAddonId.isNullOrBlank()) {
+        sourceFallbackTriedKeys.add("failed-addon:$failedAddonId")
+    }
     val season = activeSeasonNumber
     val episode = activeEpisodeNumber
     errorMessage = null
 
-    fun stillOpening() = !initialLoadCompleted && activeVideoId == videoId && activeSourceUrl == failedUrl &&
+    fun stillOpening() = initialLoadCompleted == started && activeVideoId == videoId && activeSourceUrl == failedUrl &&
         canTimeOutAutoSource(playerSettingsUiState, failedUrl, autoSelectedSourceUrl)
 
     sourceFallbackJob = scope.launch {
@@ -180,7 +229,11 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: Stri
                     failedAddonId = failedAddonId,
                     failedInfoHash = failedInfoHash,
                 )
-                if (next == null) {
+                // The shared results can arrive one group at a time. Give other
+                // providers a chance to populate before retrying the failed one.
+                val waitingForAlternative = settings.streamAutoPlayMode == StreamAutoPlayMode.SMART_QUALITY &&
+                    next != null && next.addonId == failedAddonId && state.isAnyLoading && polls < 2
+                if (next == null || waitingForAlternative) {
                     val searchDone = state.emptyStateReason != null || (!state.isAnyLoading && state.groups.isNotEmpty())
                     if (searchDone || polls >= SOURCE_FALLBACK_POLL_COUNT) break
                     delay(SOURCE_FALLBACK_POLL_INTERVAL_MS)
@@ -206,10 +259,13 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: Stri
                 if (!stillOpening()) return@launch
                 val url = playable?.playableDirectUrl
                 if (!recordFallbackAttempt(next, url) || playable == null || url.isNullOrBlank()) {
+                    if (settings.streamAutoPlayMode == StreamAutoPlayMode.SMART_QUALITY) {
+                        sourceFallbackTriedKeys.add("failed-addon:${next.addonId}")
+                    }
                     log.d { "Fallback source from ${next.addonName} has no playable link, trying the next one" }
                     continue
                 }
-                log.i { "Source failed to start, falling back to ${playable.streamLabel} from ${playable.addonName}" }
+                log.i { "Source failed, falling back to ${playable.streamLabel} from ${playable.addonName}" }
                 playReplacementSource(playable, url, videoId)
                 return@launch
             }
@@ -242,12 +298,14 @@ internal fun nextSourceFallbackCandidate(
 ): StreamItem? {
     val untried = streams.filterNot { stream ->
         val key = stream.playerSourceIdentityKey()
-        (key != null && key in triedKeys) ||
+        "clip-addon:${stream.addonId}" in triedKeys ||
+            (key != null && key in triedKeys) ||
             stream.playableDirectUrl?.let { "url:$it" in triedKeys } == true ||
             (failedInfoHash != null && stream.addonId == failedAddonId &&
                 stream.p2pInfoHash.equals(failedInfoHash, ignoreCase = true))
     }
-    return StreamAutoPlaySelector.evaluateAutoPlayStream(
+    val ready = StreamAutoPlaySelector.evaluateAutoPlayStream(
+        maxAutoResolution = settings.maxAutoResolution,
         streams = untried,
         mode = settings.streamAutoPlayMode,
         regexPattern = settings.streamAutoPlayRegex,
@@ -257,5 +315,9 @@ internal fun nextSourceFallbackCandidate(
         selectedPlugins = settings.streamAutoPlaySelectedPlugins,
         debridEnabled = debridEnabled,
         activeResolverProviderId = activeResolverProviderId,
-    ).readyStreams.firstOrNull()
+    ).readyStreams
+    if (settings.streamAutoPlayMode != StreamAutoPlayMode.SMART_QUALITY) return ready.firstOrNull()
+    return ready.firstOrNull { it.addonId != failedAddonId && "failed-addon:${it.addonId}" !in triedKeys }
+        ?: ready.firstOrNull { it.addonId != failedAddonId }
+        ?: ready.firstOrNull()
 }

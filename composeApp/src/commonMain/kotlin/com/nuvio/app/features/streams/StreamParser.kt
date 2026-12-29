@@ -42,6 +42,13 @@ object StreamParser {
                 ?.toProxyHeaders()
             StreamItem(
                 name = obj.string("name"),
+                qualityHints = listOfNotNull(obj, hintsObj).flatMap { fields ->
+                    listOf("resolution", "quality", "hdr", "videoResolution", "filename").mapNotNull { key ->
+                        (fields[key] as? JsonPrimitive)?.contentOrNull
+                    } + listOfNotNull(fields.int("width")?.let { width ->
+                        fields.int("height")?.let { height -> "$width×$height" }
+                    })
+                }.joinToString(" ").ifBlank { null },
                 title = obj.string("title"),
                 description = obj.string("description") ?: obj.string("title"),
                 url = url,
@@ -75,7 +82,7 @@ object StreamParser {
         this[name]?.jsonPrimitive?.contentOrNull
 
     private fun JsonObject.int(name: String): Int? =
-        this[name]?.jsonPrimitive?.let { primitive ->
+        (this[name] as? JsonPrimitive)?.let { primitive ->
             primitive.intOrNull ?: primitive.contentOrNull?.toIntOrNull()
         }
 

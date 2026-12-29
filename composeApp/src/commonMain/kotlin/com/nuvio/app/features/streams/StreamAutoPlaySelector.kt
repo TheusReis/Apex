@@ -52,6 +52,7 @@ object StreamAutoPlaySelector {
         bingeGroupOnly: Boolean = false,
         debridEnabled: Boolean = true,
         activeResolverProviderId: String? = null,
+        maxAutoResolution: Int = 2160,
     ): StreamItem? =
         evaluateAutoPlayStream(
             streams = streams,
@@ -66,6 +67,7 @@ object StreamAutoPlaySelector {
             bingeGroupOnly = bingeGroupOnly,
             debridEnabled = debridEnabled,
             activeResolverProviderId = activeResolverProviderId,
+            maxAutoResolution = maxAutoResolution,
         ).stream
 
     fun evaluateAutoPlayStream(
@@ -81,6 +83,7 @@ object StreamAutoPlaySelector {
         bingeGroupOnly: Boolean = false,
         debridEnabled: Boolean = true,
         activeResolverProviderId: String? = null,
+        maxAutoResolution: Int = 2160,
     ): StreamAutoPlayEvaluation {
         if (streams.isEmpty()) return StreamAutoPlayEvaluation()
 
@@ -90,6 +93,7 @@ object StreamAutoPlaySelector {
             StreamAutoPlaySource.ENABLED_PLUGINS_ONLY -> streams.filter { it.addonName !in installedAddonNames }
         }
         val scoped = sourceScopedStreams.filter { stream ->
+            if (mode != StreamAutoPlayMode.MANUAL && !SmartStreamRanking.withinLimit(stream, maxAutoResolution)) return@filter false
             val isAddonStream = stream.addonName in installedAddonNames
             if (stream.serverTarget != null) {
                 true
@@ -191,11 +195,18 @@ object StreamAutoPlaySelector {
                 .filterNot { it == preferredStream }
                 .forEach(::add)
         }
-        val selected = readyStreams.firstOrNull()
+        // Keep the add-on's own language/release order. Compare the top playable
+        // release from each provider, retaining the rest for failures.
+        val ordered = if (mode == StreamAutoPlayMode.SMART_QUALITY && preferredStream == null) {
+            val ready = readyStreams.toHashSet()
+            val (regular, suspect) = scoped.filter { it in ready }.partition { SmartStreamRanking.tier(it) >= 0 }
+            qualityRounds(regular + suspect).flatten()
+        } else readyStreams
+        val selected = ordered.firstOrNull()
         if (selected != null) {
             return StreamAutoPlayEvaluation(
                 stream = selected,
-                readyStreams = readyStreams,
+                readyStreams = ordered,
             )
         }
 

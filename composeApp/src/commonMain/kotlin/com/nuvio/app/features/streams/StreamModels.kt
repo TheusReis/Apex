@@ -50,6 +50,7 @@ data class StreamItem(
      */
     val usenetSeason: Int? = null,
     val usenetEpisode: Int? = null,
+    val qualityHints: String? = null,
 ) {
     val streamLabel: String
         get() = name?.takeIf { it.isNotBlank() } ?: "Stream"
@@ -349,6 +350,7 @@ data class StreamsUiState(
     val isAnyLoading: Boolean = false,
     val emptyStateReason: StreamsEmptyStateReason? = null,
     val autoPlayStream: StreamItem? = null,
+    val qualitySelectionMs: Long? = null,
     val autoPlayCandidates: List<StreamItem> = emptyList(),
     val isDirectAutoPlayFlow: Boolean = false,
     val showDirectAutoPlayOverlay: Boolean = false,

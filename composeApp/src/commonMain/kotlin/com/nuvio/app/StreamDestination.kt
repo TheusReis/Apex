@@ -381,6 +381,7 @@ internal fun StreamDestination(
                     contentLanguage = resolveLaunchContentLanguage(cached.contentLanguage),
                     sourceFilename = prepared.behaviorHints.filename,
                     stream = prepared,
+                    startupTiming = launch.clicked?.let { com.nuvio.app.features.player.StartupTiming(it) },
                     sourceAutoSelected = true,
                 )
                 if (playerSettings.externalPlayerEnabled) {
@@ -477,6 +478,7 @@ internal fun StreamDestination(
                     ),
                 ),
                 sourceFromLinkCache = true,
+                startupTiming = launch.clicked?.let { com.nuvio.app.features.player.StartupTiming(it) },
                 sourceAutoSelected = true,
             )
             if (externalPlayerSupported && playerSettings.externalPlayerEnabled && cached.clearKeys == null) {
@@ -514,7 +516,14 @@ internal fun StreamDestination(
         settings = playerSettings,
         manualSelection = launch.manualSelection,
     )
-    SideEffect { onLandscapeLoadingChanged(useLandscapeLoading) }
+    val sharedOpening = LocalSharedPlaybackOpening.current
+    SideEffect {
+        onLandscapeLoadingChanged(useLandscapeLoading)
+        if (isRouteActive && sharedOpening != null) {
+            sharedOpening.launch = launch.takeIf { showLoadingScreen && !launch.manualSelection }
+        }
+    }
+    val renderLocalLoading = sharedOpening == null || launch.manualSelection
 
     // With prefetching on, the first Usenet release opens once per search while the list is read.
     // Play claims that session; leaving the screen or the app drops it. Auto-play opens its own pick.
@@ -555,6 +564,7 @@ internal fun StreamDestination(
         if (autoPlayHandled) return@LaunchedEffect
         if (streamsUiState.requestToken != expectedStreamsRequestToken) return@LaunchedEffect
         val selectedStream = streamsUiState.autoPlayStream ?: return@LaunchedEffect
+        val selectedMs = launch.clicked?.elapsedNow()?.inWholeMilliseconds
         fun skipFailedSource(): Boolean {
             selectedStream.playerSourceIdentityKey()?.let(failedSourceKeys::add)
             return StreamsRepository.skipAutoPlayStream(selectedStream)
@@ -715,6 +725,7 @@ internal fun StreamDestination(
             contentLanguage = resolveLaunchContentLanguage(),
             sourceFilename = stream.behaviorHints.filename,
             stream = stream,
+            startupTiming = launch.clicked?.let { com.nuvio.app.features.player.StartupTiming(it, selectedMs, streamsUiState.qualitySelectionMs) },
             sourceAutoSelected = true,
             failedSourceKeys = failedSourceKeys.toSet(),
         )
@@ -734,6 +745,7 @@ internal fun StreamDestination(
     }
 
     if (!hasResolvedVideoId) {
+        if (showLoadingScreen && !renderLocalLoading) return
         if (showLoadingScreen) {
             StreamLoadingScreen(
                 launch = launch,
@@ -1099,7 +1111,7 @@ internal fun StreamDestination(
                 },
             )
         }
-        if (showLoadingScreen) {
+        if (showLoadingScreen && renderLocalLoading) {
             StreamLoadingScreen(
                 launch = launch,
                 state = streamsUiState.takeIf { it.requestToken == expectedStreamsRequestToken } ?: StreamsUiState(),

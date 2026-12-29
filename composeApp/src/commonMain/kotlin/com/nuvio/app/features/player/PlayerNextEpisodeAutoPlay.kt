@@ -13,6 +13,7 @@ import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.player.skip.NextEpisodeInfo
 import com.nuvio.app.features.player.skip.PlayerNextEpisodeRules
 import com.nuvio.app.features.streams.StreamAutoPlayMode
+import com.nuvio.app.features.streams.raceQuality
 import com.nuvio.app.features.streams.StreamAutoPlaySelector
 import com.nuvio.app.features.streams.StreamAutoPlaySource
 import com.nuvio.app.features.streams.StreamItem
@@ -23,6 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -193,7 +195,7 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
     } else {
         settings.streamAutoPlayRegex
     }
-    val preferredBingeGroup = if (settings.streamAutoPlayPreferBingeGroup) {
+    val preferredBingeGroup = if (settings.streamAutoPlayPreferBingeGroup && effectiveMode != StreamAutoPlayMode.SMART_QUALITY) {
         currentStreamBingeGroup
     } else {
         null
@@ -249,8 +251,9 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
             settleAutoSelect()
         }
 
-        fun trySelectStream(streams: List<StreamItem>): StreamItem? =
-            StreamAutoPlaySelector.selectAutoPlayStream(
+        fun evaluateStreams(streams: List<StreamItem>) =
+            StreamAutoPlaySelector.evaluateAutoPlayStream(
+                maxAutoResolution = settings.maxAutoResolution,
                 streams = streams,
                 mode = effectiveMode,
                 regexPattern = effectiveRegex,
@@ -265,9 +268,12 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
                 activeResolverProviderId = debridSettings.activeResolverProviderId,
             )
 
+        fun trySelectStream(streams: List<StreamItem>) = evaluateStreams(streams).stream
+
         fun tryBingeGroupOnly(streams: List<StreamItem>): StreamItem? {
             if (preferredBingeGroup == null || !settings.streamAutoPlayPreferBingeGroup) return null
             return StreamAutoPlaySelector.selectAutoPlayStream(
+                maxAutoResolution = settings.maxAutoResolution,
                 streams = streams,
                 mode = effectiveMode,
                 regexPattern = effectiveRegex,
@@ -322,6 +328,16 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
         // A debrid result that cannot be played (expired, no longer cached, a failed resolve) moves
         // on to the next source auto selection would pick when falling back is on, the way the
         // stream screen does. Only the last failure is shown.
+        if (selectedStream != null && effectiveMode == StreamAutoPlayMode.SMART_QUALITY) {
+            val states = PlayerStreamsRepository.episodeStreamsState
+            val current = states.value
+            selectedStream = evaluateStreams(current.groups.flatMap { it.streams }).raceQuality(
+                nextVideo.season, nextVideo.episode,
+                updates = if (!current.isAnyLoading) null else states.map { state ->
+                    evaluateStreams(state.groups.flatMap { it.streams })
+                },
+            ).stream ?: selectedStream
+        }
         val resolveRun = selectedStream?.let { stream ->
             resolveWithSourceFallback<StreamItem, DirectDebridPlayableResult>(
                 first = stream,

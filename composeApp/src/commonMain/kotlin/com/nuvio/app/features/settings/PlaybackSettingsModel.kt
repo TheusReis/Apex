@@ -22,7 +22,7 @@ internal enum class PlaybackSection(
 }
 
 internal val apexPlaybackSections = listOf(
-    PlaybackSection.SkipSegments, PlaybackSection.Audio, PlaybackSection.Subtitles,
+    PlaybackSection.StreamSelection, PlaybackSection.SkipSegments, PlaybackSection.Audio, PlaybackSection.Subtitles,
     PlaybackSection.Video, PlaybackSection.P2p,
 )
 

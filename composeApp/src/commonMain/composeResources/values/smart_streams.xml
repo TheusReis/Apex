@@ -1,8 +1,11 @@
 <resources>
     <string name="smart_stream_balanced">Balanced</string>
     <string name="smart_stream_balanced_description">Prefer Portuguese audio, good resolution and moderate file sizes.</string>
-    <string name="smart_stream_quality">Highest quality</string>
-    <string name="smart_stream_quality_description">Favor 4K, remux and HDR. May use more bandwidth.</string>
+    <string name="smart_stream_quality">Quality</string>
+    <string name="smart_stream_quality_description">Tests up to 3 sources at once and waits up to 7 seconds for the best resolution within your limit, preferring HDR.</string>
+    <string name="smart_stream_max_resolution">Maximum resolution</string>
+    <string name="smart_stream_unlimited">Unlimited</string>
+    <string name="smart_stream_over_limit">This source exceeds your resolution limit. Choose another source or increase the limit.</string>
     <string name="smart_stream_fast">Fast start</string>
     <string name="smart_stream_fast_description">Prefer ready sources and smaller files, even at lower resolution.</string>
     <string name="smart_stream_pt_br">Portuguese audio</string>

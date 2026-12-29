@@ -9,7 +9,7 @@ import kotlin.test.assertTrue
 
 class ApexSettingsTest {
     @Test fun desktopNavigationOnlyOffersSupportedPlaybackPages() {
-        val pages = listOf(SettingsPage.PlaybackSkipSegments, SettingsPage.PlaybackAudio,
+        val pages = listOf(SettingsPage.PlaybackStreamSelection, SettingsPage.PlaybackSkipSegments, SettingsPage.PlaybackAudio,
             SettingsPage.PlaybackSubtitles, SettingsPage.PlaybackVideo, SettingsPage.PlaybackP2p)
         assertEquals(pages, apexPlaybackSections.map { it.page })
         assertEquals(pages.toSet(), SettingsPage.entries.filter {

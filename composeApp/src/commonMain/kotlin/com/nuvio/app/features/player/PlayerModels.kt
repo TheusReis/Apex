@@ -16,6 +16,30 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
+internal val LocalStartupTiming = androidx.compose.runtime.compositionLocalOf<StartupTiming?> { null }
+
+class StartupTiming internal constructor(
+    private val clicked: TimeMark,
+    private val selectedMs: Long? = null,
+    private val selectionMs: Long? = null,
+) {
+    private val handoffMs = clicked.elapsedNow().inWholeMilliseconds
+    private val reported = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+    internal fun onPlayback(snapshot: PlayerPlaybackSnapshot, attempts: Int) {
+        if (reported.value || snapshot.isLoading || !snapshot.isPlaying || snapshot.isEnded ||
+            snapshot.videoWidth <= 0 || snapshot.videoHeight <= 0 || !reported.compareAndSet(false, true)
+        ) return
+        val total = clicked.elapsedNow().inWholeMilliseconds
+        val discovery = selectionMs?.let { selectedMs?.minus(it)?.coerceAtLeast(0) }
+        co.touchlab.kermit.Logger.withTag("PlaybackTiming").i {
+            "firstPlayingVideoMs=$total discoveryMs=$discovery selectionMs=$selectionMs " +
+                "prepareMs=" + (handoffMs - (selectedMs ?: 0L)) + " playerMs=" + (total - handoffMs) +
+                " attempts=$attempts"
+        }
+    }
+}
+
 data class PlayerLaunch(
     val profileId: Int,
     val title: String,
@@ -56,6 +80,7 @@ data class PlayerLaunch(
     val sourceFromLinkCache: Boolean = false,
     /** The source was picked by auto source selection (or reused from the link cache). */
     val sourceAutoSelected: Boolean = false,
+    val startupTiming: StartupTiming? = null,
     val failedSourceKeys: Set<String> = emptySet(),
 )
 

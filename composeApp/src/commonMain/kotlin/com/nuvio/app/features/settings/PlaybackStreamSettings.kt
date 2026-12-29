@@ -55,6 +55,7 @@ internal fun PlaybackStreamSettings(
     settings: PlayerSettingsUiState,
 ) {
     var showReuseCacheDurationDialog by remember { mutableStateOf(false) }
+    var showMaxResolution by remember { mutableStateOf(false) }
     var showAutoPlayModeDialog by remember { mutableStateOf(false) }
     var showAutoPlaySourceDialog by remember { mutableStateOf(false) }
     var showAutoPlayAddonSelectionDialog by remember { mutableStateOf(false) }
@@ -105,6 +106,15 @@ internal fun PlaybackStreamSettings(
                     isTablet = isTablet,
                     onClick = { showAutoPlayModeDialog = true },
                 )
+                if (settings.streamAutoPlayMode != StreamAutoPlayMode.MANUAL) {
+                    SettingsGroupDivider(isTablet = isTablet)
+                    SettingsNavigationRow(
+                        title = stringResource(Res.string.smart_stream_max_resolution),
+                        description = resolutionLabel(settings.maxAutoResolution),
+                        isTablet = isTablet,
+                        onClick = { showMaxResolution = true },
+                    )
+                }
                 if (settings.streamAutoPlayMode == StreamAutoPlayMode.REGEX_MATCH) {
                     SettingsGroupDivider(isTablet = isTablet)
                     val notSetLabel = stringResource(Res.string.settings_playback_not_set)
@@ -271,6 +281,13 @@ internal fun PlaybackStreamSettings(
         )
     }
 
+    if (showMaxResolution) {
+        ResolutionDialog(settings.maxAutoResolution) { choice ->
+            if (choice != null) PlayerSettingsRepository.setMaxAutoResolution(choice)
+            showMaxResolution = false
+        }
+    }
+
     if (showAutoPlayModeDialog) {
         StreamAutoPlayModeDialog(
             selectedMode = settings.streamAutoPlayMode,
@@ -354,6 +371,35 @@ internal fun PlaybackStreamSettings(
             },
             onDismiss = { showAutoPlayRegexDialog = false },
         )
+    }
+}
+
+@Composable
+private fun resolutionLabel(height: Int): String = when (height) {
+    0 -> stringResource(Res.string.smart_stream_unlimited)
+    2160 -> "4K (2160p)"
+    else -> height.toString() + "p"
+}
+
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
+private fun ResolutionDialog(selected: Int, close: (Int?) -> Unit) {
+    DialogSurface(
+        onDismissRequest = { close(null) },
+        title = stringResource(Res.string.smart_stream_max_resolution),
+    ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            com.nuvio.app.features.player.AUTO_RESOLUTIONS.forEach { height ->
+                DialogOption(
+                    text = resolutionLabel(height),
+                    selected = height == selected,
+                    onClick = { close(height) },
+                )
+            }
+        }
+        DialogButtons {
+            DialogButton(text = stringResource(Res.string.action_done), onClick = { close(null) })
+        }
     }
 }
 

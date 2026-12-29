@@ -33,6 +33,9 @@ fun snapToAllowedTimeout(value: Int): Int {
     return bestValue
 }
 
+internal val AUTO_RESOLUTIONS = listOf(720, 1080, 1440, 2160, 0)
+private val defaultSelectionMode = if (isDesktop) StreamAutoPlayMode.SMART_QUALITY else StreamAutoPlayMode.MANUAL
+
 data class PlayerSettingsUiState(
     val useLegacyPlayerLayout: Boolean = false,
     val showLoadingOverlay: Boolean = true,
@@ -87,7 +90,8 @@ data class PlayerSettingsUiState(
     val vodCacheEnabled: Boolean = false,
     val vodCacheSizeMode: VodCacheSizeMode = VodCacheSizeMode.AUTO,
     val vodCacheSizeMb: Int = VodCacheSizing.DEFAULT_SIZE_MB,
-    val streamAutoPlayMode: StreamAutoPlayMode = StreamAutoPlayMode.MANUAL,
+    val streamAutoPlayMode: StreamAutoPlayMode = defaultSelectionMode,
+    val maxAutoResolution: Int = 2160,
     val streamAutoPlaySource: StreamAutoPlaySource = StreamAutoPlaySource.ALL_SOURCES,
     val streamAutoPlaySelectedAddons: Set<String> = emptySet(),
     val streamAutoPlaySelectedPlugins: Set<String> = emptySet(),
@@ -137,9 +141,9 @@ const val DEFAULT_SOURCE_FALLBACK_MAX_SOURCES = 3
 val SOURCE_FALLBACK_MAX_SOURCES_RANGE = 1..10
 
 /** How long a source may take to start before falling back treats it as failed, by default and the allowed range, in seconds. */
-const val DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS = 15
+const val DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS = 8
 val SOURCE_STARTUP_TIMEOUT_SECONDS_RANGE = 5..45
-const val SOURCE_STARTUP_TIMEOUT_SECONDS_STEP = 5
+const val SOURCE_STARTUP_TIMEOUT_SECONDS_STEP = 1
 
 /**
  * Falling back to the next matching source applies only while auto source selection picks the
@@ -165,9 +169,6 @@ internal fun PlayerSettingsUiState.apexPlayback() = copy(
     touchGesturesEnabled = true,
     streamAutoPlayPreferBingeGroup = true,
     streamAutoPlayNextEpisodeFallbackEnabled = true,
-    streamAutoPlayMode = StreamAutoPlayMode.MANUAL,
-    streamAutoPlaySource = StreamAutoPlaySource.ALL_SOURCES,
-    streamAutoPlayFallbackOnFailure = false,
     streamReuseLastLinkEnabled = false,
     streamAutoPlayNextEpisodeEnabled = false,
     streamAutoPlayReuseBingeGroup = true,
@@ -236,7 +237,8 @@ object PlayerSettingsRepository {
     private var vodCacheEnabled = false
     private var vodCacheSizeMode = VodCacheSizeMode.AUTO
     private var vodCacheSizeMb = VodCacheSizing.DEFAULT_SIZE_MB
-    private var streamAutoPlayMode = StreamAutoPlayMode.MANUAL
+    private var streamAutoPlayMode = defaultSelectionMode
+    private var maxAutoResolution = 2160
     private var streamAutoPlaySource = StreamAutoPlaySource.ALL_SOURCES
     private var streamAutoPlaySelectedAddons: Set<String> = emptySet()
     private var streamAutoPlaySelectedPlugins: Set<String> = emptySet()
@@ -345,7 +347,8 @@ object PlayerSettingsRepository {
         vodCacheSizeMode = VodCacheSizeMode.AUTO
         vodCacheSizeMb = VodCacheSizing.DEFAULT_SIZE_MB
         applyExoPlayerNativeMemory(false)
-        streamAutoPlayMode = StreamAutoPlayMode.MANUAL
+        streamAutoPlayMode = defaultSelectionMode
+        maxAutoResolution = 2160
         streamAutoPlaySource = StreamAutoPlaySource.ALL_SOURCES
         streamAutoPlaySelectedAddons = emptySet()
         streamAutoPlaySelectedPlugins = emptySet()
@@ -509,7 +512,8 @@ object PlayerSettingsRepository {
             ?: PlaybackBufferSettings.DEFAULT_TARGET_BUFFER_MB
         streamAutoPlayMode = PlayerSettingsStorage.loadStreamAutoPlayMode()
             ?.let { runCatching { StreamAutoPlayMode.valueOf(it) }.getOrNull() }
-            ?: StreamAutoPlayMode.MANUAL
+            ?: defaultSelectionMode
+        maxAutoResolution = PlayerSettingsStorage.loadMaxAutoResolution()?.takeIf { it in AUTO_RESOLUTIONS } ?: 2160
         if (streamAutoPlayMode.smart && PlayerSettingsStorage.loadStreamAutoPlayFallbackOnFailure() == null) {
             streamAutoPlayFallbackOnFailure = true
         }
@@ -1118,6 +1122,14 @@ object PlayerSettingsRepository {
         PlayerSettingsStorage.saveVodCacheSizeMb(coerced)
     }
 
+    fun setMaxAutoResolution(height: Int) {
+        ensureLoaded()
+        if (height !in AUTO_RESOLUTIONS || height == maxAutoResolution) return
+        maxAutoResolution = height
+        PlayerSettingsStorage.saveMaxAutoResolution(height)
+        publish()
+    }
+
     fun setStreamAutoPlayMode(mode: StreamAutoPlayMode) {
         ensureLoaded()
         if (streamAutoPlayMode == mode) return
@@ -1574,6 +1586,7 @@ object PlayerSettingsRepository {
             vodCacheSizeMode = vodCacheSizeMode,
             vodCacheSizeMb = vodCacheSizeMb,
             streamAutoPlayMode = streamAutoPlayMode,
+            maxAutoResolution = maxAutoResolution,
             streamAutoPlaySource = streamAutoPlaySource,
             streamAutoPlaySelectedAddons = streamAutoPlaySelectedAddons,
             streamAutoPlaySelectedPlugins = streamAutoPlaySelectedPlugins,

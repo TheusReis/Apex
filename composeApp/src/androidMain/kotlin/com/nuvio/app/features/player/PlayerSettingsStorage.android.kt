@@ -85,6 +85,7 @@ actual object PlayerSettingsStorage {
     private const val bufferForPlaybackAfterRebufferMsKey = "buffer_for_playback_after_rebuffer_ms"
     private const val backBufferDurationMsKey = "back_buffer_duration_ms"
     private const val targetBufferSizeMbKey = "target_buffer_size_mb"
+    private const val maxAutoResolutionKey = "stream_auto_max_resolution"
     private const val streamAutoPlayModeKey = "stream_auto_play_mode"
     private const val streamAutoPlaySourceKey = "stream_auto_play_source"
     private const val streamAutoPlaySelectedAddonsKey = "stream_auto_play_selected_addons"
@@ -1142,6 +1143,9 @@ actual object PlayerSettingsStorage {
     private fun saveStoredInt(keyBase: String, value: Int) {
         preferences?.edit()?.putInt(ProfileScopedKey.of(keyBase), value)?.apply()
     }
+
+    actual fun loadMaxAutoResolution(): Int? = loadStoredInt(maxAutoResolutionKey)
+    actual fun saveMaxAutoResolution(value: Int) = saveStoredInt(maxAutoResolutionKey, value)
 
     actual fun loadStreamAutoPlayMode(): String? =
         preferences?.getString(ProfileScopedKey.of(streamAutoPlayModeKey), null)

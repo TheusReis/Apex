@@ -1730,7 +1730,7 @@
     <string name="streams_finding_source">Buscando fonte…</string>
     <string name="playback_show_loading_status">Mostrar status de carregamento</string>
     <string name="playback_show_loading_status_sub">Exibe o progresso passo a passo enquanto o player está inicializando.</string>
-    <string name="player_loading_preparing">Preparando stream…</string>
+    <string name="player_loading_preparing">Preparando reprodução…</string>
     <string name="player_loading_subtitles">Buscando legendas…</string>
     <string name="player_loading_subtitles_from">Buscando legendas de %1$d addons…</string>
     <string name="player_loading_subtitles_progress">Buscando legendas… (%1$d / %2$d)</string>

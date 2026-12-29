@@ -86,6 +86,7 @@ internal actual object PlayerSettingsStorage {
     private const val decoderPriorityKey = "decoder_priority"
     private const val mapDV7ToHevcKey = "map_dv7_to_hevc"
     private const val tunnelingEnabledKey = "tunneling_enabled"
+    private const val maxAutoResolutionKey = "stream_auto_max_resolution"
     private const val streamAutoPlayModeKey = "stream_auto_play_mode"
     private const val streamAutoPlaySourceKey = "stream_auto_play_source"
     private const val streamAutoPlaySelectedAddonsKey = "stream_auto_play_selected_addons"
@@ -380,6 +381,9 @@ internal actual object PlayerSettingsStorage {
     actual fun saveMapDV7ToHevc(enabled: Boolean) = saveBoolean(mapDV7ToHevcKey, enabled)
     actual fun loadTunnelingEnabled(): Boolean? = loadBoolean(tunnelingEnabledKey)
     actual fun saveTunnelingEnabled(enabled: Boolean) = saveBoolean(tunnelingEnabledKey, enabled)
+    actual fun loadMaxAutoResolution(): Int? = loadInt(maxAutoResolutionKey)
+    actual fun saveMaxAutoResolution(value: Int) = saveInt(maxAutoResolutionKey, value)
+
     actual fun loadStreamAutoPlayMode(): String? = loadString(streamAutoPlayModeKey)
     actual fun saveStreamAutoPlayMode(mode: String) = saveString(streamAutoPlayModeKey, mode)
     actual fun loadStreamAutoPlaySource(): String? = loadString(streamAutoPlaySourceKey)

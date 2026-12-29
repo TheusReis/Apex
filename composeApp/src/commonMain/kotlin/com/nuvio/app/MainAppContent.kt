@@ -388,6 +388,9 @@ internal fun MainAppContent(
     val streamAutoPlayEnabled by PlayerSettingsRepository.uiState.collectMappedAsState(
         StreamAutoPlayPolicy::isEffectivelyEnabled,
     )
+    val sharedOpening = remember(currentRoute is StreamRoute || currentRoute is PlayerRoute) {
+        if (isWindows && (currentRoute is StreamRoute || currentRoute is PlayerRoute)) SharedPlaybackOpening() else null
+    }
     var visiblePlayerEntries by remember { mutableIntStateOf(0) }
     var streamLandscapeLoadingVisible by remember(currentRoute) { mutableStateOf(false) }
     if (currentRoute is PlayerRoute || visiblePlayerEntries > 0 || streamLandscapeLoadingVisible) {
@@ -1064,6 +1067,7 @@ internal fun MainAppContent(
             resumeProgressFraction: Float?,
             manualSelection: Boolean,
             startFromBeginning: Boolean,
+            clicked: kotlin.time.TimeMark = kotlin.time.TimeSource.Monotonic.markNow(),
         ) {
             val targetResumePositionMs = if (startFromBeginning) 0L else (resumePositionMs ?: 0L)
             val targetResumeProgressFraction = if (startFromBeginning) null else resumeProgressFraction
@@ -1120,6 +1124,7 @@ internal fun MainAppContent(
 
             val streamLaunchId = StreamLaunchStore.put(
                 StreamLaunch(
+                    clicked = clicked.takeUnless { manualSelection },
                     profileId = activePlaybackProfileId,
                     type = type,
                     videoId = videoId,
@@ -1192,7 +1197,7 @@ internal fun MainAppContent(
             }
         }
 
-        val onPlay: ContentPlayAction =
+        fun playAction(click: kotlin.time.TimeMark? = null): ContentPlayAction =
             { type, videoId, parentMetaId, parentMetaType, title, logo, poster, background, seasonNumber, episodeNumber, episodeTitle, episodeThumbnail, pauseDescription, resumePositionMs ->
                 launchPlaybackWithDownloadPreference(
                     type = type,
@@ -1212,8 +1217,10 @@ internal fun MainAppContent(
                     resumeProgressFraction = null,
                     manualSelection = false,
                     startFromBeginning = false,
+                    clicked = click ?: kotlin.time.TimeSource.Monotonic.markNow(),
                 )
             }
+        val onPlay = playAction()
 
         val onPlayManually: ContentPlayAction =
             { type, videoId, parentMetaId, parentMetaType, title, logo, poster, background, seasonNumber, episodeNumber, episodeTitle, episodeThumbnail, pauseDescription, resumePositionMs ->
@@ -1493,6 +1500,7 @@ internal fun MainAppContent(
             val drawsUnderVerticalBar = currentRoute.drawsUnderVerticalBar(selectedTab)
             SharedTransitionLayout {
                 CompositionLocalProvider(
+                    LocalSharedPlaybackOpening provides sharedOpening,
                     LocalSocialRooms provides socialRooms,
                     LocalPosterClickAnchor provides if (posterNavigationEnabled) posterNavigation::prepare else null,
                     LocalUseNativeNavigation provides useNativeNavigation,
@@ -1956,13 +1964,14 @@ internal fun MainAppContent(
                         route = route,
                         onBack = { navController.popBackStack() },
                         onFilm = { film, show ->
+                            val playFromCollection = playAction(kotlin.time.TimeSource.Monotonic.markNow())
                             pendingPlay?.cancel()
                             pendingPlay = collectionScope.launch {
                                 com.nuvio.app.features.cinema.playCollectionItem(film, show, play = {
                                     type, video, parent, parentType, title, logo, poster, art, season, number,
                                     episodeTitle, thumbnail, description, resume ->
                                     if (navController.currentRoute == route) {
-                                        onPlay(type, video, parent, parentType, title, logo, poster, art,
+                                        playFromCollection(type, video, parent, parentType, title, logo, poster, art,
                                             season, number, episodeTitle, thumbnail, description, resume)
                                     }
                                 })
@@ -2594,6 +2603,8 @@ internal fun MainAppContent(
                     .align(Alignment.BottomCenter)
                     .zIndex(15f),
             )
+
+            sharedOpening?.Render(currentRoute is PlayerRoute, playerSettingsUiState.showPlayerLoadingStatus)
 
             NuvioToastHost(
                 modifier = Modifier

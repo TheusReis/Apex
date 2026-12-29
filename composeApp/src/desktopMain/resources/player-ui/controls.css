@@ -1479,7 +1479,8 @@ button:disabled {
 }
 
 .opening-overlay.has-artwork .opening-artwork.image-loaded {
-  animation: opening-artwork-drift 14000ms ease-in-out infinite alternate;
+  object-position: center top;
+  transform: none;
 }
 
 .opening-scrim {
@@ -1488,8 +1489,8 @@ button:disabled {
   background: linear-gradient(
     to bottom,
     rgba(0, 0, 0, .3),
-    rgba(0, 0, 0, .6),
-    rgba(0, 0, 0, .8),
+    rgba(0, 0, 0, .6) 35%,
+    rgba(0, 0, 0, .8) 70%,
     rgba(0, 0, 0, .9)
   );
   opacity: 0;
@@ -1502,8 +1503,8 @@ button:disabled {
 .opening-content {
   position: relative;
   z-index: 2;
-  width: min(100%, 720px);
-  min-height: 260px;
+  width: 100%;
+  min-height: 28vh;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1515,9 +1516,8 @@ button:disabled {
 
 .opening-logo-slot {
   position: relative;
-  width: 300px;
-  max-width: min(78vw, 300px);
-  height: 180px;
+  width: min(78vw, 50vh);
+  height: 28vh;
 }
 
 .opening-logo {
@@ -1527,7 +1527,7 @@ button:disabled {
   height: 100%;
   object-fit: contain;
   transform-origin: center;
-  animation: opening-logo-pulse 2000ms linear infinite alternate !important;
+  animation: none !important;
 }
 
 .opening-logo-base {
@@ -1542,9 +1542,8 @@ button:disabled {
 }
 
 .opening-logo-fill {
-  width: 300px;
-  max-width: min(78vw, 300px);
-  height: 180px;
+  width: min(78vw, 50vh);
+  height: 28vh;
   object-fit: contain;
 }
 
@@ -1574,13 +1573,14 @@ button:disabled {
 }
 
 .opening-status {
+  position: absolute;
+  top: calc(50% + 14vh);
   width: 100%;
-  min-height: 40px;
-  margin-top: 16px;
+  min-height: 10vh;
   display: grid;
   place-items: center;
   color: rgba(255, 255, 255, .72);
-  font-size: 13px;
+  font-size: 2vh;
   line-height: 1.35;
   font-weight: 600;
   text-align: center;

@@ -81,6 +81,7 @@ object DirectDebridStreamPreparer {
 
         val prioritized = mutableListOf<StreamItem>()
         val autoPlaySelection = StreamAutoPlaySelector.selectAutoPlayStream(
+            maxAutoResolution = playerSettings.maxAutoResolution,
             streams = streams,
             mode = playerSettings.streamAutoPlayMode,
             regexPattern = playerSettings.streamAutoPlayRegex,

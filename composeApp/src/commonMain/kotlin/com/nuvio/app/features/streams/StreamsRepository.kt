@@ -27,7 +27,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 object StreamsRepository {
@@ -49,6 +53,29 @@ object StreamsRepository {
                 }
             }
         }
+    }
+
+    private fun compatibleAddons(
+        installedAddons: List<com.nuvio.app.features.addons.ManagedAddon>, type: String, videoId: String,
+    ) = installedAddons
+            .mapNotNull { addon ->
+                val manifest = addon.manifest ?: return@mapNotNull null
+                if (!manifest.supportsStream(type, videoId)) return@mapNotNull null
+
+                InstalledStreamAddonTarget(
+                    addonName = addon.displayTitle.ifBlank { manifest.name },
+                    addonId = addon.streamAddonInstanceId(manifest.id),
+                    manifest = manifest,
+                    manifestUrl = addon.manifestUrl,
+                )
+            }
+
+    internal suspend fun prefetch(profileId: Int, type: String, videoId: String, season: Int?, episode: Int?) {
+        if (profileId != ProfileRepository.activeProfileId || ServerStreams.isNativeRequest(videoId) ||
+            MetaDetailsRepository.findEmbeddedStreams(videoId).isNotEmpty()
+        ) return
+        val addons = compatibleAddons(AddonRepository.uiState.value.addons.enabledAddons(), type, videoId)
+        if (addons.isNotEmpty()) StreamSearchSessions.prefetch(profileId, type, videoId, season, episode, addons)
     }
 
     fun requestToken(
@@ -126,6 +153,7 @@ object StreamsRepository {
 
         // Look up persisted binge group when both settings are enabled
         val persistedBingeGroup = if (
+            autoPlayMode != StreamAutoPlayMode.SMART_QUALITY &&
             playerSettings.streamAutoPlayPreferBingeGroup &&
             playerSettings.streamAutoPlayReuseBingeGroup
         ) {
@@ -203,18 +231,7 @@ object StreamsRepository {
             return
         }
 
-        val streamAddons = installedAddons
-            .mapNotNull { addon ->
-                val manifest = addon.manifest ?: return@mapNotNull null
-                if (!manifest.supportsStream(type, videoId)) return@mapNotNull null
-
-                InstalledStreamAddonTarget(
-                    addonName = addon.displayTitle.ifBlank { manifest.name },
-                    addonId = addon.streamAddonInstanceId(manifest.id),
-                    manifest = manifest,
-                    manifestUrl = addon.manifestUrl,
-                )
-            }
+        val streamAddons = compatibleAddons(installedAddons, type, videoId)
 
         log.d { "Found ${streamAddons.size} addons for stream type=$type id=$videoId" }
 
@@ -286,11 +303,12 @@ object StreamsRepository {
             val installedAddonNames = installedAddonOrder.toSet()
             val installedAddonIds = streamAddons.map { it.addonId }.toSet()
             val autoPlayAddonIds = installedAddonIds + listOfNotNull(usenetSource?.addonId)
-            var autoSelectTriggered = false
+            val autoSelectTriggered = MutableStateFlow(false)
             var timeoutElapsed = false
-            fun evaluateAutoPlay(bingeGroupOnly: Boolean = false): StreamAutoPlayEvaluation =
+            fun evaluateAutoPlay(bingeGroupOnly: Boolean = false, state: StreamsUiState = _uiState.value): StreamAutoPlayEvaluation =
                 StreamAutoPlaySelector.evaluateAutoPlayStream(
-                    streams = _uiState.value.groups.flatMap { it.streams },
+                    maxAutoResolution = playerSettings.maxAutoResolution,
+                    streams = state.groups.flatMap { it.streams },
                     mode = autoPlayMode,
                     regexPattern = playerSettings.streamAutoPlayRegex,
                     source = playerSettings.streamAutoPlaySource,
@@ -304,10 +322,9 @@ object StreamsRepository {
                     activeResolverProviderId = debridSettings.activeResolverProviderId,
                 )
 
-            fun settleAutoPlay(evaluation: StreamAutoPlayEvaluation) {
-                if (autoSelectTriggered) return
-                autoSelectTriggered = true
+            fun publishAutoPlay(evaluation: StreamAutoPlayEvaluation, selectionMs: Long? = null) {
                 _uiState.update { current ->
+                    if (current.requestToken != requestToken || !current.isDirectAutoPlayFlow) return@update current
                     if (evaluation.stream == null) {
                         current.copy(
                             autoPlayStream = null,
@@ -318,6 +335,7 @@ object StreamsRepository {
                     } else {
                         current.copy(
                             autoPlayStream = evaluation.stream,
+                            qualitySelectionMs = selectionMs,
                             autoPlayCandidates = if (playerSettings.streamAutoPlayFallbackActive) {
                                 evaluation.readyStreams.distinctBy<StreamItem, Any> { it.playableDirectUrl ?: it }
                                     .take(playerSettings.streamAutoPlayFallbackMaxSources + 1)
@@ -327,8 +345,50 @@ object StreamsRepository {
                 }
             }
 
+            fun searchComplete(state: StreamsUiState) = state.groups.areAutoPlaySourcesLoaded(
+                source = playerSettings.streamAutoPlaySource,
+                installedAddonIds = autoPlayAddonIds,
+            )
+
+            suspend fun discoverQuality(): StreamAutoPlayEvaluation {
+                val waitMs = playerSettings.streamAutoPlayTimeoutSeconds.coerceIn(0, 3) * 1_000L
+                withTimeoutOrNull(waitMs) {
+                    // A UHD candidate only needs a brief opportunity for other HDR links to arrive.
+                    _uiState.first { state ->
+                        searchComplete(state) || evaluateAutoPlay().stream?.let { SmartStreamRanking.tier(it) >= 9 } == true
+                    }
+                    withTimeoutOrNull(350L) { _uiState.first(::searchComplete) }
+                }
+                return evaluateAutoPlay()
+            }
+
+            fun settleAutoPlay(evaluation: StreamAutoPlayEvaluation) {
+                if (!autoSelectTriggered.compareAndSet(false, true)) return
+                if (autoPlayMode == StreamAutoPlayMode.SMART_QUALITY && evaluation.stream != null) {
+                    launch {
+                        val started = kotlin.time.TimeSource.Monotonic.markNow()
+                        val complete = searchComplete(_uiState.value)
+                        val selection = evaluation.raceQuality(
+                            season, episode,
+                            discover = if (timeoutElapsed || complete) null else ::discoverQuality,
+                            updates = if (complete) null else _uiState.mapNotNull { state ->
+                                if (state.requestToken == requestToken) evaluateAutoPlay(state = state) else null
+                            },
+                        )
+                        log.i { "Quality selection provider=${selection.stream?.addonName} elapsedMs=${started.elapsedNow().inWholeMilliseconds}" }
+                        if (isActive) publishAutoPlay(selection, started.elapsedNow().inWholeMilliseconds)
+                    }
+                } else publishAutoPlay(evaluation)
+            }
+
             fun updateAutoPlayAfterStreamsChanged() {
-                if (!isDirectAutoPlayFlow || autoSelectTriggered) return
+                if (!isDirectAutoPlayFlow || autoSelectTriggered.value) return
+
+                if (autoPlayMode == StreamAutoPlayMode.SMART_QUALITY) {
+                    val evaluation = evaluateAutoPlay()
+                    if (evaluation.stream != null || searchComplete(_uiState.value)) settleAutoPlay(evaluation)
+                    return
+                }
 
                 // Try binge group + filename first (most precise), then infoHash
                 if (persistedBingeGroup != null && !timeoutElapsed) {
@@ -433,7 +493,7 @@ object StreamsRepository {
                     if (isUnlimitedTimeout) {
                         launch {
                             delay(60_000L)
-                            if (!autoSelectTriggered) {
+                            if (!autoSelectTriggered.value) {
                                 settleAutoPlay(evaluateAutoPlay())
                             }
                         }
@@ -445,7 +505,7 @@ object StreamsRepository {
                     launch {
                         delay(timeoutSeconds * 1_000L)
                         timeoutElapsed = true
-                        if (!autoSelectTriggered) {
+                        if (!autoSelectTriggered.value) {
                             val allStreams = _uiState.value.groups.flatMap { it.streams }
                             if (allStreams.isNotEmpty()) {
                                 val evaluation = evaluateAutoPlay()
@@ -547,7 +607,7 @@ object StreamsRepository {
                 }
             }
 
-            if (isDirectAutoPlayFlow && !autoSelectTriggered) {
+            if (isDirectAutoPlayFlow && !autoSelectTriggered.value) {
                 settleAutoPlay(evaluateAutoPlay())
             }
             timeoutJob?.cancel()
@@ -574,11 +634,14 @@ object StreamsRepository {
         var hasNext = false
         _uiState.update { current ->
             val failedIndex = current.autoPlayCandidates.indexOf(stream)
-            val remaining = if (failedIndex >= 0) {
+            val tail = if (failedIndex >= 0) {
                 current.autoPlayCandidates.drop(failedIndex + 1)
             } else {
                 current.autoPlayCandidates.drop(1)
             }
+            val remaining = if (PlayerSettingsRepository.uiState.value.streamAutoPlayMode == StreamAutoPlayMode.SMART_QUALITY) {
+                tail.sortedBy { it.addonId == stream.addonId }
+            } else tail
             hasNext = remaining.isNotEmpty()
             current.copy(
                 autoPlayStream = remaining.firstOrNull(),

@@ -29,6 +29,10 @@ import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import com.nuvio.app.controller.ControllerManager
+import com.nuvio.app.isDesktop
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -90,8 +94,12 @@ internal fun OpeningOverlay(
             .fillMaxSize()
             .background(Color.Black),
     ) {
-        val logoWidth = minOf(320.dp, maxWidth - 48.dp)
-        val logoHeight = minOf(180.dp, maxHeight * 0.4f)
+        // Match the viewport-relative dimensions in the desktop player's controls.css.
+        val logoWidth = if (isDesktop) minOf(maxWidth * .78f, maxHeight * .50f) else minOf(320.dp, maxWidth - 48.dp)
+        val logoHeight = if (isDesktop) maxHeight * .28f else minOf(180.dp, maxHeight * 0.4f)
+        val statusSize = if (isDesktop) with(LocalDensity.current) { (maxHeight * .02f).toSp() }
+            else MaterialTheme.typography.labelMedium.fontSize
+        val statusHeight = if (isDesktop) maxHeight * .10f else 40.dp
         val titleFontSize = if (maxWidth < 600.dp) 30.sp else 42.sp
         if (artwork != null) {
             AsyncImage(
@@ -117,12 +125,13 @@ internal fun OpeningOverlay(
             )
         }
 
-        if (com.nuvio.app.LocalDesktopTvMode.current?.enabled == true) {
+        val controllerActive by ControllerManager.isControllerActive.collectAsState()
+        if (com.nuvio.app.LocalDesktopTvMode.current?.enabled == true && controllerActive) {
             com.nuvio.app.controller.TvControllerBackHint(
                 label = stringResource(Res.string.compose_player_close),
                 modifier = Modifier.align(Alignment.BottomEnd).padding(horizontal = 20.dp, vertical = 12.dp),
             )
-        } else NuvioBackButton(
+        } else if (!isDesktop) NuvioBackButton(
             onClick = onBack,
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -165,7 +174,7 @@ internal fun OpeningOverlay(
                                     .fillMaxSize()
                                     .graphicsLayer {
                                         alpha = if (progressActive) 0.25f else contentAlpha
-                                        if (!progressActive) {
+                                        if (!progressActive && !isDesktop) {
                                             scaleX = contentScale
                                             scaleY = contentScale
                                         }
@@ -214,14 +223,14 @@ internal fun OpeningOverlay(
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     val showHorizontalProgress = progressActive && (logoUrl == null || logoLoadError)
-                    Spacer(modifier = Modifier.height(16.dp))
+                    if (!isDesktop) Spacer(modifier = Modifier.height(16.dp))
                     Crossfade(
                         targetState = message?.takeIf { it.isNotBlank() },
                         animationSpec = tween(260),
                         label = "openingLoadingMessage",
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(40.dp),
+                            .height(statusHeight),
                     ) { loadingMessage ->
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             if (loadingMessage != null) {
@@ -230,7 +239,9 @@ internal fun OpeningOverlay(
                                     color = Color.White.copy(alpha = 0.72f),
                                     textAlign = TextAlign.Center,
                                     maxLines = 2,
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontSize = statusSize, lineHeight = statusSize * 1.35f, fontWeight = FontWeight.SemiBold,
+                                    ),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 24.dp),

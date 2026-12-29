@@ -1,6 +1,12 @@
 package com.nuvio.app
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.features.player.OpeningOverlay
 import com.nuvio.app.features.player.subtitleLoadingStatusMessage
@@ -13,6 +19,30 @@ import nuvio.composeapp.generated.resources.streams_finding_source
 import nuvio.composeapp.generated.resources.streams_loading_subtitles
 import nuvio.composeapp.generated.resources.youtube_resolving_stream
 import org.jetbrains.compose.resources.stringResource
+
+// Lives above navigation so search and native startup share one image request
+// and one composition. Only the status crossfades when the route changes.
+internal val LocalSharedPlaybackOpening = compositionLocalOf<SharedPlaybackOpening?> { null }
+
+internal class SharedPlaybackOpening {
+    var launch by mutableStateOf<StreamLaunch?>(null)
+
+    @Composable
+    fun Render(openingPlayer: Boolean, showStatus: Boolean) {
+        val media = launch ?: return
+        OpeningOverlay(
+            artwork = media.episodeThumbnail ?: media.background ?: media.poster,
+            logo = media.logo,
+            title = media.title,
+            onBack = {}, // Back and Esc are owned by the current navigation entry.
+            horizontalSafePadding = 0.dp,
+            modifier = Modifier.zIndex(18f),
+            message = if (!showStatus) null else stringResource(
+                if (openingPlayer) Res.string.player_loading_preparing else Res.string.streams_finding_source,
+            ),
+        )
+    }
+}
 
 @Composable
 internal fun StreamLoadingScreen(
@@ -34,10 +64,11 @@ internal fun StreamLoadingScreen(
         state.overlayMessage == stringResource(Res.string.streams_loading_subtitles) -> subtitleLoadingStatusMessage()
         state.overlayMessage != null -> state.overlayMessage
         state.autoPlayStream != null -> stringResource(Res.string.player_loading_preparing)
+        isDesktop -> stringResource(Res.string.player_loading_preparing)
         else -> stringResource(Res.string.streams_finding_source)
     }
     OpeningOverlay(
-        artwork = launch.background ?: launch.poster,
+        artwork = (if (isDesktop) launch.episodeThumbnail else null) ?: launch.background ?: launch.poster,
         logo = launch.logo,
         title = launch.title,
         onBack = onBack,

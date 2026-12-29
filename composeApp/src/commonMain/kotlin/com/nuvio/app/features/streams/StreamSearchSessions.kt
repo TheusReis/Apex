@@ -11,6 +11,9 @@ import com.nuvio.app.features.usenet.UsenetStreamSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
@@ -21,6 +24,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -86,6 +90,35 @@ internal object StreamSearchSessions {
     private val mutex = Mutex()
     private val sessions = LinkedHashMap<StreamSearchKey, Session>()
 
+    // Keep only the most recent primary action. Only fetch lists here.
+    private class Warmup(val key: StreamSearchKey, val jobs: Map<String, Deferred<AddonStreamGroup?>>) {
+        private val started = kotlin.time.TimeSource.Monotonic.markNow()
+        fun matches(request: StreamSearchKey) =
+            key == request.copy(sourceConfiguration = "") && started.elapsedNow().inWholeSeconds < 60
+        fun cancel() = jobs.values.forEach { it.cancel() }
+    }
+    private var warmup: Warmup? = null
+
+    suspend fun prefetch(
+        profileId: Int, type: String, videoId: String, season: Int?, episode: Int?,
+        addons: List<InstalledStreamAddonTarget>,
+    ) = mutex.withLock {
+        removeExpiredLocked()
+        val key = StreamSearchKey(profileId, type, videoId, season, episode, "")
+        if (sessions.keys.any { it.copy(sourceConfiguration = "") == key }) return@withLock
+        val existing = warmup
+        if (existing != null && existing.matches(key) && existing.jobs.keys == addons.map { it.addonId }.toSet()) return@withLock
+        existing?.cancel()
+        warmup = Warmup(key, addons.associate { addon ->
+            addon.addonId to scope.async {
+                runCatchingUnlessCancelled {
+                    withTimeoutOrNull(10_000L) { fetchGroup(addon, type, videoId, false) }
+                }.getOrNull()
+            }
+        })
+        log.i { "Prefetch started addons=" + addons.size + " season=$season episode=$episode" }
+    }
+
     private data class Progress(
         val completions: List<StreamLoadCompletion> = emptyList(),
         val isComplete: Boolean = false,
@@ -131,6 +164,8 @@ internal object StreamSearchSessions {
 
     /** Drops every held search, for example after the source setup or the profile changed. */
     suspend fun clear() = mutex.withLock {
+        warmup?.cancel()
+        warmup = null
         sessions.values.forEach { it.cancel() }
         sessions.clear()
     }
@@ -148,11 +183,20 @@ internal object StreamSearchSessions {
                     return@withLock existing
                 }
             }
+            val pending = warmup
+            warmup = null
+            val warmed = if (pending == null || forceRefresh || !pending.matches(key)) {
+                pending?.cancel()
+                emptyMap()
+            } else {
+                log.i { "Prefetch joined completed=" + pending.jobs.values.count { it.isCompleted } + " total=" + pending.jobs.size }
+                pending.jobs
+            }
             Session(targets.totalTasks).also { session ->
                 session.job = scope.launch(start = CoroutineStart.LAZY) {
                     try {
                         coroutineScope {
-                            launchStreamSearchTasks(targets, forceRefresh) { completion ->
+                            launchStreamSearchTasks(targets, forceRefresh, warmed) { completion ->
                                 session.progress.update { it.copy(completions = it.completions + completion) }
                             }
                         }
@@ -231,41 +275,58 @@ internal object StreamSearchSessions {
     }
 }
 
+private suspend fun fetchGroup(
+    addon: InstalledStreamAddonTarget, type: String, videoId: String, forceRefresh: Boolean,
+): AddonStreamGroup {
+    val log = Logger.withTag("StreamSearch")
+    val url = buildAddonResourceUrl(
+        manifestUrl = addon.manifest.transportUrl,
+        resource = "stream",
+        type = type,
+        id = videoId,
+    )
+    log.d { "Fetching streams from: $url" }
+    return runCatchingUnlessCancelled {
+        val payload = fetchAddonResponseText(url = url, forceRefresh = forceRefresh)
+        StreamParser.parse(
+            payload = payload,
+            addonName = addon.addonName,
+            addonId = addon.addonId,
+            addonLogo = addon.manifest.logoUrl,
+        )
+    }.fold(
+        onSuccess = { streams ->
+            log.d { "Got ${streams.size} streams from ${addon.addonName}" }
+            AddonStreamGroup(addon.addonName, addon.addonId, streams, isLoading = false)
+        },
+        onFailure = { error ->
+            log.w(error) { "Failed to fetch streams from ${addon.addonName}" }
+            AddonStreamGroup(addon.addonName, addon.addonId, emptyList(), isLoading = false, error = error.message)
+        },
+    )
+}
+
 /** Queries every addon, server and plugin scraper of [targets] in parallel and reports each result. */
 private fun CoroutineScope.launchStreamSearchTasks(
     targets: StreamSearchTargets,
     forceRefresh: Boolean,
+    warmed: Map<String, Deferred<AddonStreamGroup?>>,
     onCompletion: (StreamLoadCompletion) -> Unit,
 ) {
     val log = Logger.withTag("StreamSearch")
     // Start preferred requests first without changing display order or shared search identity.
     targets.streamAddons.sortedByDescending { it.addonName in targets.preferredAddons }.forEach { addon ->
         launch {
-            val url = buildAddonResourceUrl(
-                manifestUrl = addon.manifest.transportUrl,
-                resource = "stream",
-                type = targets.type,
-                id = targets.videoId,
-            )
-            log.d { "Fetching streams from: $url" }
-            val group = runCatchingUnlessCancelled {
-                val payload = fetchAddonResponseText(url = url, forceRefresh = forceRefresh)
-                StreamParser.parse(
-                    payload = payload,
-                    addonName = addon.addonName,
-                    addonId = addon.addonId,
-                    addonLogo = addon.manifest.logoUrl,
-                )
-            }.fold(
-                onSuccess = { streams ->
-                    log.d { "Got ${streams.size} streams from ${addon.addonName}" }
-                    AddonStreamGroup(addon.addonName, addon.addonId, streams, isLoading = false)
-                },
-                onFailure = { error ->
-                    log.w(error) { "Failed to fetch streams from ${addon.addonName}" }
-                    AddonStreamGroup(addon.addonName, addon.addonId, emptyList(), isLoading = false, error = error.message)
-                },
-            )
+            val cached = warmed[addon.addonId]?.let { task ->
+                try {
+                    task.await()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    if (!kotlinx.coroutines.currentCoroutineContext().isActive) throw cancelled
+                    null
+                }
+            }
+            val group = cached?.takeIf { it.streams.isNotEmpty() }
+                ?: fetchGroup(addon, targets.type, targets.videoId, forceRefresh)
             onCompletion(StreamLoadCompletion.Addon(group.withDebridAvailability()))
         }
     }

@@ -1,8 +1,11 @@
 <resources>
     <string name="smart_stream_balanced">Equilibrada</string>
     <string name="smart_stream_balanced_description">Prioriza português, boa resolução e arquivos de tamanho moderado.</string>
-    <string name="smart_stream_quality">Máxima qualidade</string>
-    <string name="smart_stream_quality_description">Prioriza 4K, remux e HDR. Pode consumir mais internet.</string>
+    <string name="smart_stream_quality">Qualidade</string>
+    <string name="smart_stream_quality_description">Testa até 3 fontes em paralelo e espera até 7 segundos pela melhor resolução dentro do limite escolhido, com preferência por HDR.</string>
+    <string name="smart_stream_max_resolution">Resolução máxima</string>
+    <string name="smart_stream_unlimited">Sem limite</string>
+    <string name="smart_stream_over_limit">A fonte excede a resolução máxima. Escolha outra fonte ou aumente o limite.</string>
     <string name="smart_stream_fast">Início rápido</string>
     <string name="smart_stream_fast_description">Prefere fontes prontas e arquivos menores, até mesmo em resolução inferior.</string>
     <string name="smart_stream_pt_br">Dublado em português</string>

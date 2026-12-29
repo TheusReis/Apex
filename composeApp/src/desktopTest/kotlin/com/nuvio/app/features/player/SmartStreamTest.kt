@@ -22,6 +22,32 @@ class SmartStreamTest {
 
     @AfterTest fun close() = scope.cancel()
 
+    @Test fun automaticResolutionLimitAppliesToSelectionAndFallback() {
+        val defaults = PlayerSettingsUiState()
+        assertEquals(SMART_QUALITY, defaults.streamAutoPlayMode)
+        assertEquals(2160, defaults.maxAutoResolution)
+        val eight = high.copy(title = "8K HDR", url = "https://example.com/eight.mkv")
+        assertEquals(high, pick(SMART_QUALITY, listOf(eight, high)).stream)
+        val fullHd = settings().copy(streamAutoPlayMode = SMART_QUALITY, maxAutoResolution = 1080)
+        assertEquals(mid, nextSourceFallbackCandidate(all, fullHd, emptySet()))
+        assertEquals(eight, nextSourceFallbackCandidate(listOf(eight, high), fullHd.copy(maxAutoResolution = 0), emptySet()))
+    }
+
+    @Test fun oversizedVideoOnlyRejectedDuringAutoOpening() {
+        val frame = PlayerPlaybackSnapshot(isLoading = false, videoWidth = 7680, videoHeight = 3208)
+        assertFalse(runtime(autoSelected = false).rejectOversizedSource(frame, "limit"))
+        val r = runtime()
+        r.playerSettingsUiState = settings().copy(streamAutoPlayMode = SMART_QUALITY, streamAutoPlayFallbackOnFailure = false)
+        assertFalse(r.rejectOversizedSource(frame.copy(videoWidth = 3840, videoHeight = 1600), "limit"))
+        assertTrue(r.rejectOversizedSource(frame, "limit"))
+        assertEquals("limit", r.errorMessage)
+    }
+
+    @Test fun startupDefaultCanBeSelectedInSettings() {
+        assertEquals(8, PlayerSettingsUiState().streamAutoPlayFallbackStartupTimeoutSeconds)
+        assertTrue(8 in (SOURCE_STARTUP_TIMEOUT_SECONDS_RANGE step SOURCE_STARTUP_TIMEOUT_SECONDS_STEP))
+    }
+
     @Test fun profilesRespectQualityLanguageAndSize() {
         assertEquals(high, pick(SMART_QUALITY).stream)
         assertEquals(mid, pick(SMART_BALANCED).stream)
@@ -29,6 +55,13 @@ class SmartStreamTest {
         assertEquals(fast, pick(SMART_FAST, listOf(high, fast)).stream)
         assertEquals(high, pick(FIRST_STREAM).stream)
         assertNull(pick(MANUAL).stream)
+    }
+
+    @Test fun compareFirstPlayableReleaseFromEachAddon() {
+        val dubbed = mid.copy(title = "1080p PT-BR")
+        val other = high.copy(addonId = "other", title = "4K HDR")
+        val result = pick(SMART_QUALITY, listOf(dubbed, high, other))
+        assertEquals(listOf(other, dubbed, high), result.readyStreams)
     }
 
     @Test fun avoidsBadCopiesAndSubtitleOnlyTags() {
@@ -45,6 +78,17 @@ class SmartStreamTest {
         val duplicate = high.copy(behaviorHints = StreamBehaviorHints(videoHash = "other"))
         assertEquals(mid, nextSourceFallbackCandidate(all + duplicate, config, setOf("url:" + high.url)))
         assertNull(nextSourceFallbackCandidate(all, config.copy(streamAutoPlaySelectedAddons = setOf("other")), emptySet()))
+    }
+
+    @Test fun qualityFallbackPrefersFreshProvidersBeforeAnotherLinkFromTheFailedOne() {
+        val settings = settings().copy(streamAutoPlayMode = SMART_QUALITY)
+        val another = mid.copy(addonId = "another")
+        val fresh = fast.copy(addonId = "fresh")
+        val sources = listOf(high, another, fresh)
+        assertEquals(another, nextSourceFallbackCandidate(sources, settings, emptySet()))
+        assertEquals(fresh, nextSourceFallbackCandidate(sources, settings, setOf("failed-addon:another")))
+        assertEquals(high, nextSourceFallbackCandidate(listOf(high), settings, emptySet()))
+        assertNull(nextSourceFallbackCandidate(listOf(high), settings, setOf("clip-addon:test")))
     }
 
     @Test fun timeoutOnlyAppliesToAutomaticInternalPlayback() {
@@ -125,6 +169,21 @@ class SmartStreamTest {
         assertFalse(runtime.tryFallbackToNextSourceAfterError("failed"))
     }
 
+    @Test fun warningClipExcludesTheAddonAndKeepsTheOriginalResumePoint() {
+        val r = runtime(initialPositionMs = 500_000L)
+        r.playerSettingsUiState = settings().copy(streamAutoPlayMode = SMART_QUALITY, streamAutoPlayFallbackOnFailure = false)
+        assertFalse(r.rejectProviderClip(0L, "clip"))
+        assertFalse(r.rejectProviderClip(7_200_000L, "clip"))
+        assertTrue(r.rejectProviderClip(10_000L, "clip"))
+        val other = mid.copy(addonId = "other")
+        assertEquals(other, nextSourceFallbackCandidate(all + other, r.playerSettingsUiState, r.sourceFallbackTriedKeys))
+        assertEquals(500_000L, r.activeInitialPositionMs)
+        assertEquals("clip", r.errorMessage)
+        val manual = runtime(autoSelected = false)
+        manual.playerSettingsUiState = r.playerSettingsUiState
+        assertFalse(manual.rejectProviderClip(10_000L, "clip"))
+    }
+
     @Test fun deadlineChecksPlaybackAndSourceAgain() = runBlocking {
         val r = runtime(initialPositionMs = 5400000L)
         r.playerSettingsUiState = settings().copy(streamAutoPlayMode = SMART_BALANCED)
@@ -136,6 +195,19 @@ class SmartStreamTest {
         val started = async(start = CoroutineStart.UNDISPATCHED) { r.awaitSourceDeadline(25) }
         r.initialLoadCompleted = true
         assertFalse(started.await())
+    }
+
+    @Test fun replacementRetainsProgressAndRejectsOldSnapshots() {
+        val r = runtime(initialPositionMs = 200_000L)
+        val oldKey = r.activePlaybackKey
+        r.initialLoadCompleted = true
+        r.updatePlaybackSnapshot(PlayerPlaybackSnapshot(positionMs = 300_000L, isLoading = false))
+        r.playReplacementSource(mid, mid.url!!, "tt2026")
+        assertEquals(300_000L, r.activeInitialPositionMs)
+        assertFalse(r.updatePlaybackSnapshot(PlayerPlaybackSnapshot(positionMs = 0L), oldKey))
+        r.updatePlaybackSnapshot(PlayerPlaybackSnapshot(positionMs = 0L))
+        r.playReplacementSource(fast, fast.url!!, "tt2026")
+        assertEquals(300_000L, r.activeInitialPositionMs)
     }
 
     @Test fun firstDirectFallbackIsAcceptedAndItsCopiesAreSkipped() {

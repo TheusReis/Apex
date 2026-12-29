@@ -178,7 +178,6 @@ private fun NativePlayerSurface(
     val latestOnPlayerControlsScrubChange = rememberUpdatedState(onPlayerControlsScrubChange)
     val latestOnPlayerControlsScrubFinished = rememberUpdatedState(onPlayerControlsScrubFinished)
     val latestOnInitialPositionHandled = rememberUpdatedState(onInitialPositionHandled)
-    val latestOnError = rememberUpdatedState(onError)
     val playerSettings by PlayerSettingsRepository.uiState.collectAsState()
     val decoderPriority = playerSettings.decoderPriority
     val nvidiaRtxSuperResolutionEnabled = playerSettings.nvidiaRtxSuperResolutionEnabled
@@ -203,8 +202,15 @@ private fun NativePlayerSurface(
         host.onFirstFullSizePaint = {
             hostFirstFullSizePaintComplete.value = true
         }
+        val resizeListener = object : java.awt.event.ComponentAdapter() {
+            override fun componentResized(event: java.awt.event.ComponentEvent) {
+                if (!controller.isReleasing) controller.layoutNativeSubviews()
+            }
+        }
+        if (DesktopHostOs.current == DesktopHostOs.WINDOWS) host.addComponentListener(resizeListener)
         host.notifyWindowsHostReady()
         onDispose {
+            host.removeComponentListener(resizeListener)
             DesktopPlayerPictureInPicture.release()
             host.onDisplayableChanged = null
             host.onFirstPaint = null
@@ -264,7 +270,7 @@ private fun NativePlayerSurface(
             decoderPriority = decoderPriority,
             nvidiaRtxSuperResolutionEnabled = nvidiaRtxSuperResolutionEnabled,
             nvidiaRtxHdrEnabled = nvidiaRtxHdrEnabled,
-            onError = { message -> latestOnError.value(message) },
+            onError = onError,
         )
         initialPositionRequestKey?.let { key ->
             latestOnInitialPositionHandled.value(key, initialPositionMs > 0L)
@@ -331,17 +337,17 @@ private fun NativePlayerSurface(
         }
     }
 
-    LaunchedEffect(controller) {
-        while (true) {
-            if (!controller.isReleasing) {
-                val (snapshot, paused) = withContext(Dispatchers.IO) {
+    if (sourceAvailable) {
+        DesktopPlaybackSnapshots(
+            sourceUrl, playbackHeaders, clearKeys,
+            read = {
+                if (controller.isReleasing) null else withContext(Dispatchers.IO) {
                     controller.snapshot() to controller.isPausedForMediaControls()
                 }
-                onSnapshot(snapshot)
-                mprisPlayer?.setPlaying(!paused)
-            }
-            delay(250L)
-        }
+            },
+            onSnapshot = onSnapshot,
+            onPaused = { paused -> mprisPlayer?.setPlaying(!paused) },
+        )
     }
 
     val pipChanges by DesktopPlayerPictureInPicture.changes.collectAsState()

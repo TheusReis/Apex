@@ -28,12 +28,15 @@ internal fun seriesId(key: String): Int {
 
 private const val EPISODE_STRIDE = 100000
 
-internal suspend fun playCollectionItem(
+internal data class CollectionPlaybackTarget(
+    val type: String, val video: String, val parent: String, val season: Int?, val number: Int?,
+)
+
+internal suspend fun resolveCollectionTarget(
     film: CinemaFilm,
     show: CinemaSeries?,
-    play: ContentPlayAction,
     resolve: suspend (Int, String) -> String? = { id, type -> TmdbService.tmdbToImdb(id, type) },
-) {
+): CollectionPlaybackTarget {
     val sourceId = show?.id ?: "tmdb:${film.id}"
     val tmdb = sourceId.removePrefix("tmdb:").toIntOrNull()
     val imdb = if (tmdb == null) null else try {
@@ -52,6 +55,16 @@ internal suspend fun playCollectionItem(
         else -> film.videoId
     }
     val type = show?.type ?: "movie"
+    return CollectionPlaybackTarget(type, video, parent, season, number)
+}
+
+internal suspend fun playCollectionItem(
+    film: CinemaFilm,
+    show: CinemaSeries?,
+    play: ContentPlayAction,
+    resolve: suspend (Int, String) -> String? = { id, type -> TmdbService.tmdbToImdb(id, type) },
+) {
+    val (type, video, parent, season, number) = resolveCollectionTarget(film, show, resolve)
     val art = film.backdropPath?.let { cinemaImageUrl(it, "w1280") }
     play(type, video, parent, type, show?.title ?: film.title, show?.logo,
         film.posterPath?.let { cinemaImageUrl(it, "w500") }, art, season, number,

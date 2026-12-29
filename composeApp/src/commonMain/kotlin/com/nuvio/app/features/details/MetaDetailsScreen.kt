@@ -288,16 +288,35 @@ fun MetaDetailsScreen(
     var portugueseText by remember(id, type, detailImdbId, usePortugueseDetails, tmdbSettingsUiState.apiKey) {
         mutableStateOf<TmdbDetailText?>(null)
     }
+    var translationDone by remember(id, type, detailImdbId, usePortugueseDetails, detailSeasons, tmdbSettingsUiState.apiKey) {
+        mutableStateOf(!usePortugueseDetails)
+    }
     LaunchedEffect(id, type, detailImdbId, usePortugueseDetails, detailSeasons, tmdbSettingsUiState.apiKey) {
         if (usePortugueseDetails) {
             val text = withTimeoutOrNull(8_000) {
                 TmdbMetadataService.fetchPortugueseDetailText(id, type, detailImdbId, detailSeasons)
             }
             if (text != null) portugueseText = text
+            translationDone = true
         }
     }
     val displayedMeta = remember(sourceMeta, portugueseText) {
         sourceMeta?.let { portugueseText?.applyTo(it) ?: it }
+    }
+    // Only gate initial entry. Refreshing ratings, artwork or episodes must not
+    // unmount the page, lose focus or briefly restore the loading UI.
+    var detailsShown by remember(type, id) { mutableStateOf(false) }
+    var translationGraceElapsed by remember(type, id) { mutableStateOf(false) }
+    LaunchedEffect(type, id, sourceMeta != null, translationDone) {
+        if (sourceMeta != null && !translationDone && !detailsShown) {
+            delay(1_200)
+            translationGraceElapsed = true
+        }
+    }
+    val openingDetails = isDesktop && !detailsShown && uiState.errorMessage == null &&
+        (displayedMeta == null || uiState.isLoading || (!translationDone && !translationGraceElapsed))
+    if (!openingDetails && displayedMeta != null && !detailsShown) {
+        androidx.compose.runtime.SideEffect { detailsShown = true }
     }
     val libraryUiState by remember {
         LibraryRepository.ensureLoaded()
@@ -558,38 +577,7 @@ fun MetaDetailsScreen(
                 .background(MaterialTheme.colorScheme.background),
         ) {
             when {
-            displayedMeta == null && uiState.isLoading -> {
-                if (isDesktop) {
-                    val key = DetailPreviews.key("$type:$id")
-                    val card = DetailPreviews.selected?.takeIf { it.first == key }?.second
-                    var cached by remember(key) { mutableStateOf<DetailPreview?>(null) }
-                    LaunchedEffect(key) { cached = DetailPreviews.store?.read(key) }
-                    val title = card?.name ?: cached?.title
-                    val art = card?.banner ?: card?.landscapePoster ?: cached?.art ?: card?.poster
-                    if (art != null) {
-                        com.nuvio.app.core.ui.NuvioAsyncImage(
-                            model = art, contentDescription = null, contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
-                            listOf(Color.Black.copy(alpha = 0.94f), Color.Black.copy(alpha = 0.38f)),
-                        )))
-                    }
-                    if (title != null) {
-                        Column(Modifier.align(Alignment.CenterStart).fillMaxWidth(0.47f).padding(36.dp)) {
-                            Text(title, style = MaterialTheme.typography.headlineLarge,
-                                color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            val facts = listOfNotNull(card?.releaseInfo ?: cached?.year,
-                                card?.runtime ?: cached?.runtime,
-                                (card?.imdbRating ?: cached?.rating)?.let { "IMDb $it" })
-                            if (facts.isNotEmpty()) Text(facts.joinToString("   •   "), color = Color.White)
-                            (card?.description ?: cached?.description)?.let {
-                                Text(it, modifier = Modifier.padding(top = 12.dp), color = Color.White,
-                                    maxLines = 3, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                }
+            openingDetails || (displayedMeta == null && uiState.isLoading) -> {
                 NuvioLoadingIndicator(
                     modifier = Modifier.align(Alignment.Center),
                 )
@@ -953,6 +941,19 @@ fun MetaDetailsScreen(
                     seasonNumber = seriesAction?.seasonNumber,
                     episodeNumber = seriesAction?.episodeNumber,
                 )
+                val episodic = meta.type == "series" || hasEpisodes
+                val warmSources = onPlay != null && isPrimaryPlayEnabled && (!episodic || !shuffleSettings.enabled) &&
+                    networkStatusUiState.condition == NetworkCondition.Online &&
+                    playerSettingsUiState.streamAutoPlayMode == com.nuvio.app.features.streams.StreamAutoPlayMode.SMART_QUALITY &&
+                    (if (episodic) seriesAction?.seasonNumber != null && seriesAction.episodeNumber != null
+                     else meta.type == "movie")
+                LaunchedEffect(warmSources, shuffleProfileId, meta.type, primaryVideoId, seriesAction?.seasonNumber, seriesAction?.episodeNumber) {
+                    if (!warmSources) return@LaunchedEffect
+                    delay(400)
+                    com.nuvio.app.features.streams.StreamsRepository.prefetch(
+                        shuffleProfileId, meta.type, primaryVideoId, seriesAction?.seasonNumber, seriesAction?.episodeNumber,
+                    )
+                }
                 val playText = stringResource(Res.string.action_play)
                 val resumeText = stringResource(Res.string.action_resume)
                 val chooseEpisodesText = stringResource(Res.string.shuffle_change_selection)
@@ -2118,7 +2119,7 @@ fun MetaDetailsScreen(
             }
         }
 
-        if (displayedMeta == null) {
+        if (openingDetails || displayedMeta == null) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val loadingBackButtonStartPadding = if (isDesktop) {
                     desktopPageHorizontalPaddingForWidth(maxWidth.value)
