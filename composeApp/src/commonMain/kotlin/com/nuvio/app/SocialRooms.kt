@@ -60,6 +60,9 @@ internal fun JsonObject.roomRows(key: String) =
     (get(key) as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
 
 internal fun roomFailure(code: String) = when (code) {
+    "suggestion" -> "Digite um título de até 80 caracteres."
+    "duplicate" -> "Esse título já está na votação."
+    "stale" -> "A opção ou o participante saiu da sala."
     "membership" -> "Você não faz mais parte deste grupo."
     "member" -> "Essa pessoa já está no grupo ou recebeu um convite."
     "owner" -> "Só o criador pode remover integrantes ou cancelar convites."
@@ -177,6 +180,7 @@ internal class SocialRooms(
     var capsuleBounds by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
     var expanded by mutableStateOf(false)
     var showOnNextVisit by mutableStateOf(false)
+    var inviteCode by mutableStateOf("")
     var inboxVisible by mutableStateOf(false)
     var unread by mutableStateOf(initial.str("unread").toBoolean())
         private set
@@ -480,6 +484,7 @@ internal class SocialRooms(
         }
         if (feed != null) boardCache?.receive(feed, result, profile, user)
         snapshot = result
+        if (room.isNotBlank()) inviteCode = ""
         dismissed = dismissed.intersect(incoming.map { it.str("id") }.toSet())
         return true
     }
@@ -502,9 +507,12 @@ internal class SocialRooms(
     }
 
     suspend fun monitor() {
+        var retry = 2_000L
         while (currentCoroutineContext().isActive) {
             guarded { request("poll") }
+            if (!offline) retry = 2_000L
             delay(when {
+                offline && room.isNotEmpty() -> retry.also { retry = (retry * 2).coerceAtMost(20_000L) }
                 offline -> 20_000L
                 room.isNotBlank() -> 3_000L
                 directoryUsers > 0 -> 6_000L
@@ -567,6 +575,10 @@ internal class SocialRooms(
                     if (watching) readyMedia = joined.media
                     else if (!com.nuvio.app.isDesktop) onWatch(joined.media)
                 } else {
+                    if (com.nuvio.app.features.party.shouldRetryPartyJoin(failure)) {
+                        offline = true
+                        return@guarded
+                    }
                     problem = "Não foi possível entrar na reprodução. Peça outro convite."
                     expanded = true
                     request("leave")

@@ -4304,9 +4304,9 @@ const tvMoveInPanel = (panel, direction) => {
   const rect = current.getBoundingClientRect();
   const horizontal = direction < 2;
   const forward = direction === 1 || direction === 3;
-  const groupSelector = ".track-list, .filter-row, .track-header-row, .party-tabs, .party-chat-composer";
+  const groupSelector = ".track-list, .filter-row, .track-header-row, .party-tabs, .party-reactions, .party-chat-composer";
   const group = current.closest(groupSelector);
-  const row = group?.matches(".filter-row, .track-header-row, .party-tabs, .party-chat-composer");
+  const row = group?.matches(".filter-row, .track-header-row, .party-tabs, .party-reactions, .party-chat-composer");
   if (group && horizontal) {
     if (!row) return;
     const peers = items.filter(item => item.closest(groupSelector) === group);

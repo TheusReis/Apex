@@ -158,6 +158,12 @@ internal fun PartyChatContent(
                 MessageList(rows = rows, members = members)
             }
         }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            partyReactions.forEach { emoji ->
+                Text(emoji, Modifier.clip(CircleShape).clickable { PartyRepository.react(emoji) }.padding(8.dp),
+                    style = MaterialTheme.typography.titleLarge)
+            }
+        }
         Composer()
     }
 }

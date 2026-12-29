@@ -22,6 +22,7 @@ internal sealed interface AppDeepLink {
     ) : AppDeepLink
 
     data object Downloads : AppDeepLink
+    data class Room(val code: String) : AppDeepLink
 
     data class Party(
         val code: String,
@@ -68,6 +69,10 @@ fun buildMetaDeepLinkUrl(
 fun buildDownloadsDeepLinkUrl(): String = "nuvio://downloads"
 
 internal fun parseAppDeepLink(url: String): AppDeepLink? {
+    if (url.startsWith("apex-watch:", ignoreCase = true)) {
+        return Regex("apex-watch://room/([a-f0-9]{10})/?", RegexOption.IGNORE_CASE)
+            .matchEntire(url)?.let { AppDeepLink.Room(it.groupValues[1].uppercase()) }
+    }
     val parsedUrl = runCatching { Url(url) }.getOrNull() ?: return null
     val scheme = parsedUrl.protocol.name.lowercase()
     if (scheme == "stremio") {
@@ -101,6 +106,7 @@ internal fun parseAppDeepLink(url: String): AppDeepLink? {
         "imdb", "tmdb" -> parseProviderMetaDeepLink(host, pathSegments, parsedUrl)
 
         "downloads" -> AppDeepLink.Downloads
+
 
         "party" -> partyDeepLink(pathSegments.firstOrNull() ?: firstParameter(parsedUrl, "code"))
 

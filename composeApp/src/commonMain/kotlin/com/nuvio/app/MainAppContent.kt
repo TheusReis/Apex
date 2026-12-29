@@ -879,6 +879,7 @@ internal fun MainAppContent(
                         AppDeepLinkRepository.markConsumed(deepLink)
                     }
 
+                    is AppDeepLink.Room -> Unit // Handled after the social profile is available.
                     is AppDeepLink.Party -> {
                         appGateController?.appReady?.first { it }
                         navController.navigate(PartyRoute(code = deepLink.code, title = watchPartyTitle)) {
@@ -1265,6 +1266,24 @@ internal fun MainAppContent(
             activeProfileIndex, socialAccount.first, currentRoute is PlayerRoute, ::openPartyMedia,
             boardCache = profileSession.board,
         )
+        LaunchedEffect(ownsAppRuntime, socialRooms, navController) {
+            if (!ownsAppRuntime) return@LaunchedEffect
+            AppDeepLinkRepository.pendingDeepLink.collectLatest { link ->
+                if (link !is AppDeepLink.Room) return@collectLatest
+                appGateController?.appReady?.first { it }
+                when {
+                    socialRooms == null -> NuvioToastController.show("Conecte o Trakt e cole o convite em Assistir juntos.")
+                    socialRooms.room.isNotBlank() || PartyRepository.state.value.party != null || socialRooms.watching ->
+                        NuvioToastController.show("Saia da sessão ou do player antes de abrir outro convite.")
+                    else -> {
+                        socialRooms.inviteCode = link.code
+                        socialRooms.showOnNextVisit = true
+                        navController.navigate(com.nuvio.app.navigation.SocialRoute) { launchSingleTop = true }
+                    }
+                }
+                AppDeepLinkRepository.markConsumed(link)
+            }
+        }
         androidx.compose.runtime.SideEffect {
             socialRooms?.resumeGroup = { media, position -> launchConfirmedMedia(media, position) }
         }

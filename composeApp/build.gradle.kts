@@ -24,6 +24,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.URI
 import java.nio.file.Files
+import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.HexFormat
@@ -1543,10 +1544,44 @@ compose.desktop {
     }
 }
 
+// Extend the JDK's own installer template so MSI repair and uninstall own the per-user link.
+val inviteResources = layout.buildDirectory.dir("generated/windows-invite")
+val prepareInviteResources = tasks.register("prepareInviteResources") {
+    inputs.property("jdk", System.getProperty("java.runtime.version"))
+    outputs.dir(inviteResources)
+    doLast {
+        val template = Files.readString(Path.of(URI.create("jrt:/jdk.jpackage/jdk/jpackage/internal/resources/main.wxs")))
+        val marker = """<ComponentGroupRef Id="Files"/>"""
+        check(marker in template) { "Unsupported jpackage WiX template" }
+        val xml = """
+            <DirectoryRef Id="INSTALLDIR">
+              <Component Id="ApexRoomProtocol" Guid="8A95F407-797C-45BE-B7D0-60966BE405AB">
+                <RegistryKey Root="HKCU" Key="Software\Classes\apex-watch">
+                  <RegistryValue Type="string" Value="URL:Apex Watch"/>
+                  <RegistryValue Type="string" Name="URL Protocol" Value=""/>
+                  <RegistryKey Key="shell\open\command">
+                    <RegistryValue Type="string" Value="&quot;[INSTALLDIR]Apex.exe&quot; &quot;%1&quot;" KeyPath="yes"/>
+                  </RegistryKey>
+                </RegistryKey>
+              </Component>
+            </DirectoryRef>
+        """.trimIndent()
+        val result = template.replace(marker, marker + "\n" + """<ComponentRef Id="ApexRoomProtocol"/>""")
+            .replace("</Product>", xml + "\n</Product>")
+        check(xml in result)
+        inviteResources.get().file("main.wxs").asFile.apply { parentFile.mkdirs(); writeText(result) }
+    }
+}
+
 tasks.withType<AbstractJPackageTask>()
     .matching { it.name.endsWith("Msi") || it.name.endsWith("Exe") }
     .configureEach {
         freeArgs.add("--win-shortcut-prompt")
+        if (isWindowsHost) {
+            dependsOn(prepareInviteResources)
+            freeArgs.add("--resource-dir")
+            freeArgs.add(inviteResources.map { it.asFile.absolutePath })
+        }
     }
 
 val prepareLinuxJpackageResources = tasks.register<Sync>("prepareLinuxJpackageResources") {

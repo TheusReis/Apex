@@ -392,6 +392,11 @@ internal fun PlayerScreenRuntime.BindPartyEffects() {
         if (sharing) PartyRepository.shareStream(sharedStream)
     }
 
+    LaunchedEffect(partyId, key) {
+        if (partyId != null) PartyRepository.reactions.collect { (media, emoji) ->
+            if (key == media && initialLoadCompleted && errorMessage == null) showPartyMessage(emoji)
+        }
+    }
     LaunchedEffect(key) { partyBehind = false }
     // A new player has no previous key. Publish only after the selected source actually loads.
     LaunchedEffect(partyId, key, initialLoadCompleted) {

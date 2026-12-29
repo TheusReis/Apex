@@ -86,7 +86,25 @@ object PartyRepository {
     private var waitStartedAt: TimeMark? = null
     private var resumedAt: TimeMark? = null
     private val ignoredWaiting = mutableSetOf<String>()
-    private var rejoining = false
+    private var rejoining: Job? = null
+    private var reactionGate = ReactionGate()
+    private val _reactions = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 4)
+    internal val reactions = _reactions.asSharedFlow()
+
+    internal fun react(emoji: String) {
+        val party = _state.value.party ?: return
+        sessionScope?.launch {
+            if (_state.value.party?.media?.key != party.media.key ||
+                !reactionGate.accept(party, party.memberId, party.media.key, emoji, nowMs())) return@launch
+            runCatching {
+                channel?.send("reaction", buildJsonObject {
+                    put("member_id", party.memberId)
+                    put("media", party.media.key)
+                    put("emoji", emoji)
+                })
+            }
+        }
+    }
 
     init {
         scope.launch {
@@ -347,6 +365,7 @@ object PartyRepository {
         val partyChannel = PartyChannel(party.id, party.memberId)
         sessionJob = job
         sessionScope = session
+        reactionGate = ReactionGate()
         avatarRef = null
         channel = partyChannel
         localPresence = null
@@ -356,14 +375,33 @@ object PartyRepository {
         _playback.value = playback?.takeIf { it.mediaKey == null || it.mediaKey == party.media.key }
         _state.value = PartyUiState(party = party)
         session.launch {
-            runCatching {
-                partyChannel.open(
-                    scope = session,
-                    onMessage = { event, payload -> session.launch { onMessage(event, payload) } },
-                    onPresence = { joins, leaves -> session.launch { onPresence(joins, leaves) } },
-                    onConnected = { connected -> session.launch { onConnection(connected) } },
-                )
-            }.onFailure { log.w(it) { "Watch party channel failed" } }
+            var backoff = 2_000L
+            while (isActive && sessionScope === session) {
+                try {
+                    partyChannel.open(
+                        scope = session,
+                        onMessage = { event, payload -> session.launch { onMessage(event, payload) } },
+                        onPresence = { joins, leaves -> session.launch { onPresence(joins, leaves) } },
+                        onConnected = { connected -> session.launch { onConnection(connected) } },
+                    )
+                    // Give Realtime a chance to resubscribe before rebuilding a stalled channel.
+                    delay(15_000L)
+                    while (partyChannel.isConnected) {
+                        backoff = 2_000L
+                        delay(5_000L)
+                        if (!partyChannel.isConnected) delay(10_000L)
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    log.w(error) { "Watch party channel failed" }
+                }
+                if (sessionScope !== session) break
+                onConnection(false)
+                partyChannel.close()
+                delay(backoff)
+                backoff = (backoff * 2).coerceAtMost(30_000L)
+            }
         }
         session.launch { heartbeatLoop() }
         session.launch { refineClock() }
@@ -372,6 +410,8 @@ object PartyRepository {
     }
 
     private suspend fun stopSession() {
+        rejoining?.cancel()
+        rejoining = null
         sessionJob?.cancel()
         sessionJob = null
         sessionScope = null
@@ -405,6 +445,16 @@ object PartyRepository {
             updateParty { current -> current.copy(connected = false, presence = current.presence.filterKeys { it == current.memberId }) }
             return
         }
+        val currentSession = sessionScope
+        val before = _state.value.party ?: return
+        if (before.presence.isNotEmpty() || _playback.value != null) {
+            val snapshot = runRemote { PartyApi.heartbeat(before.id, deviceId()) }
+            if (sessionScope !== currentSession || channel?.isConnected != true) return
+            if (snapshot != null) {
+                applySnapshot(snapshot)
+                if (snapshot.error in setOf("not_member", "party_ended", "removed")) return
+            }
+        }
         updateParty { it.copy(connected = true) }
         val party = _state.value.party ?: return
         val presence = encodePresence(ownPresence(party))
@@ -419,6 +469,14 @@ object PartyRepository {
     private suspend fun onMessage(event: String, payload: JsonObject) {
         val party = _state.value.party ?: return
         when (event) {
+            "reaction" -> {
+                val member = payload.string("member_id") ?: return
+                val emoji = payload.string("emoji") ?: return
+                val media = payload.string("media") ?: return
+                if (member != party.memberId && reactionGate.accept(party, member, media, emoji, nowMs())) {
+                    _reactions.tryEmit(media to emoji)
+                }
+            }
             "state" -> decode(payload, PartyPlayback.serializer())?.let(::accept)
             "state_request" -> {
                 if (payload.string("member_id") == party.memberId) return
@@ -534,6 +592,10 @@ object PartyRepository {
             null -> Unit
             "not_member" -> {
                 rejoinOrFinish()
+                return
+            }
+            "removed" -> {
+                finish(PartyEvent.Removed)
                 return
             }
             "party_ended" -> {
@@ -709,29 +771,31 @@ object PartyRepository {
 
     private fun rejoinOrFinish() {
         val party = _state.value.party ?: return
-        if (rejoining) return
-        rejoining = true
-        scope.launch {
-            try {
+        if (rejoining?.isActive == true) return
+        val session = sessionScope ?: return
+        updateParty { it.copy(connected = false) }
+        rejoining = scope.launch {
+            var backoff = 2_000L
+            while (sessionScope === session && session.isActive) {
                 mutex.withLock {
-                    if (_state.value.party?.id != party.id) return@withLock
-                    val snapshot = runRemote { PartyApi.join(party.code, identity()) }
-                    val rejoined = snapshot?.takeIf { it.error == null }?.toActiveParty()
-                    if (rejoined == null) {
+                    if (sessionScope !== session) return@launch
+                    val snapshot = runRemote { PartyApi.join(party.code, identity()) } ?: return@withLock
+                    if (shouldRetryPartyJoin(partyErrorOf(snapshot.error))) return@withLock
+                    val rejoined = snapshot.takeIf { it.error == null }?.toActiveParty()
+                    rejoining = null
+                    if (rejoined == null || rejoined.id != party.id) {
                         stopSession()
-                        _events.tryEmit(if (snapshot?.error == "removed") PartyEvent.Removed else PartyEvent.Ended)
-                        return@withLock
+                        _events.tryEmit(if (snapshot.error == "removed") PartyEvent.Removed else PartyEvent.Ended)
+                    } else {
+                        val playback = snapshot.party?.playback ?: _playback.value
+                        stopSession()
+                        startSession(rejoined, playback)
+                        if (party.media.key != rejoined.media.key) _events.tryEmit(PartyEvent.MediaChanged(rejoined.media))
                     }
-                    if (rejoined.memberId == party.memberId) {
-                        updateParty { it.copy(members = rejoined.members, hostMemberId = rejoined.hostMemberId) }
-                        return@withLock
-                    }
-                    val playback = _playback.value
-                    stopSession()
-                    startSession(rejoined, playback)
+                    return@launch
                 }
-            } finally {
-                rejoining = false
+                delay(backoff)
+                backoff = (backoff * 2).coerceAtMost(30_000L)
             }
         }
     }

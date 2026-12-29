@@ -119,6 +119,9 @@ try {
   await act(b, "add", title);
   const live = await act(a, "start");
   assert.ok(live.room);
+  assert.equal((await room(a, "suggest", { room: live.room, title: "Duna" })).error, "active");
+  assert.equal((await room(a, "handoff", { room: live.room, seat: "x" })).error, "active");
+  assert.equal((await room(a, "poll")).members[0].seat, undefined);
   assert.equal((await act(c, "join")).error, "membership");
   assert.equal((await act(b, "start")).error, "active");
   assert.equal((await act(a, "leave")).error, "active");
@@ -267,7 +270,42 @@ try {
     0,
   );
   await db.exec("set role anon");
-  assert.ok((await room(a, "create")).host);
+  const lobby = await room(a, "create");
+  assert.ok(lobby.host);
+  const guest = await room(b, "join", { code: lobby.code });
+  const id = lobby.room;
+  const seat = guest.members.find((m) => m.self).seat;
+  assert.ok(seat);
+  const option = (await room(a, "suggest", { room: id, title: "Duna" }))
+    .members.find((m) => m.self).option;
+  assert.ok(option);
+  assert.equal((await room(b, "suggest", { room: id, title: " dUna " })).error, "duplicate");
+  assert.equal((await room(b, "suggest", { room: id, title: "" })).error, "suggestion");
+  assert.equal((await room(c, "vote", { room: id, option })).error, "expired");
+  const vote = () => room(b, "vote", { room: id, option });
+  assert.equal((await vote()).members[0].selected, true);
+  assert.equal((await vote()).members[0].votes, 1);
+  const hostView = (await room(a, "poll")).members;
+  assert.ok(hostView.every((member) => !member.selected));
+  assert.equal(hostView[0].votes, 1);
+  const otherOption = (await room(b, "suggest", { room: id, title: "Alien" })).members[1].option;
+  const changed = await room(b, "vote", { room: id, option: otherOption });
+  assert.deepEqual(changed.members.map((member) => member.votes), [0, 1]);
+  assert.equal((await room(b, "vote", { room: id, option: "" })).members[0].votes, 0);
+  await vote();
+  assert.equal((await room(a, "suggest", { room: id, title: "Outro" })).members[0].votes, 0);
+  assert.equal((await vote()).error, "stale");
+  assert.equal((await room(b, "handoff", { room: id, seat })).error, "host");
+  assert.equal((await room(a, "handoff", { room: id, seat: "missing" })).error, "stale");
+  assert.equal((await room(a, "handoff", { room: id, seat })).host, false);
+  assert.ok((await room(b, "poll")).host);
+  const publish = { room: id, playback: "K7M2QX" };
+  assert.equal((await room(a, "publish", publish)).error, "host");
+  assert.equal((await room(b, "publish", publish)).playback, publish.playback);
+  assert.equal((await vote()).error, "active");
+  assert.equal((await room(b, "handoff", { room: id, seat })).error, "active");
+  await room(b, "leave", { room: id });
+  assert.equal((await room(a, "create")).members[0].suggestion, null);
   console.log("Group lifecycle, access, playback and quick room OK");
 } finally {
   await db.close();

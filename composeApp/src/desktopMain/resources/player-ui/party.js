@@ -881,6 +881,18 @@ partyTabChat.addEventListener("click", event => {
   setPartyTab("chat");
 });
 
+let lastReaction = -Infinity;
+document.querySelectorAll(".party-reactions button").forEach((button, index) => {
+  button.addEventListener("click", event => {
+    event.stopPropagation();
+    const now = performance.now();
+    if (now - lastReaction < 1500) return;
+    lastReaction = now;
+    send("partyReaction", index);
+    button.animate([{ transform: "scale(1.22)" }, { transform: "scale(1)" }], 220);
+  });
+});
+
 partyChatInput.addEventListener("input", () => {
   partyChatSend.disabled = !partyChatInput.value.trim();
   if (partyChatComposerFrame) return;

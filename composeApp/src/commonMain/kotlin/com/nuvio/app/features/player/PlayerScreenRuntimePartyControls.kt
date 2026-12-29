@@ -168,7 +168,10 @@ internal fun PlayerScreenRuntime.rememberPartyControlsState(): PlayerControlPart
             imageUrl = partyPhoto(member, party).orEmpty(),
             color = member.avatarColor.orEmpty(),
             isHost = member.id == party.hostMemberId,
-            status = if (behindMs != null) {
+            status = if (playback?.waiting == true && party.presence[member.id]?.status == com.nuvio.app.features.party.PartyMemberStatus.Ready &&
+                party.presence[member.id]?.readySeq != playback?.seq) {
+                "Sincronizando…"
+            } else if (behindMs != null) {
                 stringResource(Res.string.party_behind, formatPlaybackTime(behindMs))
             } else {
                 stringResource(party.statusRes(member))
@@ -290,6 +293,7 @@ internal fun PlayerScreenRuntime.handlePartyControlsEvent(type: String, value: D
         "partyCatchUp" -> catchUpWithParty()
         "partyLeave" -> leaveParty()
         "partyEnd" -> endParty()
+        "partyReaction" -> com.nuvio.app.features.party.partyReactions.getOrNull(value.toInt())?.let(PartyRepository::react)
         "partyChatVisible" -> partyChatVisible = value >= 0.5
         else -> return false
     }

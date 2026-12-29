@@ -1231,6 +1231,24 @@
   }
 }
 
+.party-reactions {
+  display: flex;
+  flex: none;
+  justify-content: space-evenly;
+  padding: 4px 0;
+}
+.party-reactions button {
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  font: 19px "Segoe UI Emoji", sans-serif;
+  width: 38px;
+  height: 38px;
+  cursor: pointer;
+}
+.party-reactions button:hover, .party-reactions button:focus-visible {
+  background: rgba(255,255,255,.12);
+}
 .party-chat-composer {
   flex: 0 0 auto;
   display: flex;

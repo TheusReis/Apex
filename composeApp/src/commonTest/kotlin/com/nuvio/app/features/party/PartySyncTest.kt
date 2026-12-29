@@ -9,6 +9,24 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 
 class PartySyncTest {
+    @Test fun reactionsAreLimitedToCurrentMembersAndMedia() {
+        val room = party("a", "a", listOf("a", "b"))
+        val gate = ReactionGate()
+        val key = room.media.key
+        assertFalse(gate.accept(room, "other", key, "😂", 0))
+        assertFalse(gate.accept(room, "b", "previous", "😂", 0))
+        assertFalse(gate.accept(room, "b", key, "anything", 0))
+        assertTrue(gate.accept(room, "b", key, "😂", 0))
+        assertFalse(gate.accept(room, "b", key, "👏", 1499))
+        assertTrue(gate.accept(room, "b", key, "👏", 1500))
+        assertFalse(gate.accept(room.copy(connected = false), "b", key, "👏", 3000))
+    }
+
+    @Test fun onlyTransientJoinFailuresRetry() {
+        assertEquals(setOf(PartyError.Network, PartyError.Unavailable, PartyError.RateLimited),
+            PartyError.entries.filter(::shouldRetryPartyJoin).toSet())
+        assertFalse(shouldRetryPartyJoin(null))
+    }
     @Test fun seekWaitsForTheCurrentPositionAndNotLateJoiners() {
         val host = party("a", "a", listOf("a", "b"))
         val key = host.media.key
@@ -21,6 +39,9 @@ class PartySyncTest {
         val during = before.copy(syncViewers = members, presence = before.presence +
             ("c" to PartyPresence("c", PartyMemberStatus.Loading, key)))
         assertEquals(listOf("b"), PartySync.pendingViewers(during, wait))
+        assertEquals("Sincronizando…", during.viewerLabel("b", wait))
+        assertEquals("Pronto", during.viewerLabel("a", wait))
+        assertEquals("Carregando…", during.viewerLabel("c", wait))
         assertEquals(null, PartySync.readySequence(wait, key, 10_000, false, true))
         assertEquals(null, PartySync.readySequence(wait, key, 40_000, false, false))
         assertEquals(null, PartySync.readySequence(wait, key, 10_000, true, false))

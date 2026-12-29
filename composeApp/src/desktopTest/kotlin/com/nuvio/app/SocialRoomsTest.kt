@@ -17,6 +17,13 @@ import org.jetbrains.compose.resources.decodeToImageBitmap
 import kotlin.test.*
 
 class SocialRoomsTest {
+    @Test fun acceptsOnlyKnownRoomInvitations() {
+        kotlin.test.assertEquals("AB12345678", roomInputCode(" apex-watch://room/ab12345678 "))
+        kotlin.test.assertEquals("K7M2QX", roomInputCode("https://nuvio.tv/party/K7M2QX"))
+        kotlin.test.assertEquals("K7M2QX", roomInputCode("k7m-2qx"))
+        listOf("https://other/party/K7M2QX", "apex-watch://room/1234567890/extra", "apex-watch://room/123456789Z")
+            .forEach { kotlin.test.assertNull(roomCodeType(roomInputCode(it))) }
+    }
     @get:Rule val compose = createComposeRule()
 
     @OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)
@@ -334,6 +341,31 @@ class SocialRoomsTest {
         compose.onNodeWithText("Cancelar").performClick()
         compose.onNodeWithText("Sessão rápida").performClick()
         compose.onNodeWithText("Criar sala").assertIsDisplayed()
+    }
+
+    @Test fun waitingRoomVoteAndTransferAreOptional() {
+        val initial = Json.parseToJsonElement("""{"room":"demo","code":"0123456789","host":true,
+            "members":[{"name":"Ana","host":true,"seat":"a"},{"name":"Bia","seat":"b",
+            "option":"opt","suggestion":"Duna","votes":1,"selected":true}]}""").jsonObject
+        compose.setContent {
+            val scope = rememberCoroutineScope()
+            val rooms = remember { SocialRooms(-1, "demo", scope, initial) }
+            NuvioTheme {
+                CompositionLocalProvider(LocalSocialRooms provides rooms) {
+                    Box(Modifier.size(360.dp, 580.dp)) { SocialRoomPage({}, {}, {}) }
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("Copiar link da sala").assertIsDisplayed()
+        compose.onNodeWithText("Votação · 1").performClick()
+        compose.onNodeWithText("Duna").assertIsDisplayed()
+        compose.onNodeWithText("Retirar voto").assertIsDisplayed()
+        compose.onNodeWithText("Chat da sala").performClick()
+        compose.onNodeWithText("Amigos e participantes").performClick()
+        compose.onNodeWithText("Transferir").performClick()
+        compose.onNodeWithText("Confirmar").assertIsDisplayed()
+        compose.onNodeWithText("Cancelar").performClick()
+        compose.onNodeWithText("Confirmar").assertDoesNotExist()
     }
 
     @Test fun compactRoomKeepsCodeVisibleAndOpensPeopleSeparately() {

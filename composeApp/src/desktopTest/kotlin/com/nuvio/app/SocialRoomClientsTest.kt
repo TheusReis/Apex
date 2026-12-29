@@ -260,6 +260,24 @@ class SocialRoomClientsTest {
         compose.runOnIdle { active = ana }
         compose.onNodeWithText("Participantes · 2").assertIsDisplayed()
         capture("together")
+        compose.onNodeWithText("Votação · 0").performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("Duna")
+        compose.onNodeWithText("Sugerir").performClick()
+        waitFor { b.snapshot.roomRows("members").any { it.str("suggestion") == "Duna" } }
+        compose.runOnIdle { active = bia }
+        compose.onNodeWithText("Votação · 1").performClick()
+        compose.onNodeWithText("Votar").performClick()
+        waitFor { a.snapshot.roomRows("members").any { it.str("votes") == "1" } }
+        capture("vote")
+        compose.runOnIdle { active = ana }
+        compose.onNodeWithText("Transferir").performClick()
+        compose.onNodeWithText("Confirmar").performClick()
+        waitFor { !a.host && b.host }
+        compose.runOnIdle { active = bia }
+        compose.onNodeWithText("Transferir").performClick()
+        compose.onNodeWithText("Confirmar").performClick()
+        waitFor { a.host && !b.host }
+        compose.runOnIdle { active = ana }
         compose.onNodeWithText("Escolher título").assertDoesNotExist()
         val media = PartyMedia("movie", "tmdb:1", "movie", title = "Filme de teste")
         var starts = 0

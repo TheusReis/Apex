@@ -37,6 +37,12 @@ Nos modos inteligentes, se a recuperação automática estiver ligada, o Apex te
 
 ## Assistir juntos e favoritos
 
+Na sala de espera, use o ícone de link ao lado do código para convidar alguém. O convite `apex-watch://room/…` abre a entrada da sala no Apex para Windows instalado a partir da 0.1.72. Também dá para colar o link em **Entrar na sala**. Confirme em **Entrar**. Compartilhe o convite só com quem deve participar.
+
+Em salas rápidas com suporte à votação, cada pessoa pode sugerir um título e votar em uma opção. Substituir uma sugestão zera os votos dela. O anfitrião abre o título pelo catálogo e pode transferir o controle antes de iniciar a reprodução. A transferência cancela convites pendentes.
+
+Durante o vídeo, abra o chat do player para reagir. As reações são temporárias. Se a conexão cair, o Apex tenta retomar a sessão enquanto ela estiver disponível.
+
 Quando alguém estiver reproduzindo o título da sessão, abra a pílula com as fotos dos participantes e escolha **Entrar na reprodução**. Selecione sua fonte para acompanhar o grupo no ponto atual. No Windows, o carregamento local não pausa automaticamente o grupo. Os comandos manuais continuam seguindo as permissões da sala.
 
 Em **Editar perfil → Editar favoritos**, arraste um cartão até a posição desejada. Os três primeiros aparecem em destaque. Clique em **Aplicar** e depois em **Salvar** no perfil.
