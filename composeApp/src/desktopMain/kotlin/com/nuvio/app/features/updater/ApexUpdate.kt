@@ -22,7 +22,8 @@ internal object ApexUpdate {
     }
 
     // Bind the file name (including the version) and every MSI byte to the release signature.
-    fun verify(file: File, name: String, signature: ByteArray, signer: PublicKey = key) {
+    fun verify(file: File, name: String, signature: ByteArray, signer: PublicKey = key): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
         val verifier = Signature.getInstance("SHA256withRSA")
         verifier.initVerify(signer)
         verifier.update((name + "\n").toByteArray())
@@ -32,8 +33,10 @@ internal object ApexUpdate {
                 val size = input.read(buffer)
                 if (size < 0) break
                 verifier.update(buffer, 0, size)
+                digest.update(buffer, 0, size)
             }
         }
         check(verifier.verify(signature)) { "A assinatura da atualização do Apex é inválida." }
+        return java.util.HexFormat.of().formatHex(digest.digest())
     }
 }

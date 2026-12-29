@@ -1891,6 +1891,9 @@
     <string name="updates_message_allow_installs">Enable app installs for Nuvio, then come back and continue.</string>
     <string name="updates_message_downloading">Downloading update...</string>
     <string name="updates_message_no_updates">No updates found.</string>
+    <string name="apex_download_install">Download and install</string>
+    <string name="apex_restart_finish">Restart to finish</string>
+    <string name="apex_restarting">Restarting Apex…</string>
     <string name="updates_message_ready">A new version is ready to install.</string>
     <string name="updates_not_available">In-app updates are not available on this build.</string>
     <string name="updates_no_release_notes">No release notes were provided.</string>

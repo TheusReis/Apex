@@ -36,6 +36,7 @@ data class AppUpdaterUiState(
     val update: AppUpdate? = null,
     val isUpdateAvailable: Boolean = false,
     val isDownloading: Boolean = false,
+    val restarting: Boolean = false,
     val downloadProgress: Float? = null,
     val downloadedUpdatePath: String? = null,
     val showDialog: Boolean = false,
@@ -91,7 +92,7 @@ class AppUpdaterController internal constructor(
             return
         }
 
-        if (_uiState.value.isDownloading) return
+        if (_uiState.value.isDownloading || _uiState.value.restarting) return
         updateCheckJob?.cancel()
         val channel = preferences.channel.value
         updateCheckJob = scope.launch {
@@ -191,7 +192,7 @@ class AppUpdaterController internal constructor(
     }
 
     fun downloadUpdate() {
-        if (_uiState.value.isDownloading) return
+        if (_uiState.value.isDownloading || _uiState.value.restarting) return
         val update = _uiState.value.update ?: return
         if (_uiState.value.isDebugTest) {
             runDebugDownloadTest()
@@ -237,7 +238,7 @@ class AppUpdaterController internal constructor(
                         errorMessage = null,
                     )
                 }
-                installDownloadedUpdate()
+                if (!com.nuvio.app.isWindows) installDownloadedUpdate()
             }.onFailure { error ->
                 _uiState.update { state ->
                     state.copy(
@@ -253,7 +254,23 @@ class AppUpdaterController internal constructor(
     }
 
     fun installDownloadedUpdate() {
+        if (_uiState.value.restarting) return
         val updatePath = _uiState.value.downloadedUpdatePath ?: return
+        if (com.nuvio.app.isWindows) {
+            _uiState.update { it.copy(restarting = true, errorMessage = null) }
+            scope.launch {
+                val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    AppUpdaterPlatform.installDownloadedUpdate(updatePath)
+                }
+                result.onFailure {
+                    val message = getString(Res.string.updates_install_failed)
+                    _uiState.update { state ->
+                        state.copy(restarting = false, downloadedUpdatePath = null, errorMessage = message, showDialog = true)
+                    }
+                }
+            }
+            return
+        }
         if (!AppUpdaterPlatform.canInstallDownloadedUpdate()) {
             _uiState.update { state -> state.copy(showInstallPermissionDialog = true, showDialog = true) }
             return

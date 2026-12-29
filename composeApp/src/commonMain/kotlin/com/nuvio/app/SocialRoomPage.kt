@@ -465,18 +465,13 @@ internal fun SocialPopover(
             .clickable(interactionSource = null, indication = null) { close() }) {
             val density = LocalDensity.current
             val width = minOf(panelWidth, (maxWidth - 24.dp).coerceAtLeast(0.dp))
-            val left = with(density) {
-                val right = anchor?.let { (it.right - origin.x).toDp() } ?: (maxWidth + width) / 2
-                (right - width).coerceIn(12.dp, (maxWidth - width - 12.dp).coerceAtLeast(12.dp))
-            }
             val top = with(density) {
                 val below = anchor?.let { (it.bottom - origin.y).toDp() + 10.dp } ?: 62.dp
                 below.coerceIn(12.dp, (maxHeight - 260.dp).coerceAtLeast(12.dp))
             }
-            val pivot = with(density) {
-                if (anchor == null || width.value == 0f) .5f
-                else ((anchor.center.x - origin.x - left.toPx()) / width.toPx()).coerceIn(0f, 1f)
-            }
+            val buttonCenter = with(density) { anchor?.let { (it.center.x - origin.x).toDp() } ?: maxWidth / 2 }
+            val left = (buttonCenter - width / 2).coerceIn(12.dp, (maxWidth - width - 12.dp).coerceAtLeast(12.dp))
+            val pivot = if (width > 0.dp) ((buttonCenter - left) / width).coerceIn(0f, 1f) else .5f
             Column(Modifier.absolutePadding(left = left, top = top, bottom = 12.dp)
                 .width(width).testTag(tag)
                 .graphicsLayer {

@@ -1791,6 +1791,9 @@
     <string name="updates_message_allow_installs">Ativa as instalações de aplicações para o Nuvio e depois volta para continuar.</string>
     <string name="updates_message_downloading">A transferir atualização...</string>
     <string name="updates_message_no_updates">Nenhuma atualização encontrada.</string>
+    <string name="apex_download_install">Transferir e instalar</string>
+    <string name="apex_restart_finish">Reiniciar para concluir</string>
+    <string name="apex_restarting">A reiniciar o Apex…</string>
     <string name="updates_message_ready">Uma nova versão está pronta a ser instalada.</string>
     <string name="updates_not_available">As atualizações na aplicação não estão disponíveis nesta compilação.</string>
     <string name="updates_no_release_notes">Não foram fornecidas notas de lançamento.</string>

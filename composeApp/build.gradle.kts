@@ -1520,6 +1520,7 @@ compose.desktop {
             }
             windows {
                 iconFile.set(project.file("src/desktopMain/resources/icons/apex-app-icon.ico"))
+                perUserInstall = true
                 upgradeUuid = windowsMsiUpgradeUuid
                 shortcut = true
                 menu = true

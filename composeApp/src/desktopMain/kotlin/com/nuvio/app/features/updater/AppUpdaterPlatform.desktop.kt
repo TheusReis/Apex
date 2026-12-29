@@ -162,9 +162,9 @@ actual object AppUpdaterPlatform {
         if (currentOs == DesktopUpdaterOs.WINDOWS) {
             require(updateFile.canonicalFile == File(updatesDir(), updateFile.name).absoluteFile)
             ApexUpdate.url(updateFile.name, currentVersionName)
-            ApexUpdate.verify(updateFile, updateFile.name, File("$path.sig").readBytes())
-        }
-        launchInstaller(updateFile)
+            val digest = ApexUpdate.verify(updateFile, updateFile.name, File("$path.sig").readBytes())
+            WindowsUpdateRestart.prepare(updateFile, digest)
+        } else launchInstaller(updateFile)
         scheduleAppExit()
     }
 
@@ -181,7 +181,7 @@ actual object AppUpdaterPlatform {
 
     private fun launchInstaller(updateFile: File) {
         val command = when (currentOs) {
-            DesktopUpdaterOs.WINDOWS -> windowsInstallerCommand(updateFile)
+            DesktopUpdaterOs.WINDOWS -> error("Windows updates require a verified restart")
             DesktopUpdaterOs.MACOS -> listOf("open", updateFile.absolutePath)
             DesktopUpdaterOs.LINUX -> linuxInstallerCommand(
                 method = linuxInstallMethod,
@@ -251,14 +251,6 @@ private fun desktopArchitectureFragments(): List<String> {
         arch.contains("64") -> listOf("x64", "x86_64", "amd64")
         else -> emptyList()
     }
-}
-
-internal fun windowsInstallerCommand(updateFile: File): List<String> {
-    if (!updateFile.extension.equals("msi", ignoreCase = true)) {
-        return listOf(updateFile.absolutePath)
-    }
-
-    return listOf(File(System.getenv("SystemRoot"), "System32/msiexec.exe").absolutePath, "/i", updateFile.absolutePath)
 }
 
 internal enum class LinuxInstallMethod {

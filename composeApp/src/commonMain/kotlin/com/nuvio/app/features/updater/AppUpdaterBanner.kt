@@ -75,6 +75,10 @@ import nuvio.composeapp.generated.resources.updates_preparing_download
 import nuvio.composeapp.generated.resources.updates_release_notes
 import nuvio.composeapp.generated.resources.updates_title_allow_installs
 import nuvio.composeapp.generated.resources.updates_title_available
+import nuvio.composeapp.generated.resources.apex_download_install
+import nuvio.composeapp.generated.resources.apex_restart_finish
+import nuvio.composeapp.generated.resources.apex_restarting
+import com.nuvio.app.isWindows
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -183,6 +187,7 @@ private fun AppUpdateBanner(
     val dividerColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
     val debugTestComplete = state.isDebugTest && !state.isDownloading && !state.isUpdateAvailable
     val subtitle = when {
+        state.restarting -> stringResource(Res.string.apex_restarting)
         state.errorMessage != null -> state.errorMessage
         state.isDownloading && state.downloadProgress != null -> stringResource(
             Res.string.updates_downloading_progress,
@@ -270,7 +275,7 @@ private fun AppUpdateBanner(
                 )
             }
 
-            if (!state.isDownloading && !debugTestComplete) {
+            if (!state.isDownloading && !state.restarting && !debugTestComplete) {
                 Button(
                     onClick = if (state.downloadedUpdatePath != null) onInstall else onDownload,
                     enabled = state.downloadedUpdatePath != null || state.isUpdateAvailable,
@@ -279,17 +284,17 @@ private fun AppUpdateBanner(
                 ) {
                     Text(
                         if (state.downloadedUpdatePath != null) {
-                            stringResource(Res.string.action_install)
+                            stringResource(if (isWindows) Res.string.apex_restart_finish else Res.string.action_install)
                         } else if (state.errorMessage != null) {
                             stringResource(Res.string.action_retry)
                         } else {
-                            stringResource(Res.string.action_update)
+                            stringResource(if (isWindows) Res.string.apex_download_install else Res.string.action_update)
                         },
                     )
                 }
             }
 
-            if (!state.isDownloading) {
+            if (!state.isDownloading && !state.restarting) {
                 IconButton(
                     onClick = onDismiss,
                     modifier = Modifier.size(40.dp),

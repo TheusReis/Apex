@@ -1,5 +1,6 @@
 package com.nuvio.app
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -252,7 +253,7 @@ class SocialRoomsTest {
         val inbox = compose.onNodeWithTag("inbox_popover", useUnmergedTree = true)
         val panel = inbox.fetchSemanticsNode().boundsInRoot
         assertTrue(panel.top > bell.bottom)
-        assertEquals(bell.right, panel.right, 1f)
+        assertEquals(bell.center.x, panel.center.x, 1f)
         capture("inbox")
         compose.onNodeWithContentDescription("Fechar caixa de entrada").performClick()
         inbox.assertDoesNotExist()
@@ -355,7 +356,7 @@ class SocialRoomsTest {
         compose.onNodeWithText("Chat da sala").assertIsDisplayed()
     }
 
-    @Test fun roomPopoverFollowsCapsule() {
+    @Test fun roomPopoverCentersBelowOffsetCapsule() {
         val initial = Json.parseToJsonElement("""{"room":"demo","host":true,"code":"0123456789",
             "members":[{"name":"Ana","host":true}]}""").jsonObject
         compose.setContent {
@@ -363,10 +364,11 @@ class SocialRoomsTest {
             val rooms = remember { SocialRooms(-1, "demo", scope, initial) }
             NuvioTheme {
                 CompositionLocalProvider(LocalSocialRooms provides rooms) {
-                    Box(Modifier.size(900.dp, 520.dp).testTag("popover_preview")) {
-                        Box(Modifier.align(androidx.compose.ui.Alignment.TopCenter).padding(top = 10.dp)) {
-                            RoomCapsule(1f, false) { rooms.expanded = true }
+                    Box(Modifier.size(1100.dp, 580.dp).background(ProfileBackground).testTag("popover_preview")) {
+                        Box(Modifier.fillMaxSize().padding(horizontal = 24.dp).padding(top = HtpcChromeHeight)) {
+                            SocialRoomPage({}, {}, {})
                         }
+                        TvModernSidebar(HtpcTab.Social, {}, collapseAfterMillis = 120_000)
                         RoomOverlay {}
                     }
                 }
@@ -378,9 +380,12 @@ class SocialRoomsTest {
         val panel = compose.onNodeWithTag("room_popover", useUnmergedTree = true)
         val popup = panel.fetchSemanticsNode().boundsInRoot
         assertTrue(popup.top > bounds.bottom)
-        assertEquals(bounds.right, popup.right, 1f)
-        val leave = compose.onNodeWithText("Encerrar sala").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertTrue(leave.top > compose.onNodeWithText("Participantes · 1", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.bottom)
+        assertEquals(bounds.center.x, popup.center.x, 1f)
+        val inPanel = hasAnyAncestor(hasTestTag("room_popover"))
+        val leave = compose.onNode(hasText("Encerrar sala") and inPanel, useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val heading = compose.onNode(hasText("Participantes · 1") and inPanel, useUnmergedTree = true)
+        assertTrue(leave.top > heading.fetchSemanticsNode().boundsInRoot.bottom)
         javax.imageio.ImageIO.write(compose.onNodeWithTag("popover_preview").captureToImage().toAwtImage(),
             "png", java.io.File("build/social-popover.png"))
         compose.onNodeWithText("Fechar").performClick()
