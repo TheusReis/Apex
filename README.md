@@ -33,6 +33,16 @@ A fileira **Porque você assistiu** usa o último filme ou episódio concluído 
 
 O cabeçalho de reprodução em andamento indica quantas séries têm episódios novos disponíveis. Selecione o cabeçalho para navegar pelas novidades. O aviso pode ser desligado no mesmo menu.
 
+## Pesquisa e descoberta
+
+Digite na lupa para ver sugestões das buscas recentes e dos títulos disponíveis. A pesquisa aceita nomes sem acentos e reconhece erros simples de digitação nos títulos carregados. O Apex compara nomes originais fornecidos pelo catálogo e traduções em português que já conhece. As fontes configuradas continuam recebendo a consulta digitada.
+
+Ao confirmar uma busca ou abrir um resultado, a barra pode guardar até dez termos neste perfil. Use o **×** ao lado de uma busca recente para removê-la. Desative **Buscas recentes** em **Conteúdo e descoberta** para ocultar a lista e interromper o registro.
+
+Com a pesquisa vazia, abra **Mais filtros**. Combine tipo e gênero com ano de estreia e nota mínima. A ordenação por popularidade usa a informação da fonte ou a quantidade de votos disponível. Filtros extras e ordenação se aplicam aos títulos carregados. Use **Carregar mais** para ampliar a seleção em catálogos com mais páginas. Sem catálogo de descoberta compatível, o Apex pode mostrar os títulos da tela inicial.
+
+**Surpreenda-me** abre os detalhes de um título da seleção. Dá preferência aos que não estão marcados como assistidos e só inicia a reprodução se você pedir.
+
 ## Reprodução inteligente
 
 Em **Configurações → Reprodução → Reprodução inteligente**, você pode desligar a retomada inteligente e a busca antecipada de fontes do próximo episódio. A busca não inicia o vídeo.

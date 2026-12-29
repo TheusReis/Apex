@@ -251,6 +251,61 @@ class TvInterfacePortTest {
     }
 
     @Test
+    fun tvSearchCanRecoverFromEmptyResultsWithALocalTitle() {
+        var chosen = ""
+        val card = MetaPreview("42", "movie", "Coração de Fogo")
+        compose.setContent {
+            NuvioTheme {
+                CompositionLocalProvider(LocalDesktopTvMode provides DesktopTvMode(true) {}) {
+                    TvSearchWorkspace("coracao de fogo 2", rememberLazyListState(),
+                        SearchUiState(emptyStateReason = SearchEmptyStateReason.NoResults), DiscoverUiState(),
+                        false, false, com.nuvio.app.core.network.NetworkCondition.Unknown, emptySet(), emptySet(),
+                        null, {}, {}, {}, null, home = listOf(card), onQuery = { chosen = it })
+                }
+            }
+        }
+        compose.onNodeWithText(card.name).assertIsDisplayed().performClick()
+        assertEquals(card.name, chosen)
+    }
+
+    @Test
+    fun tvSearchRecentTermsAndSurpriseRespectSelection() {
+        val movie = MetaPreview("1", "movie", "Duna", releaseInfo = "2021", imdbRating = "8.0")
+        val show = MetaPreview("2", "series", "Duna", releaseInfo = "2024", imdbRating = "7.0")
+        var selected: MetaPreview? = null
+        var removed = ""
+        var query = ""
+        compose.setContent {
+            NuvioTheme {
+                CompositionLocalProvider(LocalDesktopTvMode provides DesktopTvMode(true) {}) {
+                    Box(Modifier.size(950.dp, 450.dp).testTag("search74")) {
+                        TvSearchWorkspace("", rememberLazyListState(), SearchUiState(),
+                            DiscoverUiState(items = listOf(movie, show)), false, false,
+                            com.nuvio.app.core.network.NetworkCondition.Unknown, emptySet(), emptySet(),
+                            null, {}, {}, { selected = it }, null, recent = listOf("Duna"),
+                            onQuery = { query = it }, onRemove = { removed = it }, refine = DiscoveryFilters(minimum = 8))
+                    }
+                }
+            }
+        }
+        fun activate(id: String) {
+            compose.runOnIdle {
+                assertTrue(ControllerFocusEngine.requestFocus(id))
+                ControllerFocusEngine.handleEvent(ControllerEvent.ButtonPressed(XboxButton.A))
+            }
+        }
+        activate("search_hint_0")
+        assertEquals("Duna", query)
+        activate("search_remove_0")
+        assertEquals("Duna", removed)
+        activate("discover_pick")
+        assertEquals(movie, selected)
+        activate("discover_expand")
+        javax.imageio.ImageIO.write(compose.onNodeWithTag("search74").captureToImage().toAwtImage(), "png",
+            java.io.File("build/search74.png"))
+    }
+
+    @Test
     fun tvSearchDeduplicatesAndOrdersExactHits() {
         val hit = MetaPreview("1", "movie", "Alien")
         val sequel = hit.copy(id = "2", name = "Alien 2")
@@ -377,7 +432,7 @@ class TvInterfacePortTest {
                 }
             }
         }
-        val dock = compose.onNodeWithTag("htpc_icon_dock", useUnmergedTree = true)
+        val dock = compose.onNodeWithTag("htpc_search_surface", useUnmergedTree = true)
         val home = compose.onNodeWithTag("tv_sidebar_home", useUnmergedTree = true)
         val collapsedWidth = dock.fetchSemanticsNode().boundsInRoot.width
         compose.onNodeWithTag("tv_sidebar_search").performClick()
@@ -397,6 +452,8 @@ class TvInterfacePortTest {
             assertTrue(ControllerFocusEngine.requestFocus(DockSearchInputId))
             ControllerFocusEngine.handleEvent(ControllerEvent.Navigate(ControllerDirection.Down))
             assertEquals("search_card_movie:42", ControllerFocusEngine.focusedNodeId.value)
+            ControllerFocusEngine.handleEvent(ControllerEvent.Navigate(ControllerDirection.Up))
+            assertEquals("discover_expand", ControllerFocusEngine.focusedNodeId.value)
         }
     }
 

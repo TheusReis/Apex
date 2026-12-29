@@ -37,6 +37,8 @@ internal fun traktCards(raw: JsonArray, series: Boolean): List<MetaPreview> = ra
         id = id, type = if (series) "series" else "movie", name = name, poster = poster,
         banner = backdrop ?: poster, logo = title.image("logo") ?: title.image("clearart"),
         description = title.value("overview"), releaseInfo = title.value("year"),
+        catalogRating = title.value("rating")?.toDoubleOrNull(),
+        voteCount = title.value("votes")?.toIntOrNull(),
         rawReleaseDate = title.value(if (series) "first_aired" else "released")?.take(10),
         genres = (title["genres"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
         runtime = title.value("runtime")?.let { "$it min" }, ageRating = title.value("certification"),

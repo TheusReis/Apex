@@ -69,6 +69,13 @@ object SearchRepository {
     private val _discoverUiState = MutableStateFlow(DiscoverUiState())
     val discoverUiState: StateFlow<DiscoverUiState> = _discoverUiState.asStateFlow()
 
+    private val _homeTitles = MutableStateFlow<List<MetaPreview>>(emptyList())
+    internal val homeTitles = _homeTitles.asStateFlow()
+
+    internal fun updateHomeTitles(sections: List<HomeCatalogSection>) {
+        _homeTitles.value = sections.flatMap { it.items }.distinctBy { it.type to it.id }
+    }
+
     private var activeJob: Job? = null
     private var activeDiscoverJob: Job? = null
     private var lastRequestKey: String? = null
@@ -141,11 +148,7 @@ object SearchRepository {
             requests.map { request -> suspend { request.toSection(forceRefresh = forceRefresh) } } +
                 serverSearches.map { ref ->
                     suspend {
-                        ServerCatalog.searchSection(ref, normalizedQuery).also { section ->
-                            require(section.items.isNotEmpty()) {
-                                getString(Res.string.search_error_no_results_for_catalog, section.title)
-                            }
-                        }
+                        ServerCatalog.searchSection(ref, normalizedQuery)
                     }
                 }
         if (canReuseRequestState(forceRefresh, requestKey, lastRequestKey)) return
@@ -228,6 +231,7 @@ object SearchRepository {
     }
 
     fun reset() {
+        _homeTitles.value = emptyList()
         activeJob?.cancel()
         activeDiscoverJob?.cancel()
         lastRequestKey = null
@@ -488,9 +492,6 @@ object SearchRepository {
             it.patternForScreen(com.nuvio.app.core.poster.CustomPosterScreen.SEARCH)
         }
         val items = page.items.withCustomPosterUrls(posterPattern)
-        require(items.isNotEmpty()) {
-            getString(Res.string.search_error_no_results_for_catalog, catalogName)
-        }
 
         return HomeCatalogSection(
             key = "${manifest.id}:search:$type:$catalogId:${query.lowercase()}",
@@ -639,7 +640,7 @@ private data class IndexedSearchResult(
 )
 
 private fun Array<IndexedSearchResult?>.orderedSections(): List<HomeCatalogSection> =
-    mapNotNull { result -> result?.section }
+    mapNotNull { result -> result?.section?.takeIf { it.items.isNotEmpty() } }
 
 private fun CatalogPage.withUnreleasedFilter(): CatalogPage {
     if (!HomeCatalogSettingsRepository.snapshot().hideUnreleasedContent) return this

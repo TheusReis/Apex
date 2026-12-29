@@ -437,6 +437,9 @@ fun HomeScreen(
             )
         }
     }
+    if (apex) LaunchedEffect(activeProfileId, homeUiState.sections) {
+        com.nuvio.app.features.search.SearchRepository.updateHomeTitles(homeUiState.sections)
+    }
     // LazyColumn keeps the old first key when Trakt rows arrive above the collections.
     // Keep the top visible during startup without interrupting intentional scrolling.
     if (apex && homeUiState.sections.isNotEmpty()) {

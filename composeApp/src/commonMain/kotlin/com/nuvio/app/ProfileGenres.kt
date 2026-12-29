@@ -49,7 +49,7 @@ private fun motif(key: String, path: String) =
         addPath(addPathNodes(path), pathFillType = PathFillType.EvenOdd, fill = SolidColor(Color.Black))
     }.build()
 
-private fun genreLabel(key: String): Pair<String, ImageVector> = when (key) {
+internal fun genreLabel(key: String): Pair<String, ImageVector> = when (key) {
     "action" -> "Ação" to motif(key, "M11 2H21L14 10H20L5 23L10 14H4Z")
     "adventure" -> "Aventura" to motif(key, "M12 0L14 9L23 12L14 14L12 24L10 15L1 12L10 10ZM12 11A1 1 0 1 0 12 13A1 1 0 1 0 12 11Z M14 8L21 3L16 9ZM9 16L3 21L8 14Z")
     "animation" -> "Animação" to motif(key, "M3 16L14 3L21 8L10 20L2 22ZM5 16L4 20L8 19ZM6 15L15 5L16 6L7 16ZM15 2Q18 -1 23 5L22 7ZM11 21Q21 20 19 18Q18 17 14 18Q24 13 22 20Q20 23 11 22Z")

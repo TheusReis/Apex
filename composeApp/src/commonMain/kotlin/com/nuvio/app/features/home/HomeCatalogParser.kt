@@ -48,14 +48,19 @@ internal object HomeCatalogParser {
                     id = id,
                     type = type,
                     name = name,
+                    originalTitle = listOf("originalTitle", "originalName", "original_title", "original_name")
+                        .firstNotNullOfOrNull { meta.string(it)?.takeIf(String::isNotBlank) },
+                    popularity = meta.string("popularity")?.toDoubleOrNull()?.takeIf { it.isFinite() },
+                    voteCount = meta.string("voteCount")?.toIntOrNull() ?: meta.string("vote_count")?.toIntOrNull(),
                     poster = meta.string("poster"),
                     banner = meta.string("banner") ?: meta.string("background") ?: landscapePoster,
                     logo = meta.string("logo"),
                     posterShape = meta.string("posterShape").toPosterShape(),
                     description = meta.string("description"),
-                    releaseInfo = meta.string("releaseInfo"),
+                    releaseInfo = meta.string("releaseInfo") ?: meta.string("year"),
                     rawReleaseDate = meta.string("released"),
                     imdbRating = meta.string("imdbRating"),
+                    catalogRating = (meta.string("vote_average") ?: meta.string("rating"))?.toDoubleOrNull(),
                     genres = meta.array("genres").mapNotNull { genre ->
                         genre.jsonPrimitive.contentOrNull?.takeIf { it.isNotBlank() }
                     },

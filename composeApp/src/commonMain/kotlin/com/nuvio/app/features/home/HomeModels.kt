@@ -29,6 +29,8 @@ data class MetaPreview(
     val externalRatings: List<MetaExternalRating> = emptyList(),
     val previewCast: List<String> = emptyList(),
     val previewAwards: String? = null,
+    val originalTitle: String? = null,
+    val catalogRating: Double? = null,
 )
 
 fun MetaPreview.stableKey(): String = "$type:$id"

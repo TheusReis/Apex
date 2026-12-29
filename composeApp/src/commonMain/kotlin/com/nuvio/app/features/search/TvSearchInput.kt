@@ -222,6 +222,7 @@ internal fun TvSearchInput(
                     isDefaultFocus = true,
                     hideFocusRing = true,
                     selectLabel = placeholder,
+                    onMoveDown = { ControllerFocusEngine.focusFirstWithPrefix("search_card_") },
                     onSelect = { requester.requestFocus() },
                 )
                 .semantics { contentDescription = placeholder }

@@ -71,6 +71,8 @@ import com.nuvio.app.features.home.components.HomeSkeletonRow
 import com.nuvio.app.core.ui.posterGridColumnCountForCatalogWidth
 import com.nuvio.app.features.home.components.posterGridColumnCountForWidth
 import com.nuvio.app.isDesktop
+import com.nuvio.app.features.home.filterReleasedItems
+import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import com.nuvio.app.features.watched.WatchedRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -132,7 +134,7 @@ internal fun SearchScreen(
     LaunchedEffect(Unit) {
         AddonRepository.initialize()
         WatchedRepository.ensureLoaded()
-        if (dockSearch == null) SearchHistoryRepository.ensureLoaded()
+        SearchHistoryRepository.ensureLoaded()
     }
 
     val addonsUiState by AddonRepository.uiState.collectAsStateWithLifecycle()
@@ -189,8 +191,12 @@ internal fun SearchScreen(
         }
     }
 
-    ScreenActivityEffect(listState, query, discoverUiState.nextSkip, discoverUiState.isLoading) { screenActive ->
-        if (!screenActive || query.isNotBlank()) return@ScreenActivityEffect
+    var refinement by remember(discoverUiState.selectedCatalogKey, discoverUiState.selectedGenre) {
+        mutableStateOf(DiscoveryFilters())
+    }
+    // A narrow filter may yield zero rows for several pages. Don't drain the entire provider automatically.
+    ScreenActivityEffect(listState, query, discoverUiState.nextSkip, discoverUiState.isLoading, refinement) { screenActive ->
+        if (!screenActive || query.isNotBlank() || refinement != DiscoveryFilters()) return@ScreenActivityEffect
 
         snapshotFlow { listState.layoutInfo }
             .map { layoutInfo ->
@@ -271,12 +277,22 @@ internal fun SearchScreen(
         }
 
         if (dockSearch != null) {
+            val loadedHome by SearchRepository.homeTitles.collectAsStateWithLifecycle()
+            val homeTitles = remember(loadedHome, homeCatalogSettingsUiState.hideUnreleasedContent) {
+                if (homeCatalogSettingsUiState.hideUnreleasedContent) loadedHome.filterReleasedItems(CurrentDateProvider.todayIsoDate())
+                else loadedHome
+            }
             TvSearchWorkspace(
                 query, listState, uiState, discoverUiState,
                 waiting = query.isNotBlank() && lastRequestedQuery != query.trim(),
                 loadingSources = addonManifestsLoading, network = networkStatusUiState.condition,
                 watched = watchedUiState.watchedKeys, completed = fullyWatchedSeriesKeys,
                 submitted = dockSearch.submission, onHandled = dockSearch::consumeSubmission,
+                home = homeTitles, recent = recentSearches,
+                refine = refinement, onRefine = { refinement = it },
+                onQuery = { dockSearch.query = it; dockSearch.submit() },
+                onRemove = SearchHistoryRepository::removeSearch,
+                onRecord = SearchHistoryRepository::recordSearch,
                 onRetry = {
                     NetworkStatusRepository.requestRefresh(force = true)
                     if (addonsUiState.addons.firstEnabledManifestError() != null) AddonRepository.refreshAll()

@@ -718,9 +718,13 @@ object ControllerFocusEngine {
     }
 
     /** Focuses the topmost node of a group (used by popups and sheets). */
-    fun focusFirstInGroup(groupKey: String): Boolean {
+    fun focusFirstInGroup(groupKey: String): Boolean = focusFirstVisible { it.groupKey == groupKey }
+
+    internal fun focusFirstWithPrefix(prefix: String): Boolean = focusFirstVisible { it.id.startsWith(prefix) }
+
+    private fun focusFirstVisible(matches: (ControllerFocusNode) -> Boolean): Boolean {
         val node = nodes.values
-            .filter { it.groupKey == groupKey && it.isVisibleAndValid }
+            .filter { matches(it) && it.isVisibleAndValid }
             .minWithOrNull(compareBy({ it.boundsInRoot.top }, { it.boundsInRoot.left }))
             ?: return false
         focusNodeInternal(node, triggerScroll = false)

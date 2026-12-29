@@ -178,6 +178,7 @@ internal fun DiscoverFilterRow(
             profileStyle = profileStyle,
         )
 
+        if (profileStyle && state.genreOptions.isEmpty()) return@Row
         val selectedCatalog = state.selectedCatalog
         val allGenres = stringResource(Res.string.discover_all_genres)
         val hasNoneOption = state.genreOptions.any { it.equals("none", ignoreCase = true) }
