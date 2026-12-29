@@ -73,6 +73,7 @@ internal fun LazyListScope.tvSettingsRoot(
                     TvInterfaceScaleRow()
                 }
             }
+            page(SettingsPage.Homescreen, label = "Tela inicial" to "Home screen")
         }
         TvSettingsCategory.Playback -> {
             apexPlaybackSections.forEach { section ->

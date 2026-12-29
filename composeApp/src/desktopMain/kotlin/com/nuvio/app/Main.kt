@@ -65,6 +65,9 @@ private const val MacosDarkAquaAppearance = "NSAppearanceNameDarkAqua"
 @OptIn(ExperimentalComposeUiApi::class)
 fun main(args: Array<String>) {
     if (DesktopHostOs.current == DesktopHostOs.WINDOWS) {
+        val homeStore = com.nuvio.app.core.storage.DesktopStorage.store("nuvio_home_catalog_settings")
+        com.nuvio.app.features.home.personalHomeStore =
+            com.nuvio.app.features.home.PersonalHomeStore(homeStore::getString, homeStore::putString)
         val socialStore = com.nuvio.app.core.storage.DesktopStorage.store("nuvio_social")
         SocialSync.configure(
             "nihqzetdwhygkggitivy",

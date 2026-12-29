@@ -18,6 +18,7 @@ internal data class CatalogLaunch(
     val title: String,
     val subtitle: String,
     val target: CatalogTarget,
+    val recommendations: List<MetaPreview>? = null,
 )
 
 internal object CatalogLaunchStore {
@@ -66,6 +67,7 @@ internal fun CatalogDestination(
         title = launch.title,
         subtitle = launch.subtitle,
         target = target,
+        recommendations = launch.recommendations,
         onBack = onBack,
         onPosterClick = navController::openPreview,
         onPosterLongClick = { meta: MetaPreview ->

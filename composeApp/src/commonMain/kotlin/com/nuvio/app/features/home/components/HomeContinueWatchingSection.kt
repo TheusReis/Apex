@@ -30,6 +30,9 @@ import androidx.compose.runtime.Composable
 import com.nuvio.app.core.ui.rememberContinueWatchingTitle
 import com.nuvio.app.core.ui.rememberContinueWatchingEpisodeTitle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import com.nuvio.app.features.home.newEpisodeIndices
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -360,8 +363,23 @@ private fun HomeContinueWatchingSectionContent(
         }
         val displayEntries = disintegration.sync(dataSourceKey, items, disintegrationRequest)
 
+        val baseTitle = title ?: stringResource(Res.string.compose_settings_page_continue_watching)
+        val showAlerts = title == null && com.nuvio.app.LocalApexBrand.current
+        val alerts = if (showAlerts) newEpisodeIndices(displayEntries.map { it.item })
+            .filterNot { displayEntries[it].exiting } else emptyList()
+        val scope = rememberCoroutineScope()
+        val label = when (alerts.size) {
+            0 -> baseTitle
+            1 -> baseTitle + com.nuvio.app.htpcText("  ·  1 série com novidade", "  ·  1 updated series")
+            else -> baseTitle + com.nuvio.app.htpcText("  ·  ${alerts.size} séries com novidades", "  ·  ${alerts.size} updated series")
+        }
         NuvioShelfSection(
-            title = title ?: stringResource(Res.string.compose_settings_page_continue_watching),
+            title = label,
+            onTitleClick = if (alerts.isEmpty()) null else ({
+                val index = alerts.firstOrNull { it > listState.firstVisibleItemIndex } ?: alerts.first()
+                onItemFocused?.invoke(displayEntries[index].item)
+                scope.launch { listState.animateScrollToItem(index) }
+            }),
             entries = displayEntries,
             focusGroup = if (onItemFocused != null) HomeContinueWatchingFocusGroup + title.orEmpty() else null,
             modifier = modifier,

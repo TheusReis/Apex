@@ -25,6 +25,14 @@ As coleções de Streaming agrupam séries por emissora ou plataforma de origem.
 
 Nos títulos com progresso registrado pelo Social, o relógio laranja mostra quanto falta para atingir 90% de cobertura. Clique nele para conferir os horários sem registro. O final usa a duração do catálogo, que pode variar entre edições. Uma lacuna pode indicar uma falha de sincronização.
 
+## Tela inicial personalizada
+
+Em **Configurações → Interface → Tela inicial**, use as setas para mover fileiras e o ícone de olho para mostrar ou ocultar cada uma. **Restaurar fileiras** desfaz essas mudanças sem mexer nos outros controles. As preferências ficam no perfil deste computador. O bloco de reprodução em andamento permanece no topo.
+
+A fileira **Porque você assistiu** usa o último filme ou episódio concluído com identificador IMDb disponível. Séries abandonadas e títulos ocultos ficam de fora. Os gêneros mais frequentes entre os títulos relacionados também ajudam a ordenar as recomendações. Sem histórico compatível ou sem resposta do Trakt, a tela abre com as demais fileiras. Desligue **Usar histórico** para receber sugestões gerais do Apex. Os complementos continuam seguindo suas próprias regras. A opção de ocultar assistidos preserva séries em andamento e não remove títulos da busca. O Apex mantém os catálogos próprios de perfis com Xperience.
+
+O cabeçalho de reprodução em andamento indica quantas séries têm episódios novos disponíveis. Selecione o cabeçalho para navegar pelas novidades. O aviso pode ser desligado no mesmo menu.
+
 ## Reprodução inteligente
 
 Em **Configurações → Reprodução → Reprodução inteligente**, você pode desligar a retomada inteligente e a busca antecipada de fontes do próximo episódio. A busca não inicia o vídeo.

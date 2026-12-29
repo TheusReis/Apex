@@ -50,9 +50,12 @@ fun localizedContinueWatchingSubtitle(item: ContinueWatchingItem, compact: Boole
 
 @Composable
 internal fun rememberContinueWatchingTitle(item: ContinueWatchingItem): String {
-    val id = item.parentMetaId
-    val type = item.parentMetaType
-    if (!isDesktop || Locale.current.language != "pt" || type !in setOf("movie", "series")) return item.title
+    return rememberHomeTitle(item.parentMetaId, item.parentMetaType, item.title)
+}
+
+@Composable
+internal fun rememberHomeTitle(id: String, type: String, fallback: String): String {
+    if (!isDesktop || Locale.current.language != "pt" || type !in setOf("movie", "series")) return fallback
 
     val settings by TmdbSettingsRepository.uiState.collectAsStateWithLifecycle()
     val key = ContinueWatchingTitleKey(type, id)
@@ -63,7 +66,7 @@ internal fun rememberContinueWatchingTitle(item: ContinueWatchingItem): String {
             TmdbMetadataService.fetchPortugueseTitle(id, type, MetaDetailsRepository.peek(type, id)?.imdbId)?.name
         }?.also { cacheContinueWatchingTitle(key, it) }
     }
-    return title ?: item.title
+    return title ?: fallback
 }
 
 @Composable

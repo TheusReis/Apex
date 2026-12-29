@@ -62,11 +62,12 @@ internal val SettingsSearchTarget.icon: ImageVector
 internal fun SettingsPage.isFixedApexLayout(): Boolean =
     this == SettingsPage.Playback ||
         (parentPage == SettingsPage.Playback && apexPlaybackSections.none { it.page == this }) ||
-        generateSequence(this) { it.parentPage }.any { it == SettingsPage.Layout || it == SettingsPage.Appearance }
+        (this != SettingsPage.Homescreen && generateSequence(this) { it.parentPage }.any { it == SettingsPage.Layout || it == SettingsPage.Appearance })
 
 internal fun SettingsSearchEntry.isApexSearchResult(): Boolean = when (val destination = target) {
     SettingsSearchTarget.Collections -> false
-    is SettingsSearchTarget.Page -> key == "app-language" || !destination.page.isFixedApexLayout()
+    is SettingsSearchTarget.Page -> if (destination.page == SettingsPage.Homescreen) key == "home-layout"
+        else key == "app-language" || !destination.page.isFixedApexLayout()
     else -> true
 }
 
@@ -538,8 +539,11 @@ internal fun settingsSearchEntries(
     addPage(
         page = SettingsPage.Homescreen,
         key = "home-layout",
-        title = homeLayoutPage,
-        description = stringResource(Res.string.settings_content_discovery_homescreen_description),
+        title = if (isDesktop) com.nuvio.app.htpcText("Tela inicial", "Home screen") else homeLayoutPage,
+        description = if (isDesktop) com.nuvio.app.htpcText(
+            "Histórico, recomendações, episódios novos e ordem das fileiras",
+            "History, recommendations, new episodes and row order")
+        else stringResource(Res.string.settings_content_discovery_homescreen_description),
     )
     addPage(
         page = SettingsPage.MetaScreen,

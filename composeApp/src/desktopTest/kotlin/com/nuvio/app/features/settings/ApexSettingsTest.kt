@@ -49,7 +49,8 @@ class ApexSettingsTest {
         assertEquals(pages.toSet(), SettingsPage.entries.filter {
             it.parentPage == SettingsPage.Playback && !it.isFixedApexLayout()
         }.toSet())
-        assertTrue(SettingsPage.entries.filter { it.category == SettingsCategory.Look && it != SettingsPage.Root }
+        assertFalse(SettingsPage.Homescreen.isFixedApexLayout())
+        assertTrue(SettingsPage.entries.filter { it.category == SettingsCategory.Look && it != SettingsPage.Root && it != SettingsPage.Homescreen }
             .all { it.isFixedApexLayout() })
         assertFalse(TvSettingsCategory.entries.any { it.name == "Controller" })
     }

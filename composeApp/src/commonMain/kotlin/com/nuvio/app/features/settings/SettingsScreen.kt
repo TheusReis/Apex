@@ -985,6 +985,7 @@ private fun TabletSettingsScreen(
 ) {
     val tvSettings = LocalDesktopTvMode.current?.enabled == true
     var selectedCategory by rememberSaveable { mutableStateOf(SettingsCategory.Look.name) }
+    val personalRows = if (tvSettings && page == SettingsPage.Homescreen) personalHomeContent(homescreenItems) else null
     var selectedTvCategory by rememberSaveable { mutableStateOf(TvSettingsCategory.Appearance.name) }
     val tvCategories = TvSettingsCategory.entries
     val tvCategory = tvCategories.firstOrNull { it.name == selectedTvCategory } ?: TvSettingsCategory.Appearance
@@ -1207,7 +1208,11 @@ private fun TabletSettingsScreen(
             Column(modifier = Modifier.weight(1f).then(if (tvSettings) Modifier.padding(start = 24.dp) else Modifier)) {
             if (tvSettings) {
                 TvSettingsPaneHeader(
-                    title = if (page == SettingsPage.Root) tvCategory.label() else stringResource(page.titleRes),
+                    title = when (page) {
+                        SettingsPage.Root -> tvCategory.label()
+                        SettingsPage.Homescreen -> com.nuvio.app.htpcText("Tela inicial", "Home screen")
+                        else -> stringResource(page.titleRes)
+                    },
                 )
             }
             Box(modifier = Modifier.fillMaxSize().then(if (tvSettings) Modifier else Modifier.nuvioContentEntry())) {
@@ -1403,7 +1408,7 @@ private fun TabletSettingsScreen(
                             onBack = onNavigateBack,
                         )
                         SettingsPage.Plugins -> if (AppFeaturePolicy.pluginsEnabled) pluginsSettingsContent() else addonsSettingsContent(addonListRows)
-                        SettingsPage.Homescreen -> homescreenSettingsContent(
+                        SettingsPage.Homescreen -> if (personalRows != null) personalRows() else homescreenSettingsContent(
                             isTablet = true,
                             heroEnabled = homescreenHeroEnabled,
                             showCatalogType = homescreenShowCatalogType,

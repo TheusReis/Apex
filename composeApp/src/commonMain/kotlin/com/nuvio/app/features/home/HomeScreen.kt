@@ -193,13 +193,7 @@ fun HomeScreen(
     }.collectAsStateWithLifecycle()
     val configuredHome = remember(savedHomeSettings) {
         if (!com.nuvio.app.isDesktop) savedHomeSettings else {
-            val (collections, catalogs) = savedHomeSettings.items.partition { it.isCollection }
-            val visible = catalogs.filter { it.enabled }
-            savedHomeSettings.copy(
-                heroEnabled = true,
-                items = visible.take(5) + collections.map { it.copy(enabled = true, canReorder = false) } +
-                    visible.drop(5),
-            )
+            savedHomeSettings.copy(heroEnabled = true, items = desktopRows(savedHomeSettings.items))
         }
     }
     val homeListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
@@ -400,31 +394,53 @@ fun HomeScreen(
     val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
     val activeProfileId = profileState.activeProfile?.profileIndex ?: 1
     // Keep a configured Xperience layout intact. Defaults are presentation-only and never synced.
-    val useDefaults = com.nuvio.app.LocalApexBrand.current &&
-        configuredHome.items.none { !it.isCollection && it.addonName.contains("xperience", ignoreCase = true) }
-    val defaults = rememberApexHome(activeProfileId, useDefaults, networkStatusUiState.condition != NetworkCondition.NoInternet)
+    val apex = com.nuvio.app.LocalApexBrand.current
+    val useDefaults = apex && useApexRows(configuredHome.items)
+    val layout by personalHomeStore.state(activeProfileId)
+    val online = networkStatusUiState.condition != NetworkCondition.NoInternet
+    val defaults = rememberApexHome(activeProfileId, useDefaults, online, layout)
+    val history = remember(activeProfileId, layout.useHistory, apex, watchedUiState.items,
+        watchedUiState.profileId, effectiveWatchProgressEntries, watchProgressUiState.hiddenContentIds) {
+        if (!apex || !layout.useHistory || (watchedUiState.profileId != null && watchedUiState.profileId != activeProfileId)) null
+        else recentHistory(watchedUiState, effectiveWatchProgressEntries, watchProgressUiState.hiddenContentIds,
+            WatchProgressRepository::isDroppedShow)
+    }
+    val related = rememberRelated(activeProfileId, history, online)
+    val seed = if (history != null && online && related.isNotEmpty() && BECAUSE_ROW !in layout.hidden)
+        history.copy(title = com.nuvio.app.core.ui.rememberHomeTitle(history.id, history.type, history.title)) else history
+    val completedMovies = remember(apex, watchProgressUiState.entries) {
+        if (apex) completedMovieKeys(watchProgressUiState.entries) else emptySet()
+    }
+    val recommended = remember(apex, defaults.sections, savedHome.sections, layout, seed, related,
+        watchedUiState.watchedKeys, fullyWatchedSeriesKeys, completedMovies) {
+        if (!apex) emptyList() else layout.recommend(defaults.sections + savedHome.sections, seed,
+            related, watchedUiState.watchedKeys, fullyWatchedSeriesKeys, completedMovies)
+    }
     val builtinCollections = remember(useDefaults, savedCollections) {
-        if (!useDefaults) emptyList() else ApexCollections.rows.filterNot { row ->
-            savedCollections.any { it.folders.isNotEmpty() && portugueseCollectionLabel(it.title).equals(row.title, true) }
-        }
+        if (useDefaults) defaultFolders(savedCollections) else emptyList()
     }
     val collections = remember(builtinCollections, savedCollections) { builtinCollections + savedCollections }
-    val homeSettingsUiState = remember(configuredHome, defaults.sections, builtinCollections) {
-        if (!useDefaults) configuredHome else configuredHome.copy(
-            items = ApexHome.settings(defaults.sections, builtinCollections, configuredHome.items)
-        )
+    val homeSettingsUiState = remember(apex, configuredHome, useDefaults, builtinCollections, layout) {
+        if (!apex) configuredHome else {
+            val rows = homeLayoutRows(configuredHome.items, builtinCollections, useDefaults, layout.useHistory)
+            configuredHome.copy(items = layout.arrange(rows).filterNot { it.key in layout.hidden })
+        }
     }
-    val homeUiState = remember(savedHome, defaults) {
-        if (!useDefaults) savedHome else savedHome.copy(
-            sections = defaults.sections + savedHome.sections,
-            heroItems = defaults.heroItems.ifEmpty { savedHome.heroItems },
-            isLoading = defaults.isLoading || savedHome.isLoading,
-        )
+    val homeUiState = remember(apex, useDefaults, savedHome, defaults.isLoading, recommended, homeSettingsUiState.items, layout) {
+        if (!apex) savedHome else {
+            val byKey = recommended.associateBy { it.key }
+            val visible = homeSettingsUiState.items.mapNotNull { byKey[it.key] }
+            savedHome.copy(
+                sections = visible,
+                heroItems = visible.firstOrNull()?.items.orEmpty().take(6),
+                isLoading = defaults.isLoading || savedHome.isLoading,
+            )
+        }
     }
     // LazyColumn keeps the old first key when Trakt rows arrive above the collections.
     // Keep the top visible during startup without interrupting intentional scrolling.
-    if (useDefaults && defaults.sections.isNotEmpty()) {
-        androidx.compose.runtime.DisposableEffect(homeListState, defaults.sections.first().key) {
+    if (apex && homeUiState.sections.isNotEmpty()) {
+        androidx.compose.runtime.DisposableEffect(homeListState, homeUiState.sections.first().key) {
             if (!homeListState.isScrollInProgress && homeListState.firstVisibleItemIndex == 0 &&
                 homeListState.firstVisibleItemScrollOffset == 0) {
                 homeListState.requestScrollToItem(0)
@@ -636,8 +652,11 @@ fun HomeScreen(
         activeProfileId, allContinueWatchingItems, shuffleCandidates,
         watchProgressUiState.entries, watchedUiState.watchedKeys, visibleContinueWatchingEntries,
     )
-    val shuffledContinueWatchingItems = remember(rawShuffledContinueWatchingItems, cwPosterPattern) {
-        rawShuffledContinueWatchingItems.withCustomPosterUrls(cwPosterPattern)
+    val shuffledContinueWatchingItems = remember(rawShuffledContinueWatchingItems, cwPosterPattern, apex, layout.episodeAlerts) {
+        val cards = rawShuffledContinueWatchingItems.withCustomPosterUrls(cwPosterPattern)
+        if (!apex || layout.episodeAlerts) cards else cards.map {
+            if (it.isReleaseAlert) it.copy(isReleaseAlert = false, isNewSeasonRelease = false) else it
+        }
     }
     val (continueWatchingItems, upcomingItems) = remember(
         shuffledContinueWatchingItems,
@@ -1035,7 +1054,16 @@ fun HomeScreen(
     var expandedCollectionId by rememberSaveable(activeProfileId) { mutableStateOf<String?>(null) }
     var expandedFolderId by rememberSaveable(activeProfileId) { mutableStateOf<String?>(null) }
     var returnNode by rememberSaveable(activeProfileId) { mutableStateOf<String?>(null) }
-    val collection = if (useTvHome) collectionsMap["collection_$expandedCollectionId"] else null
+    var previousLayout by remember(activeProfileId) { mutableStateOf(layout) }
+    LaunchedEffect(activeProfileId, layout) {
+        if (apex && layout != previousLayout) {
+            focusedTvPoster = null
+            previousLayout = layout
+            homeListState.scrollToItem(0)
+        }
+    }
+    val collection = if (useTvHome && (!apex || "collection_$expandedCollectionId" !in layout.hidden))
+        collectionsMap["collection_$expandedCollectionId"] else null
     val folder = collection?.folders?.firstOrNull { it.id == expandedFolderId }
     val folderState = if (folder != null) FolderDetailRepository.uiState.collectAsStateWithLifecycle().value else null
     val folderSections = remember(folderState, folder, portugueseCollections) {

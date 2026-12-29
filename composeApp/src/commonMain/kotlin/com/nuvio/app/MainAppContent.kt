@@ -118,6 +118,7 @@ import com.nuvio.app.features.downloads.DownloadItem
 import com.nuvio.app.features.downloads.DownloadSubtitles
 import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.home.HomeCatalogSection
+import com.nuvio.app.features.home.isRecommendation
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.HomeRepository
 import com.nuvio.app.features.home.buildAddonCatalogRefreshSignature
@@ -1293,6 +1294,7 @@ internal fun MainAppContent(
                     title = section.title,
                     subtitle = section.subtitle,
                     target = section.target,
+                    recommendations = section.items.takeIf { section.isRecommendation() },
                 ),
             )
             navController.navigate(

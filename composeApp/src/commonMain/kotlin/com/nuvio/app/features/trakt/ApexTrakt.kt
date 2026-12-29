@@ -146,14 +146,14 @@ internal object ApexTrakt {
         httpRequestRaw("GET", "https://api.trakt.tv/$path", headers, "", false)
     })
 
-    suspend fun page(feed: ApexFeed, page: Int): CatalogPage = withContext(Dispatchers.Default) {
+    suspend fun page(feed: ApexFeed, page: Int, useHistory: Boolean = true): CatalogPage = withContext(Dispatchers.Default) {
         val profile = ProfileRepository.activeProfileId
-        val user = if (feed.personal) TraktAuthRepository.snapshot(profile).username else null
+        val user = if (feed.personal && useHistory) TraktAuthRepository.snapshot(profile).username else null
         val headers = if (user.isNullOrBlank()) null else try {
             TraktAuthRepository.authorizedHeaders(profile)
         } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         val result = client.page(feed, page, user?.let { "$profile:$user" }, headers)
-        if (feed.personal && (profile != ProfileRepository.activeProfileId ||
+        if (feed.personal && useHistory && (profile != ProfileRepository.activeProfileId ||
             TraktAuthRepository.snapshot(profile).username != user)) throw CancellationException("Profile changed")
         result
     }

@@ -91,6 +91,11 @@ import com.nuvio.app.features.home.components.discoverGridColumns
 import com.nuvio.app.features.home.components.discoverGridInset
 import com.nuvio.app.features.home.components.prefetchDesktopPosterItems
 import com.nuvio.app.features.home.stableKey
+import com.nuvio.app.features.home.completedMovieKeys
+import com.nuvio.app.features.home.personalHomeStore
+import com.nuvio.app.features.home.eligibleRecommendation
+import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watched.WatchedRepository
 import com.nuvio.app.features.watching.application.WatchingState
 import com.nuvio.app.navigation.LocalUseNativeNavigation
@@ -111,8 +116,9 @@ fun CatalogScreen(
     onPosterClick: ((MetaPreview) -> Unit)? = null,
     onPosterLongClick: ((MetaPreview) -> Unit)? = null,
     modifier: Modifier = Modifier,
+    recommendations: List<MetaPreview>? = null,
 ) {
-    val uiState by CatalogRepository.uiState.collectAsStateWithLifecycle()
+    val fixed = recommendations != null && !target.supportsPagination
     val homeCatalogSettingsUiState by HomeCatalogSettingsRepository.uiState.collectAsStateWithLifecycle()
     val posterCardStyle = rememberPosterCardStyleUiState()
     val networkStatusUiState by NetworkStatusRepository.uiState.collectAsStateWithLifecycle()
@@ -121,6 +127,18 @@ fun CatalogScreen(
         WatchedRepository.uiState
     }.collectAsStateWithLifecycle()
     val fullyWatchedSeriesKeys by WatchedRepository.fullyWatchedSeriesKeys.collectAsStateWithLifecycle()
+    val source = if (fixed) CatalogUiState() else CatalogRepository.uiState.collectAsStateWithLifecycle().value
+    val uiState = if (recommendations == null) source else {
+        val layout by personalHomeStore.state(ProfileRepository.activeProfileId)
+        val progress by WatchProgressRepository.uiState.collectAsStateWithLifecycle()
+        val movies = remember(progress.entries) { completedMovieKeys(progress.entries) }
+        remember(source, recommendations, layout, watchedUiState.watchedKeys, fullyWatchedSeriesKeys, movies) {
+            // Preserve the home ranking, then append any further pages supplied by the add-on.
+            source.copy(items = mergeCatalogItems(recommendations, source.items).filter {
+                layout.eligibleRecommendation(it, watchedUiState.watchedKeys, fullyWatchedSeriesKeys, movies)
+            })
+        }
+    }
     val initialScrollPosition = remember(
         target,
         homeCatalogSettingsUiState.hideUnreleasedContent,
@@ -139,7 +157,8 @@ fun CatalogScreen(
     var headerHeightPx by remember { mutableIntStateOf(0) }
     var observedOfflineState by remember { mutableStateOf(false) }
 
-    LaunchedEffect(target, homeCatalogSettingsUiState.hideUnreleasedContent) {
+    LaunchedEffect(target, homeCatalogSettingsUiState.hideUnreleasedContent, fixed) {
+        if (fixed) return@LaunchedEffect
         CatalogRepository.load(
             target = target,
         )
@@ -157,7 +176,8 @@ fun CatalogScreen(
             }
     }
 
-    LaunchedEffect(networkStatusUiState.condition, target) {
+    LaunchedEffect(networkStatusUiState.condition, target, fixed) {
+        if (fixed) return@LaunchedEffect
         when (networkStatusUiState.condition) {
             NetworkCondition.NoInternet,
             NetworkCondition.ServersUnreachable,

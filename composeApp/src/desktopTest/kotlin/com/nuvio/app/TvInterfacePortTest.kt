@@ -1279,7 +1279,8 @@ class TvInterfacePortTest {
         val appearance = "Interface"
         val theme = runBlocking { getString(Res.string.settings_appearance_app_language) }
         val decrease = if (portuguese) "Diminuir escala" else "Decrease scale"
-        val playback = runBlocking { getString(SettingsPage.PlaybackSkipSegments.titleRes) }
+        val playback = runBlocking { getString(SettingsPage.PlaybackStreamSelection.titleRes) }
+        val skip = runBlocking { getString(SettingsPage.PlaybackSkipSegments.titleRes) }
         lateinit var focus: FocusManager
         compose.setContent {
             NuvioTheme {
@@ -1302,6 +1303,8 @@ class TvInterfacePortTest {
         move(FocusDirection.Down)
         move(FocusDirection.Right)
         compose.onNode(hasText(playback) and androidx.compose.ui.test.isFocused()).assertIsDisplayed()
+        move(FocusDirection.Down)
+        compose.onNode(hasText(skip) and androidx.compose.ui.test.isFocused()).assertIsDisplayed()
     }
 
     @Test
