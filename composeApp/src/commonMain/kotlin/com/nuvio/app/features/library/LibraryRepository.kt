@@ -132,6 +132,7 @@ object LibraryRepository {
     }
 
     fun onProfileChanged(profileId: Int) {
+        if (LibraryEpisodes.snapshot.value?.first != profileId) LibraryEpisodes.snapshot.value = null
         val current = localState.snapshot()
         if (profileId == current.token.profileId && current.hasLoaded) return
 
@@ -142,6 +143,7 @@ object LibraryRepository {
     }
 
     fun clearLocalState() {
+        LibraryEpisodes.snapshot.value = null
         val transition = synchronized(loadLock) { localState.reset() }
         transition.detachedPushJob?.cancel()
         TrackingProviderRegistry.libraryProviders().forEach(TrackingLibraryProvider::clearLocalState)
@@ -149,6 +151,7 @@ object LibraryRepository {
     }
 
     internal fun runAccountStorageWipe(wipeStorage: () -> Unit) {
+        LibraryEpisodes.snapshot.value = null
         synchronized(loadLock) {
             val transition = localState.reset()
             transition.detachedPushJob?.cancel()

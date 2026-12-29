@@ -33,6 +33,16 @@ A fileira **Porque você assistiu** usa o último filme ou episódio concluído 
 
 O cabeçalho de reprodução em andamento indica quantas séries têm episódios novos disponíveis. Selecione o cabeçalho para navegar pelas novidades. O aviso pode ser desligado no mesmo menu.
 
+## Biblioteca e listas inteligentes
+
+Em **Biblioteca → Minha lista**, veja os títulos salvos na fonte ativa, sem repetir o mesmo identificador e tipo entre listas. **Quero assistir**, **Assistindo** e **Concluídos** usam o progresso e as marcações de assistido. Concluir um episódio por si só não conclui a série. **Novos episódios** aparece quando a tela inicial identifica lançamentos disponíveis e os avisos estão ativos.
+
+Em **Filtros**, combine tipo, gênero e ano. Ordene pela data de adição, atividade, ano de lançamento, nota ou título. A disponibilidade desses dados varia conforme a fonte. Os cartões mostram o tempo restante quando há duração e posição, ou a porcentagem disponível.
+
+Use **Nova lista local** para agrupar títulos salvos. O mesmo título pode entrar em várias listas. Em **Editar lista**, use as setas para ordenar e coloque o título que dará a capa em primeiro lugar. A lista guarda referências aos salvos. Se um título sair da biblioteca, ele fica fora da lista até voltar a ser salvo. Excluir uma lista local mantém os títulos originais e as listas do Trakt.
+
+O menu do pôster permite retomar um vídeo disponível e ocultar uma recomendação. Em **Em andamento**, use **Ocultar sem apagar progresso** para tirar um título da fileira neste perfil. Para desfazer, abra o menu do pôster ou vá a **Configurações → Interface → Tela inicial → Títulos ocultos**. Essa restauração vale para títulos ocultados por esse comando e não recupera um progresso já excluído.
+
 ## Pesquisa e descoberta
 
 Digite na lupa para ver sugestões das buscas recentes e dos títulos disponíveis. A pesquisa aceita nomes sem acentos e reconhece erros simples de digitação nos títulos carregados. O Apex compara nomes originais fornecidos pelo catálogo e traduções em português que já conhece. As fontes configuradas continuam recebendo a consulta digitada.

@@ -30,7 +30,15 @@ internal data class PersonalHome(
     val hideWatched: Boolean = true,
     val episodeAlerts: Boolean = true,
     val useHistory: Boolean = true,
+    val hiddenRecommendations: Set<String> = emptySet(),
+    val hiddenProgress: Set<String> = emptySet(),
 ) {
+    fun toggleTitle(key: String, progress: Boolean): PersonalHome {
+        val current = if (progress) hiddenProgress else hiddenRecommendations
+        val updated = if (key in current) current - key else current + key
+        return if (progress) copy(hiddenProgress = updated) else copy(hiddenRecommendations = updated)
+    }
+
     fun arrange(items: List<HomeCatalogSettingsItem>): List<HomeCatalogSettingsItem> {
         if (order.isEmpty()) return items
         val priority = order.withIndex().associate { it.value to it.index }
@@ -133,7 +141,8 @@ internal fun HomeCatalogSection.isRecommendation(): Boolean {
 
 internal fun PersonalHome.eligibleRecommendation(
     item: MetaPreview, watched: Set<String>, complete: Set<String>, movies: Set<String>,
-) = !hideWatched || watchedItemKeys(item.type, item.id).none { it in watched || it in complete || it in movies }
+) = item.stableKey() !in hiddenRecommendations &&
+    (!hideWatched || watchedItemKeys(item.type, item.id).none { it in watched || it in complete || it in movies })
 
 internal fun PersonalHome.recommend(
     rows: List<HomeCatalogSection>, seed: HistoryTitle?, related: List<MetaPreview>,

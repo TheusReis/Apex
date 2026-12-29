@@ -69,6 +69,7 @@ internal fun PosterGridRow(
     focusId: ((MetaPreview) -> String)? = null,
     onVerticalMove: ((Int, Int) -> Boolean)? = null,
     simplifiedCards: Boolean = false,
+    footer: (@Composable (MetaPreview) -> Unit)? = null,
 ) {
     val posterCardStyle = rememberPosterCardStyleUiState()
 
@@ -84,6 +85,7 @@ internal fun PosterGridRow(
                 cornerRadiusDp = posterCardStyle.cornerRadiusDp,
                 hideLabels = posterCardStyle.hideLabelsEnabled,
                 simplifiedCard = simplifiedCards,
+                footer = footer,
                 modifier = Modifier.weight(1f),
                 isWatched = WatchingState.isPosterWatched(
                     watchedKeys = watchedKeys,
@@ -132,6 +134,7 @@ internal fun PosterGridTile(
     cornerRadiusDp: Int,
     hideLabels: Boolean,
     simplifiedCard: Boolean,
+    footer: (@Composable (MetaPreview) -> Unit)? = null,
     modifier: Modifier = Modifier,
     isWatched: Boolean = false,
     onClick: (() -> Unit)? = null,
@@ -217,7 +220,8 @@ internal fun PosterGridTile(
                 TvLibraryBadge(item)
                 NuvioPosterWatchedOverlay(isWatched = isWatched, media = item)
             }
-            if (!hideLabels) {
+            footer?.invoke(item)
+            if (!hideLabels || (footer != null && item.poster == null)) {
                 Text(
                     text = item.name,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),

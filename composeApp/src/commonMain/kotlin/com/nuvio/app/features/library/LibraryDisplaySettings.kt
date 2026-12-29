@@ -349,7 +349,7 @@ private fun libraryTitleSortKey(item: LibraryItem): String =
 
 private val LibraryReleaseYear = Regex("""\d{4}""")
 
-private fun libraryReleaseYear(item: LibraryItem): Int? =
+internal fun libraryReleaseYear(item: LibraryItem): Int? =
     item.releaseInfo?.let { LibraryReleaseYear.find(it)?.value?.toIntOrNull() }
 
 private fun libraryTitleTieBreakKey(item: LibraryItem): String =

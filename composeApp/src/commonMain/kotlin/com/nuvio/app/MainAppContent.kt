@@ -20,6 +20,10 @@ import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import com.nuvio.app.features.home.personalHomeStore
+import com.nuvio.app.features.home.stableKey
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -2298,6 +2302,17 @@ internal fun MainAppContent(
                         item = preview,
                         fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                     )
+                    val savedTitle = posterActionTarget.libraryItem ?: if (isSaved) {
+                        LibraryRepository.savedItem(preview.id)?.takeIf { it.type == preview.type }
+                    } else null
+                    val actionProfile = activeProfileIndex ?: ProfileRepository.activeProfileId
+                    val preferences = if (LocalApexBrand.current) personalHomeStore.state(actionProfile).value else null
+                    val resumeCard = if (preferences != null) {
+                        val history = com.nuvio.app.features.library.rememberLibraryHistory(
+                            actionProfile, watchedUiState, fullyWatchedSeriesKeys)
+                        history.card(savedTitle ?: preview.toLibraryItem(0L)).resume
+                            ?.takeIf { canPlayContinueWatching(it) }
+                    } else null
                     val removesFromLibrary = isSaved &&
                         (posterActionTarget.libraryItem != null || !isRemoteLibrarySource)
                     NuvioPosterZoomActionOverlay(
@@ -2311,10 +2326,20 @@ internal fun MainAppContent(
                             },
                         isWatched = isWatched,
                         anchor = selectedPosterAnchor,
-                        actions = listOf(
+                        actions = listOfNotNull(
+                            resumeCard?.let { card ->
+                                PosterZoomOverlayAction(
+                                    icon = Icons.Default.PlayArrow,
+                                    label = if (card.isNextUp) htpcText("Próximo episódio", "Next episode")
+                                        else htpcText("Continuar assistindo", "Resume watching"),
+                                    onSelected = { openContinueWatching(card, false, false) },
+                                )
+                            },
                             PosterZoomOverlayAction(
                                 icon = if (isSaved) Icons.Default.DeleteOutline else Icons.Default.Add,
-                                label = if (isSaved) {
+                                label = if (isRemoteLibrarySource && posterActionTarget.libraryItem == null) {
+                                    htpcText("Gerenciar listas", "Manage lists")
+                                } else if (isSaved) {
                                     stringResource(Res.string.hero_remove_from_library)
                                 } else {
                                     stringResource(Res.string.hero_add_to_library)
@@ -2326,8 +2351,7 @@ internal fun MainAppContent(
                                     PosterZoomOverlayExitAnimation.COLLAPSE
                                 },
                                 onSelected = {
-                                    val libraryItem = posterActionTarget.libraryItem
-                                        ?: preview.toLibraryItem(savedAtEpochMs = 0L)
+                                    val libraryItem = savedTitle ?: preview.toLibraryItem(savedAtEpochMs = 0L)
                                     if (posterActionTarget.libraryItem != null) {
                                         val animationKey = posterActionTarget.libraryListKey
                                             ?.let { listKey -> librarySectionItemKey(listKey, libraryItem) }
@@ -2442,6 +2466,22 @@ internal fun MainAppContent(
                                     }
                                 },
                             ),
+                            preferences?.let { prefs ->
+                                val hidden = preview.stableKey() in prefs.hiddenRecommendations
+                                PosterZoomOverlayAction(
+                                    icon = if (hidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                    label = if (hidden) htpcText("Voltar a recomendar", "Recommend again")
+                                        else htpcText("Ocultar das recomendações", "Hide from recommendations"),
+                                    onSelected = { personalHomeStore.save(actionProfile, prefs.toggleTitle(preview.stableKey(), false)) },
+                                )
+                            },
+                            preferences?.takeIf { preview.stableKey() in it.hiddenProgress }?.let { prefs ->
+                                PosterZoomOverlayAction(
+                                    icon = Icons.Default.Visibility,
+                                    label = htpcText("Restaurar em andamento", "Restore continue watching"),
+                                    onSelected = { personalHomeStore.save(actionProfile, prefs.toggleTitle(preview.stableKey(), true)) },
+                                )
+                            },
                         ),
                         hazeState = posterOverlayHazeState,
                         onDismissed = {
@@ -2457,6 +2497,8 @@ internal fun MainAppContent(
                     key(item.videoId, anchor) {
                         val showManualPlayOption = streamAutoPlayEnabled && canSelectContinueWatchingStreams(item)
                         val showDetailsOption = !item.isCloudLibraryContinueWatchingItem()
+                        val actionProfile = activeProfileIndex ?: ProfileRepository.activeProfileId
+                        val localHide = LocalApexBrand.current && showDetailsOption
                         NuvioPosterZoomActionOverlay(
                             imageUrl = cloudLibraryDisplayArtworkUrl(anchor.imageUrl ?: item.poster ?: item.imageUrl),
                             title = rememberContinueWatchingTitle(item),
@@ -2507,6 +2549,17 @@ internal fun MainAppContent(
                                         ),
                                     )
                                 }
+                                if (localHide) add(
+                                    PosterZoomOverlayAction(
+                                        icon = Icons.Default.VisibilityOff,
+                                        label = htpcText("Ocultar sem apagar progresso", "Hide and keep progress"),
+                                        onSelected = {
+                                            val prefs = personalHomeStore.state(actionProfile).value
+                                            val key = "${item.parentMetaType}:${item.parentMetaId}"
+                                            personalHomeStore.save(actionProfile, prefs.copy(hiddenProgress = prefs.hiddenProgress + key))
+                                        },
+                                    ),
+                                )
                                 add(
                                     PosterZoomOverlayAction(
                                         icon = Icons.Default.DeleteOutline,

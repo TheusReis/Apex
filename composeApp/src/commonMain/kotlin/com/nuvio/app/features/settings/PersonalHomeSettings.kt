@@ -62,6 +62,24 @@ internal fun personalHomeRows(
             }
         }
     }
+    if (prefs.hiddenProgress.isNotEmpty() || prefs.hiddenRecommendations.isNotEmpty()) item("restore_titles") {
+        SettingsSection(htpcText("Títulos ocultos", "Hidden titles"), true) {
+            SettingsGroup(true) {
+                if (prefs.hiddenProgress.isNotEmpty()) {
+                    val restore = { save(prefs.copy(hiddenProgress = emptySet())) }
+                    TextButton(restore, Modifier.tvPadAction { restore() }.nuvioFocusBorder(CircleShape)) {
+                        Text(htpcText("Restaurar em andamento", "Restore continue watching") + " · " + prefs.hiddenProgress.size)
+                    }
+                }
+                if (prefs.hiddenRecommendations.isNotEmpty()) {
+                    val restore = { save(prefs.copy(hiddenRecommendations = emptySet())) }
+                    TextButton(restore, Modifier.tvPadAction { restore() }.nuvioFocusBorder(CircleShape)) {
+                        Text(htpcText("Restaurar recomendações", "Restore recommendations") + " · " + prefs.hiddenRecommendations.size)
+                    }
+                }
+            }
+        }
+    }
     itemsIndexed(rows, key = { _, row -> "apex_layout_${row.key}" }) { index, row ->
         val name = row.displayTitle
         val visible = row.key !in prefs.hidden

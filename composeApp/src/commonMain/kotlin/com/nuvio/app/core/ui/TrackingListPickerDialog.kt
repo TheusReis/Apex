@@ -90,7 +90,8 @@ fun TrackingListPickerDialog(
             ) {
                 items(items = destinations, key = { it.key }) { tab ->
                     DialogOption(
-                        text = tab.membershipTitle(),
+                        text = if (com.nuvio.app.LocalApexBrand.current && tab.providerId == null && tab.key == "local")
+                            com.nuvio.app.htpcText("Biblioteca do Apex", "Apex library") else tab.membershipTitle(),
                         selected = membership[tab.key] == true,
                         enabled = !isPending,
                         role = Role.Checkbox,

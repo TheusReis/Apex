@@ -174,10 +174,12 @@ fun LibraryScreen(
     val hasServers = serversUiState.connections.any { it.enabled }
     val tvLibrary = LocalDesktopTvMode.current?.enabled == true
     val showCinema = tvLibrary && onCinemaCollection != null
+    val smartLibrary = tvLibrary && com.nuvio.app.LocalApexBrand.current
     val defaultSource = if (showCinema) LibraryViewMode.Cinema else LibraryViewMode.Saved
     var sourceModeName by rememberSaveable { mutableStateOf<String?>(null) }
     val sourceMode = when (LibraryViewMode.entries.firstOrNull { it.name == sourceModeName }) {
         LibraryViewMode.Cinema -> if (showCinema) LibraryViewMode.Cinema else defaultSource
+        LibraryViewMode.Smart -> if (smartLibrary) LibraryViewMode.Smart else defaultSource
         LibraryViewMode.Saved -> LibraryViewMode.Saved
         LibraryViewMode.Cloud -> if (tvLibrary) defaultSource else LibraryViewMode.Cloud
         LibraryViewMode.Servers -> if (hasServers) LibraryViewMode.Servers else defaultSource
@@ -355,6 +357,10 @@ fun LibraryScreen(
             }
         }
 
+        val smartContent = if (sourceMode == LibraryViewMode.Smart) smartLibraryContent(
+            uiState, watchedUiState, fullyWatchedSeriesKeys, gridColumns, effectivePosterPattern,
+            onPosterClick, onPreviewLongClick, retryLibraryLoad,
+        ) else null
         NuvioScreen(
             modifier = Modifier.width(contentWidth),
             horizontalPadding = 0.dp,
@@ -458,6 +464,7 @@ fun LibraryScreen(
                             selectedMode = sourceMode,
                             showServers = hasServers,
                             showCinema = showCinema,
+                            smartLibrary = smartLibrary,
                             tv = tvLibrary,
                             onModeSelected = { mode ->
                                 if (sourceMode != mode) {
@@ -475,7 +482,9 @@ fun LibraryScreen(
                 }
             }
 
-            if (cinema != null && onCinemaCollection != null) {
+            if (smartContent != null) {
+                smartContent()
+            } else if (cinema != null && onCinemaCollection != null) {
                 libraryCinemaItems(cinema, contentWidth, onCinemaCollection, onPreviewClick)
             } else if (sourceMode == LibraryViewMode.Cloud) {
                 cloudLibraryContent(
@@ -832,6 +841,7 @@ private fun LibrarySourceSwitch(
     selectedMode: LibraryViewMode,
     showServers: Boolean,
     showCinema: Boolean,
+    smartLibrary: Boolean,
     tv: Boolean,
     onModeSelected: (LibraryViewMode) -> Unit,
     modifier: Modifier = Modifier,
@@ -843,6 +853,7 @@ private fun LibrarySourceSwitch(
         if (tv) {
             val modes = buildList {
                 if (showCinema) add(LibraryViewMode.Cinema to htpcText("Platinas", "Platinum progress"))
+                if (smartLibrary) add(LibraryViewMode.Smart to htpcText("Minha lista", "My list"))
                 add(LibraryViewMode.Saved to htpcText("Salvos", "Saved"))
                 if (showServers) add(LibraryViewMode.Servers to stringResource(Res.string.library_source_servers))
             }
@@ -1363,6 +1374,7 @@ private fun LibraryEmptyCard(title: String, message: String, modifier: Modifier 
 }
 
 private enum class LibraryViewMode {
+    Smart,
     Saved,
     Cinema,
     Cloud,

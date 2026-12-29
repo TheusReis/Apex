@@ -6,6 +6,11 @@ import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.tracking.TrackingLibraryTab
 import com.nuvio.app.features.tracking.TrackingLibraryTabKind
 import com.nuvio.app.features.tracking.TrackingProviderId
+import kotlinx.coroutines.runBlocking
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.library_local_tab_title
+import nuvio.composeapp.generated.resources.library_other
+import org.jetbrains.compose.resources.getString
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -20,7 +25,7 @@ class LibraryRepositoryTest {
         assertEquals("Movie", "movie".toLibraryDisplayTitle())
         assertEquals("Anime Series", "anime-series".toLibraryDisplayTitle())
         assertEquals("Tv", "tv".toLibraryDisplayTitle())
-        assertEquals("Other", "".toLibraryDisplayTitle())
+        assertEquals(runBlocking { getString(Res.string.library_other) }, "".toLibraryDisplayTitle())
     }
 
     @Test
@@ -82,7 +87,7 @@ class LibraryRepositoryTest {
         val tabs = libraryTabsWithLocal(listOf(traktTab))
 
         assertEquals(listOf("local", "trakt:watchlist"), tabs.map { it.key })
-        assertEquals("Nuvio Library", tabs.first().title)
+        assertEquals(runBlocking { getString(Res.string.library_local_tab_title) }, tabs.first().title)
     }
 
     @Test

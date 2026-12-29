@@ -655,8 +655,10 @@ fun HomeScreen(
         activeProfileId, allContinueWatchingItems, shuffleCandidates,
         watchProgressUiState.entries, watchedUiState.watchedKeys, visibleContinueWatchingEntries,
     )
-    val shuffledContinueWatchingItems = remember(rawShuffledContinueWatchingItems, cwPosterPattern, apex, layout.episodeAlerts) {
-        val cards = rawShuffledContinueWatchingItems.withCustomPosterUrls(cwPosterPattern)
+    val shuffledContinueWatchingItems = remember(rawShuffledContinueWatchingItems, cwPosterPattern, apex, layout.episodeAlerts, layout.hiddenProgress) {
+        val cards = rawShuffledContinueWatchingItems.filterNot {
+            apex && "${it.parentMetaType}:${it.parentMetaId}" in layout.hiddenProgress
+        }.withCustomPosterUrls(cwPosterPattern)
         if (!apex || layout.episodeAlerts) cards else cards.map {
             if (it.isReleaseAlert) it.copy(isReleaseAlert = false, isNewSeasonRelease = false) else it
         }
@@ -669,6 +671,9 @@ fun HomeScreen(
             items = shuffledContinueWatchingItems,
             mode = continueWatchingPreferences.sortMode,
         )
+    }
+    if (apex) LaunchedEffect(activeProfileId, shuffledContinueWatchingItems) {
+        com.nuvio.app.features.library.LibraryEpisodes.publish(activeProfileId, shuffledContinueWatchingItems)
     }
     val hasContinueWatchingRows = continueWatchingItems.isNotEmpty() || upcomingItems.isNotEmpty()
 

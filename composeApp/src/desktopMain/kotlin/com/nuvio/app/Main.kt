@@ -68,6 +68,9 @@ fun main(args: Array<String>) {
         val homeStore = com.nuvio.app.core.storage.DesktopStorage.store("nuvio_home_catalog_settings")
         com.nuvio.app.features.home.personalHomeStore =
             com.nuvio.app.features.home.PersonalHomeStore(homeStore::getString, homeStore::putString)
+        val listStore = com.nuvio.app.core.storage.DesktopStorage.store("nuvio_library_display_settings")
+        com.nuvio.app.features.library.savedCollectionStore =
+            com.nuvio.app.features.library.SavedCollectionStore(listStore::getString, listStore::putString)
         val socialStore = com.nuvio.app.core.storage.DesktopStorage.store("nuvio_social")
         SocialSync.configure(
             "nihqzetdwhygkggitivy",
