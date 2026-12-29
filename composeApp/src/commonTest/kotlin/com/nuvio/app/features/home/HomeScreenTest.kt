@@ -1,5 +1,7 @@
 package com.nuvio.app.features.home
 
+import com.nuvio.app.core.i18n.localizedSeasonEpisodeCode
+
 import com.nuvio.app.features.cloud.CloudLibraryFile
 import com.nuvio.app.features.cloud.CloudLibraryItem
 import com.nuvio.app.features.cloud.CloudLibraryItemType
@@ -28,6 +30,18 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class HomeScreenTest {
+
+    @Test
+    fun revealUsefulContentWhileOtherShelvesAreLoading() {
+        val home = HomeUiState(isLoading = true)
+        assertTrue(home.canRevealHome(false, true, false, true, null))
+        assertTrue(home.canRevealHome(true, false, false, true, null))
+        assertFalse(home.canRevealHome(false, false, false, true, null))
+        val hero = home.copy(heroItems = listOf(MetaPreview("one", "series", "Title")))
+        assertTrue(hero.canRevealHome(false, false, true, true, null))
+        assertFalse(hero.canRevealHome(false, false, false, true, null))
+        assertTrue(HomeUiState(errorMessage = "Failed").canRevealHome(false, false, false, false, null))
+    }
 
     @Test
     fun `home remains loading while initial addon manifests are pending`() {
@@ -123,7 +137,7 @@ class HomeScreenTest {
         )
 
         assertEquals(listOf("tt0944947:1:4", "movie-1"), result.map(ContinueWatchingItem::videoId))
-        assertEquals("S1 E4 • Cripples, Bastards, and Broken Things", result.first().subtitle)
+        assertEquals("${localizedSeasonEpisodeCode(1, 4)} • Cripples, Bastards, and Broken Things", result.first().subtitle)
     }
 
     @Test
@@ -146,7 +160,7 @@ class HomeScreenTest {
         )
 
         assertEquals(1, result.size)
-        assertEquals("S1 E5 • The Wolf and the Lion", result.single().subtitle)
+        assertEquals("${localizedSeasonEpisodeCode(1, 5)} • The Wolf and the Lion", result.single().subtitle)
     }
 
     @Test
@@ -196,7 +210,7 @@ class HomeScreenTest {
         )
 
         assertEquals(listOf("show:1:4"), result.map(ContinueWatchingItem::videoId))
-        assertEquals("S1 E4 • Current", result.single().subtitle)
+        assertEquals("${localizedSeasonEpisodeCode(1, 4)} • Current", result.single().subtitle)
     }
 
     @Test

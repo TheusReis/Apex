@@ -22,7 +22,10 @@ object PlayerNextEpisodeRules {
             it.season == currentSeason && it.episode == currentEpisode
         }
         if (currentIndex < 0) return null
-        return sortedEpisodes.getOrNull(currentIndex + 1)
+        // Some providers return multiple cuts of the same episode.
+        return sortedEpisodes.drop(currentIndex + 1).firstOrNull {
+            it.season != currentSeason || it.episode != currentEpisode
+        }
     }
 
     fun shouldShowNextEpisodeCard(
@@ -110,30 +113,18 @@ object PlayerNextEpisodeRules {
         }
     }
 
-    fun hasEpisodeAired(raw: String?): Boolean {
-        val value = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return true
-        val dateStr = when {
-            value.length >= 10 -> value.substring(0, 10)
-            else -> return true
-        }
-        // Parse YYYY-MM-DD
-        val parts = dateStr.split("-")
-        if (parts.size != 3) return true
-        val year = parts[0].toIntOrNull() ?: return true
-        val month = parts[1].toIntOrNull() ?: return true
-        val day = parts[2].toIntOrNull() ?: return true
+    internal fun canAdvanceFromCredits(ended: Boolean, preview: Boolean, playing: Boolean, loading: Boolean): Boolean =
+        !loading && (ended || (preview && playing))
 
-        val today = currentDateComponents()
-        return compareDate(year, month, day, today.year, today.month, today.day) <= 0
-    }
+    internal enum class Availability { PLAYABLE, UPCOMING, UNAVAILABLE }
 
-    private fun compareDate(
-        y1: Int, m1: Int, d1: Int,
-        y2: Int, m2: Int, d2: Int,
-    ): Int {
-        if (y1 != y2) return y1.compareTo(y2)
-        if (m1 != m2) return m1.compareTo(m2)
-        return d1.compareTo(d2)
+    internal fun availability(
+        video: MetaVideo,
+        nowEpochMs: Long = com.nuvio.app.core.time.EpisodeReleaseDatePlatform.nowEpochMs(),
+    ): Availability = when {
+        com.nuvio.app.core.time.isEpisodeReleaseAired(video.released, nowEpochMs) == false -> Availability.UPCOMING
+        !video.available -> Availability.UNAVAILABLE
+        else -> Availability.PLAYABLE
     }
 
     val OUTRO_SEGMENT_TYPES = setOf("outro", "ed", "mixed-ed")
@@ -200,7 +191,3 @@ object PlayerNextEpisodeRules {
         }
     }
 }
-
-internal expect fun currentDateComponents(): DateComponents
-
-data class DateComponents(val year: Int, val month: Int, val day: Int)

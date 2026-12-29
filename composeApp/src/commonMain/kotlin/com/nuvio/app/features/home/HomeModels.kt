@@ -60,6 +60,16 @@ data class HomeUiState(
     val errorMessage: String? = null,
 )
 
+internal fun HomeUiState.canRevealHome(
+    hasCollectionRows: Boolean,
+    hasVisibleWatchingRows: Boolean,
+    heroEnabled: Boolean,
+    manifestsLoading: Boolean,
+    manifestError: String?,
+): Boolean = sections.isNotEmpty() || hasCollectionRows || hasVisibleWatchingRows ||
+    (heroEnabled && heroItems.isNotEmpty()) ||
+    (!isLoading && !manifestsLoading && (!errorMessage.isNullOrBlank() || !manifestError.isNullOrBlank()))
+
 internal fun shouldShowInitialHomeLoading(
     hasRenderableHomeRows: Boolean,
     addonManifestsLoading: Boolean,

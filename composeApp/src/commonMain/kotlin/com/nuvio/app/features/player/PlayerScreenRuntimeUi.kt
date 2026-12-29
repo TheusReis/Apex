@@ -328,9 +328,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             blurArtwork = artwork != null && next?.isWatched == false && metaScreenSettingsUiState.blurUnwatchedEpisodes,
             status = when {
                 failedTvEpisode != null -> stringResource(Res.string.player_error_unable_to_play_stream)
-                next?.hasAired == false -> next.released?.takeIf { it.isNotBlank() }?.let {
-                    "$airsPrefix ${com.nuvio.app.core.format.formatReleaseDateForDisplay(it)}"
-                } ?: next.unairedMessage.orEmpty()
+                next?.hasAired == false -> next.unairedMessage.orEmpty()
                 tvEndCountdown != null -> stringResource(Res.string.player_tv_next_countdown, tvEndCountdown ?: 0)
                 else -> ""
             },

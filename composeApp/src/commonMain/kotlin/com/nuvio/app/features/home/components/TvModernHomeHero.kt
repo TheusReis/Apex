@@ -9,8 +9,6 @@ import com.nuvio.app.features.home.stableKey
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.animation.Crossfade
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import com.kmpalette.extensions.painter.rememberPainterDominantColorState
@@ -56,7 +54,6 @@ import com.nuvio.app.features.details.parseRuntimeMinutes
 import com.nuvio.app.features.home.TvHeroInfo
 import com.nuvio.app.htpcText
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 
 internal fun tvModernRowsHeight(
     viewportHeight: Dp,
@@ -83,19 +80,19 @@ internal fun TvModernHomeHero(
     LaunchedEffect(Unit) { MetaScreenSettingsRepository.ensureLoaded() }
     val mode = MetaScreenSettingsRepository.uiState.collectAsState().value.tvHomeBackground
     val identity = info.preview.stableKey() to info.episodeKey
-    val latestInfo = rememberUpdatedState(info)
     val key = Locale.current.language
     val cache = remember(profileId, key) { linkedMapOf<Pair<String, String?>, TvHeroInfo>() }
-    val displayed = remember(cache, identity) { mutableStateOf(cache[identity] ?: info.takeIf { it.foregroundReady }) }
-    val loading = remember(identity) { mutableStateOf(false) }
+    val displayed = remember(profileId, key, identity) { mutableStateOf(info.takeIf { it.foregroundReady } ?: cache[identity]) }
+    val loading = remember(profileId, key, identity) { mutableStateOf(false) }
 
-    LaunchedEffect(cache, identity) {
-        val ready = snapshotFlow { latestInfo.value }.first { it.foregroundReady }
-        cache[identity] = ready
+    // Cached text is a placeholder. Accept translations and episode details arriving later.
+    LaunchedEffect(profileId, key, identity, info) {
+        if (!info.foregroundReady) return@LaunchedEffect
+        cache[identity] = info
         if (cache.size > 24) cache.remove(cache.keys.first())
-        if (displayed.value == null) displayed.value = ready
+        displayed.value = info
     }
-    LaunchedEffect(identity, displayed.value != null) {
+    LaunchedEffect(profileId, key, identity, displayed.value != null) {
         if (displayed.value == null) {
             delay(160)
             loading.value = true

@@ -1,5 +1,9 @@
 package com.nuvio.app.features.details
 
+import com.nuvio.app.core.i18n.localizedPlayLabel
+import com.nuvio.app.core.i18n.localizedResumeLabel
+import com.nuvio.app.core.i18n.localizedUpNextLabel
+
 import com.nuvio.app.features.watched.WatchedItem
 import com.nuvio.app.features.watched.releasedMainSeasonEpisodes
 import com.nuvio.app.features.watched.toEpisodeWatchedItem
@@ -42,7 +46,7 @@ class SeriesPlaybackResolverTest {
         assertEquals(1, action.seasonNumber)
         assertEquals(1, action.episodeNumber)
         assertEquals("Pilot", action.episodeTitle)
-        assertEquals("Play S1 E1", action.label)
+        assertEquals(localizedPlayLabel(1, 1), action.label)
         assertNull(action.resumePositionMs)
     }
 
@@ -75,7 +79,7 @@ class SeriesPlaybackResolverTest {
         )
 
         assertNotNull(action)
-        assertEquals("Next Up • S1 E3", action.label)
+        assertEquals(localizedUpNextLabel(1, 3), action.label)
         assertEquals("show:1:3", action.videoId)
         assertEquals(1, action.seasonNumber)
         assertEquals(3, action.episodeNumber)
@@ -124,7 +128,7 @@ class SeriesPlaybackResolverTest {
         )
 
         assertNotNull(action)
-        assertEquals("Next Up • S1 E3", action.label)
+        assertEquals(localizedUpNextLabel(1, 3), action.label)
         assertEquals("show:1:3", action.videoId)
     }
 
@@ -162,7 +166,7 @@ class SeriesPlaybackResolverTest {
         )
 
         assertNotNull(action)
-        assertEquals("Next Up • S4 E15", action.label)
+        assertEquals(localizedUpNextLabel(4, 15), action.label)
         assertEquals("tmdb:98765:4:15", action.videoId)
         assertEquals(4, action.seasonNumber)
         assertEquals(15, action.episodeNumber)
@@ -190,7 +194,7 @@ class SeriesPlaybackResolverTest {
         )
 
         assertNotNull(action)
-        assertEquals("Play S1 E2", action.label)
+        assertEquals(localizedPlayLabel(1, 2), action.label)
         assertEquals("show:1:2", action.videoId)
         assertEquals(1, action.seasonNumber)
         assertEquals(2, action.episodeNumber)
@@ -231,7 +235,7 @@ class SeriesPlaybackResolverTest {
         )
 
         assertNotNull(action)
-        assertEquals("Resume S1 E1", action.label)
+        assertEquals(localizedResumeLabel(1, 1), action.label)
         assertEquals("show:1:1", action.videoId)
     }
 

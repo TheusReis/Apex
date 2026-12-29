@@ -135,7 +135,9 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
     onNextEpisodeCardVisibleChanged: (Boolean) -> Unit,
 ): Job? {
     val nextVideoId = nextEpisodeInfo?.videoId ?: return null
-    val nextVideo = allEpisodes.firstOrNull { video -> video.id == nextVideoId } ?: return null
+    val nextVideo = allEpisodes.firstOrNull { video ->
+        video.id == nextVideoId && video.season == nextEpisodeInfo.season && video.episode == nextEpisodeInfo.episode
+    } ?: return null
     if (nextEpisodeInfo.hasAired != true) return null
 
     val downloadedNextEpisode = DownloadsRepository.findPlayableDownload(

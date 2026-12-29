@@ -271,7 +271,6 @@ internal fun rememberTvHero(
     }
     val watchedMinutes = continuing?.durationMs?.div(60_000L)?.toInt()?.takeIf { it > 0 }
     var episodeMinutes by remember(item.id, profile, season, episode, settings.apiKey) { mutableStateOf<Int?>(null) }
-    var episodeRuntimeReady by remember(item.id, profile, season, episode, settings.apiKey, imdbId) { mutableStateOf(false) }
     ScreenActivityEffect(item.id, profile, season, episode, watchedMinutes, settings.apiKey, imdbId) { active ->
         if (!active || item.type != "series" || season == null || episode == null || watchedMinutes != null) {
             return@ScreenActivityEffect
@@ -279,11 +278,9 @@ internal fun rememberTvHero(
         episodeMinutes = withTimeoutOrNull(1_500) {
             TmdbMetadataService.fetchHomeEpisodeRuntime(item.id, imdbId, season, episode)
         }
-        episodeRuntimeReady = true
     }
     val ratingsId = imdbId ?: item.id.substringBefore(':').takeIf { it.startsWith("tt") }
     var episodeImdbRating by remember(ratingsId, profile, season, episode) { mutableStateOf<Double?>(null) }
-    var episodeRatingReady by remember(ratingsId, profile, season, episode) { mutableStateOf(false) }
     ScreenActivityEffect(ratingsId, profile, season, episode, continuing?.released) { active ->
         if (!active || ratingsId == null || season == null || episode == null || episodeImdbRating != null) {
             return@ScreenActivityEffect
@@ -294,7 +291,6 @@ internal fun rememberTvHero(
         episodeImdbRating = withTimeoutOrNull(950) {
             ImdbEpisodeRatingsRepository.getEpisodeRatings(ratingsId, tmdbId = null, addonEpisodes = addonEpisodes)[season to episode]
         }
-        episodeRatingReady = true
     }
     var translation by remember(item.id, item.type, profile, season, episode, portuguese, settings.apiKey) {
         mutableStateOf<TmdbHomeTranslation?>(null)
@@ -338,9 +334,7 @@ internal fun rememberTvHero(
         episodeImdbRating = episodeImdbRating,
         episodeKey = continuing?.videoId,
         foregroundReady = baseReady && (!isMedia || titleLookupFinished) &&
-            (!portuguese || translationReady || localized != null) &&
-            (!hasEpisodeTranslation || watchedMinutes != null || episodeRuntimeReady || episodeMinutes != null) &&
-            (ratingsId == null || !hasEpisodeTranslation || episodeRatingReady),
+            (!portuguese || translationReady || localized != null),
     )
 }
 

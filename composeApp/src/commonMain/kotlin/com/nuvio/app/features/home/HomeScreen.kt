@@ -947,12 +947,6 @@ fun HomeScreen(
     val isResolvingHeroSources = addonManifestsLoading || homeUiState.isLoading
     var firstCatalogReported by remember { mutableStateOf(false) }
 
-    LaunchedEffect(homeUiState.sections.firstOrNull()?.key, onFirstCatalogRendered) {
-        if (firstCatalogReported || homeUiState.sections.isEmpty()) return@LaunchedEffect
-        firstCatalogReported = true
-        onFirstCatalogRendered?.invoke()
-    }
-
     val portugueseCollections = androidx.compose.ui.text.intl.Locale.current.language == "pt"
     val visibleCollections = remember(collections, portugueseCollections) {
         collections.filter { it.folders.isNotEmpty() }.map {
@@ -999,6 +993,18 @@ fun HomeScreen(
         }
     }
     val hasRenderableHomeRows = homeUiState.sections.isNotEmpty() || hasRenderableCollectionRows
+    val contentReady = homeUiState.canRevealHome(
+        hasCollectionRows = hasRenderableCollectionRows,
+        hasVisibleWatchingRows = continueWatchingPreferences.isVisible && hasContinueWatchingRows,
+        heroEnabled = homeSettingsUiState.heroEnabled,
+        manifestsLoading = addonManifestsLoading,
+        manifestError = addonManifestErrorMessage,
+    )
+    LaunchedEffect(contentReady, onFirstCatalogRendered) {
+        if (firstCatalogReported || !contentReady) return@LaunchedEffect
+        firstCatalogReported = true
+        onFirstCatalogRendered?.invoke()
+    }
     val showHeroSlot = shouldShowHomeHeroSlot(
         heroEnabled = homeSettingsUiState.heroEnabled,
         hasHeroItems = homeUiState.heroItems.isNotEmpty(),

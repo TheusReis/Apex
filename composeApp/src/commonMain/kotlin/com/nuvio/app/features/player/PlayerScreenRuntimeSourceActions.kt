@@ -27,6 +27,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.player_error_unable_to_play_stream
+import nuvio.composeapp.generated.resources.network_no_internet_connection
 import nuvio.composeapp.generated.resources.youtube_resolution_failed
 import org.jetbrains.compose.resources.getString
 
@@ -520,17 +521,7 @@ internal fun PlayerScreenRuntime.switchToDownloadedEpisode(
         fallbackVideoId = episode.id,
     )
     val resolvedVideoId = episode.id.takeIf { it.isNotBlank() } ?: fallbackVideoId
-    val epEntry = WatchProgressRepository.progressForVideo(
-        videoId = resolvedVideoId,
-        parentMetaId = parentMetaId,
-        seasonNumber = episode.season,
-        episodeNumber = episode.episode,
-    )
-        ?.takeIf { !it.isCompleted }
-    val epResumeFraction = epEntry?.progressPercent
-        ?.takeIf { it > 0f }
-        ?.let { (it / 100f).coerceIn(0f, 1f) }
-    val epResumePositionMs = epEntry?.lastPositionMs?.takeIf { it > 0L } ?: 0L
+    val resume = resolveEpisodeResume(resolvedVideoId, episode)
 
     externalSubtitles = DownloadSubtitles.localSubtitles(localFileUri)
     activeSourceUrl = localFileUri
@@ -559,8 +550,8 @@ internal fun PlayerScreenRuntime.switchToDownloadedEpisode(
     activeEpisodeThumbnail = episode.thumbnail
     activePauseDescription = episode.overview
     activeVideoId = resolvedVideoId
-    activeInitialPositionMs = epResumePositionMs
-    activeInitialProgressFraction = epResumeFraction
+    activeInitialPositionMs = resume.positionMs
+    activeInitialProgressFraction = resume.fraction
     controlsVisible = true
 }
 
@@ -635,19 +626,24 @@ internal fun PlayerScreenRuntime.playNextEpisode(automatic: Boolean = false) {
             if (isCurrentRequest()) showNextEpisodeCard = it
         },
     )
+    suspend fun reportOpeningFailure() {
+        val message = if (isNetworkOffline()) Res.string.network_no_internet_connection
+            else Res.string.player_error_unable_to_play_stream
+        NuvioToastController.show(getString(message))
+    }
     if (job != null) {
         nextEpisodeAutoPlayJob = job
         if (showTvOpening) scope.launch {
             job.join()
             if (nextEpisodeAutoPlayJob === job && openingNextEpisode != null && playbackKey == activePlaybackKey) {
                 dismissNextEpisodeOpening()
-                if (!tvEndGuest()) NuvioToastController.show(getString(Res.string.player_error_unable_to_play_stream))
+                if (!tvEndGuest()) reportOpeningFailure()
             }
         }
     } else if (showTvOpening && isCurrentRequest()) {
         dismissNextEpisodeOpening()
         showNextEpisodeCard = !nextEpisodeCardDismissed
-        scope.launch { NuvioToastController.show(getString(Res.string.player_error_unable_to_play_stream)) }
+        scope.launch { reportOpeningFailure() }
     }
 }
 
@@ -679,7 +675,7 @@ internal fun PlayerScreenRuntime.openEpisodesPanel() {
     controlsVisible = false
 }
 
-private data class EpisodeResume(val positionMs: Long, val fraction: Float?)
+internal data class EpisodeResume(val positionMs: Long, val fraction: Float?)
 
 private fun PlayerScreenRuntime.resetEpisodePanelAndNextEpisodeState() {
     nextEpisodeOpeningHandoff = openingNextEpisode
@@ -711,8 +707,11 @@ private fun PlayerScreenRuntime.episodeProgress(epVideoId: String, episode: Meta
 private suspend fun PlayerScreenRuntime.newerServerResumeMs(stream: StreamItem, episode: MetaVideo): Long? =
     ServerPlayback.newerResumePositionMs(stream.playableDirectUrl, episodeProgress(episode.id, episode)?.lastUpdatedEpochMs)
 
-private fun PlayerScreenRuntime.resolveEpisodeResume(epVideoId: String, episode: MetaVideo): EpisodeResume {
-    val epEntry = episodeProgress(epVideoId, episode)?.takeIf { !it.isCompleted }
+private fun PlayerScreenRuntime.resolveEpisodeResume(epVideoId: String, episode: MetaVideo): EpisodeResume =
+    episodeProgress(epVideoId, episode).episodeResume()
+
+internal fun WatchProgressEntry?.episodeResume(): EpisodeResume {
+    val epEntry = this?.takeIf { it.isResumable }
     val epResumeFraction = epEntry?.progressPercent
         ?.takeIf { it > 0f }
         ?.let { (it / 100f).coerceIn(0f, 1f) }

@@ -634,7 +634,9 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
     val isGuest = followingPartyId != null || party.party?.let { it.media.key == partyKey && !it.isHost } == true
     val isInPip = rememberIsInPictureInPicture()
     val tvEpisodeEnded = hasFinishedTvEpisode
-    val tvAutoplay = (tvEpisodeEnded || tvCreditsPreviewActive) && nextEpisodeInfo?.hasAired == true &&
+    val tvAutoplay = PlayerNextEpisodeRules.canAdvanceFromCredits(
+        tvEpisodeEnded, tvCreditsPreviewActive, playbackSnapshot.isPlaying, playbackSnapshot.isLoading,
+    ) && nextEpisodeInfo?.hasAired == true &&
         playerSettingsUiState.streamAutoPlayNextEpisodeEnabled && !isGuest &&
         LocalPlayerRouteActive.current.invoke() && !isInPip &&
         openingNextEpisode == null && nextEpisodeOpeningHandoff == null
@@ -707,6 +709,13 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         }
     }
 
+    // Connectivity and skip metadata refreshes must preserve a dismissed countdown.
+    LaunchedEffect(parentMetaId, activeVideoId, activeSeasonNumber, activeEpisodeNumber) {
+        showNextEpisodeCard = false
+        nextEpisodeCardDismissed = false
+        cancelNextEpisodeAutoPlay()
+    }
+
     LaunchedEffect(
         activeVideoId,
         activeSeasonNumber,
@@ -726,9 +735,6 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         skipIntervalDismissed = false
         autoSkippedIntervalKeys.clear()
         playerNotificationMessage = ""
-        showNextEpisodeCard = false
-        nextEpisodeCardDismissed = false
-        cancelNextEpisodeAutoPlay()
 
         if (!playerSettingsUiState.skipIntroEnabled) return@LaunchedEffect
 
@@ -898,7 +904,7 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         watchProgressUiState.entries,
         watchedUiState.watchedKeys,
     ) {
-        if (!isSeries || playerMetaVideos.isEmpty()) {
+        if (!isSeries || playerMetaVideos.isEmpty() || activeSeasonNumber == null || activeEpisodeNumber == null) {
             nextEpisodeInfo = null
             return@LaunchedEffect
         }
@@ -939,6 +945,7 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
                 metaId = parentMetaId,
                 episode = nextVideo,
             )
+            val availability = PlayerNextEpisodeRules.availability(nextVideo)
             NextEpisodeInfo(
                 videoId = nextVideo.id,
                 season = nextSeason,
@@ -947,23 +954,18 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
                 thumbnail = nextVideo.thumbnail,
                 overview = nextVideo.overview,
                 released = nextVideo.released,
-                hasAired = PlayerNextEpisodeRules.hasEpisodeAired(nextVideo.released),
+                hasAired = availability == PlayerNextEpisodeRules.Availability.PLAYABLE,
                 isWatched = isWatched,
-                unairedMessage = if (!PlayerNextEpisodeRules.hasEpisodeAired(nextVideo.released)) {
-                    "$airsPrefix ${nextVideo.released ?: tbaLabel}"
-                } else null,
+                unairedMessage = when (availability) {
+                    PlayerNextEpisodeRules.Availability.UPCOMING ->
+                        "$airsPrefix ${nextVideo.released?.let { com.nuvio.app.core.format.formatReleaseDateForDisplay(it) } ?: tbaLabel}"
+                    PlayerNextEpisodeRules.Availability.UNAVAILABLE -> getString(Res.string.episodes_unavailable)
+                    PlayerNextEpisodeRules.Availability.PLAYABLE -> null
+                },
             )
         } else null
     }
 
-    LaunchedEffect(playbackSnapshot.isEnded) {
-        if (playbackSnapshot.isEnded && nextEpisodeCardDismissed &&
-            playerSettingsUiState.streamAutoPlayNextEpisodeEnabled &&
-            nextEpisodeInfo?.hasAired == true
-        ) {
-            nextEpisodeCardDismissed = false
-        }
-    }
 
     LaunchedEffect(
         activePlaybackKey,

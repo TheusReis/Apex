@@ -478,6 +478,15 @@ class TvInterfacePortTest {
         compose.onNodeWithText("Episode synopsis").assertIsDisplayed()
         compose.onNodeWithText("42 min").assertIsDisplayed()
         compose.onNodeWithText("45 min").assertDoesNotExist()
+        compose.runOnIdle {
+            frame.value = frame.value.copy(
+                preview = frame.value.preview.copy(description = "Sinopse traduzida"),
+                episodeLabel = "Título do episódio",
+            )
+        }
+        compose.onNodeWithText("Título do episódio").assertIsDisplayed()
+        compose.onNodeWithText("Sinopse traduzida").assertIsDisplayed()
+        compose.onNodeWithText("Episode synopsis").assertDoesNotExist()
     }
 
     @Test
