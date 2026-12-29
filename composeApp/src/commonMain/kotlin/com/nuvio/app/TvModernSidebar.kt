@@ -170,16 +170,17 @@ internal fun TvModernSidebar(
     searchFocusRequestCount: Int = 0,
 ) {
     val preferences = LocalTvDockConfiguration.current.preferences
-    val scale = preferences.size.scale
+    val visuals = LocalApexVisuals.current
+    val reduced = visuals.reduceMotion
     val glass = preferences.style == TvDockStyle.Glass
     val palette = remember(preferences.style) { preferences.style.palette() }
     val bubbleBrush = remember(glass, palette.selectedFill) {
         if (glass) {
-            Brush.verticalGradient(listOf(Color.White.copy(alpha = .26f), Color.White.copy(alpha = .12f)))
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = .22f), Color.White.copy(alpha = .12f)))
         } else SolidColor(palette.selectedFill)
     }
     val bubbleRim = remember {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = .27f), Color.White.copy(alpha = .05f)))
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = .14f), Color.White.copy(alpha = .05f)))
     }
     val dockAlignment = when (preferences.position) {
         TvDockPosition.Left -> AbsoluteAlignment.TopLeft
@@ -207,7 +208,7 @@ internal fun TvModernSidebar(
     val keepOpen = rooms?.inboxVisible == true || rooms?.expanded == true || activeSearch != null || (!usingController && hovered) || expanded ||
         (navigating && (focusInDock || (!usingController && focusedTab != null)))
     val topInset by animateDpAsState(if (dockOpen) 9.dp else 2.dp,
-        tween(270, easing = FastOutSlowInEasing), label = "dock_top_inset")
+        tween(if (reduced) 0 else 200, easing = FastOutSlowInEasing), label = "dock_top_inset")
 
     LaunchedEffect(selectedTab, keepOpen, openRequests, collapseAfterMillis, preferences.idleBehavior) {
         dockOpen = true
@@ -231,25 +232,30 @@ internal fun TvModernSidebar(
         else Modifier.testTag("htpc_navigation_header")),
         contentAlignment = Alignment.TopCenter) {
         val tabWidth = if (glass) 41 else 37
+        val partyState by com.nuvio.app.features.party.PartyRepository.state.collectAsStateWithLifecycle()
+        val showRoom = !preview && (rooms?.room?.isNotEmpty() == true || partyState.party != null)
+        val bell = rooms != null && !preview
+        val roomSpace = if (showRoom) 96.dp else 0.dp
+        val usable = (maxWidth - 24.dp - roomSpace).coerceAtLeast(0.dp)
+        val fixedUnits = 5 * tabWidth + 20 + 9 + (if (bell) 48 else 0)
+        val searchUnits = if (activeSearch != null) 160 else 39
+        val scale = minOf(preferences.size.scale, (usable.value / (fixedUnits + searchUnits)).coerceAtLeast(.72f))
         val iconWidth = tabWidth.dp * scale
         val tabSpacing = 3.dp * scale
-        val bell = rooms != null && !preview
         val sideSize = 39.dp * scale
         val dockGap = 9.dp * scale
         val remainingDockWidth = (5 * tabWidth + 4 * 3 + 8).dp * scale + 24.dp + dockGap + if (bell) sideSize + dockGap else 0.dp
-        val partyState by com.nuvio.app.features.party.PartyRepository.state.collectAsStateWithLifecycle()
-        val showRoom = !preview && (rooms?.room?.isNotEmpty() == true || partyState.party != null)
-        val roomWidth = if (showRoom) 90.dp * scale else 0.dp
+        val roomWidth = if (showRoom) maxOf(roomSpace, 94.dp * scale) else 0.dp
         val searchWidth by animateDpAsState(
             targetValue = if (activeSearch != null) {
                 (maxWidth - remainingDockWidth - roomWidth).coerceIn(sideSize, 298.dp * scale)
             } else sideSize,
-            animationSpec = tween(240, easing = FastOutSlowInEasing),
+            animationSpec = tween(if (reduced) 0 else 210, easing = FastOutSlowInEasing),
             label = "dock_search_width",
         )
         val bubbleTab by animateFloatAsState(
             targetValue = (selectedTab.ordinal - HtpcTab.Home.ordinal).coerceAtLeast(0).toFloat(),
-            animationSpec = spring(dampingRatio = .86f, stiffness = 460f),
+            animationSpec = if (reduced) tween(0) else spring(dampingRatio = .94f, stiffness = 520f),
             label = "dock_selected_bubble",
         )
         val compact = maxWidth < remainingDockWidth + searchWidth + 145.dp * scale
@@ -267,7 +273,10 @@ internal fun TvModernSidebar(
                     }
                 }),
             contentAlignment = dockAlignment,
-            transitionSpec = { fadeIn(tween(190)) togetherWith fadeOut(tween(145)) },
+            transitionSpec = {
+                (fadeIn(tween(if (reduced) 70 else 155)) togetherWith
+                    fadeOut(tween(if (reduced) 60 else 110))).using(if (reduced) null else androidx.compose.animation.SizeTransform())
+            },
             label = "dock_size",
         ) { open ->
             val showHandle = preferences.idleBehavior.showsHandle(usingController)
@@ -294,12 +303,13 @@ internal fun TvModernSidebar(
                 }
             } else if (open) {
                 val dockSurface = Modifier.clip(shape)
-                    .then(if (hazeState == null) Modifier else Modifier.hazeEffect(state = hazeState) {
+                    .then(if (hazeState == null || visuals.solidDock) Modifier else Modifier.hazeEffect(state = hazeState) {
                         backgroundColor = if (preferences.style == TvDockStyle.Frosted) Color(0xFFE8EDF0) else Color(0xFF171619)
                         blurRadius = palette.blur
                         tints = listOf(HazeTint(palette.hazeTint))
                     })
-                    .background(Brush.linearGradient(palette.surface))
+                    .then(if (glass && hazeState == null && !visuals.solidDock) Modifier.background(Color(0x9914171B)) else Modifier)
+                    .background(Brush.linearGradient(if (visuals.solidDock) palette.surface.map { it.copy(alpha = 1f) } else palette.surface))
                     .then(if (glass) Modifier.softDockOutline(palette.edge, dockRadius)
                         else Modifier.border(.65.dp, palette.edge, shape))
                 @Composable

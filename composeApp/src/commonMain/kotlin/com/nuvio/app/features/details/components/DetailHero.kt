@@ -213,7 +213,7 @@ fun DetailHero(
                             .graphicsLayer {
                                 alpha = trailerAlpha * 0.72f
                             },
-                        transitionSpec = {
+                        transitionSpec = com.nuvio.app.apexTransition {
                             (fadeIn(animationSpec = tween(120)) + scaleIn(
                                 initialScale = 0.82f,
                                 animationSpec = tween(160),

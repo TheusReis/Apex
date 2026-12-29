@@ -9,12 +9,35 @@ import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import com.nuvio.app.features.home.personalHomeStore
+import com.nuvio.app.features.profiles.ProfileRepository
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.htpcText
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
+
+@Composable
+internal fun VisualControls(value: com.nuvio.app.ApexVisuals, save: (com.nuvio.app.ApexVisuals) -> Unit) {
+    SettingsSection(htpcText("Aparência neste perfil", "Appearance for this profile"), true) {
+        SettingsGroup(true) {
+            SettingsSwitchRow(htpcText("Reduzir movimento", "Reduce motion"),
+                htpcText("Reduz os deslocamentos e o zoom ao navegar.", "Limit sliding and zooming while browsing."),
+                value.reduceMotion, isTablet = true) { save(value.copy(reduceMotion = it)) }
+            SettingsGroupDivider(true)
+            SettingsSwitchRow(htpcText("Barra de navegação opaca", "Opaque navigation bar"),
+                htpcText("Mantém o fundo da barra sólido sobre as imagens.", "Keep a solid bar over artwork."),
+                value.solidDock, isTablet = true) { save(value.copy(solidDock = it)) }
+            SettingsGroupDivider(true)
+            SettingsSwitchRow(htpcText("Prévias ao passar o mouse", "Hover previews"),
+                htpcText("Mostra prévias flutuantes nos cartões compatíveis.", "Show floating previews on supported cards."),
+                value.hoverPreviews, isTablet = true) { save(value.copy(hoverPreviews = it)) }
+        }
+    }
+}
 
 internal enum class TvSettingsCategory(val pt: String, val en: String, val icon: ImageVector) {
     Appearance("Interface", "Interface", Icons.Outlined.Tv),
@@ -74,6 +97,16 @@ internal fun LazyListScope.tvSettingsRoot(
                 }
             }
             page(SettingsPage.Homescreen, label = "Tela inicial" to "Home screen")
+            item("apex_visuals") {
+                if (com.nuvio.app.LocalApexBrand.current) {
+                    val state by ProfileRepository.state.collectAsState()
+                    val profile = state.activeProfile?.profileIndex ?: ProfileRepository.activeProfileId
+                    val settings by personalHomeStore.state(profile)
+                    VisualControls(settings.visuals) { updated ->
+                        personalHomeStore.save(profile, settings.copy(visuals = updated))
+                    }
+                }
+            }
         }
         TvSettingsCategory.Playback -> {
             apexPlaybackSections.forEach { section ->

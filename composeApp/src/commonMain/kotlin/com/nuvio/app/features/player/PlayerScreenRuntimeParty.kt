@@ -759,7 +759,7 @@ private fun PartyStatusPill(
             UnreadBadge(count = unread, icon = true)
             AnimatedContent(
                 targetState = message,
-                transitionSpec = {
+                transitionSpec = com.nuvio.app.apexTransition {
                     (fadeIn(tween(200)) + slideInVertically(tween(240)) { it / 2 }) togetherWith
                         (fadeOut(tween(120)) + slideOutVertically(tween(160)) { -it / 2 })
                 },

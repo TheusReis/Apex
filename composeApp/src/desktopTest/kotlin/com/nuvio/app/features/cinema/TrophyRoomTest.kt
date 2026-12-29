@@ -247,7 +247,7 @@ class TrophyRoomTest {
     }
 
     @Test
-    fun navigationSkipsPassiveFilmLevel() {
+    fun navigationReturnsFromFilmFilterToSelectedMedal() {
         val ledger = FilmCompletions((1..18).associate { it.toString() to "2023-06-24" })
         ControllerManager.notifyControllerInput()
         compose.setContent {
@@ -260,12 +260,14 @@ class TrophyRoomTest {
                 }
             }
         }
-        compose.waitUntil(3000) { ControllerFocusEngine.focusedNodeId.value == "trophy_264" }
+        // Other tests may have left a different trophy in route focus history.
+        compose.onNodeWithTag("trophy_264").assertIsDisplayed()
+        compose.runOnIdle { assertTrue(ControllerFocusEngine.requestFocus("trophy_264")) }
+        compose.waitForIdle()
         compose.runOnIdle { ControllerFocusEngine.handleEvent(ControllerEvent.Navigate(ControllerDirection.Up)) }
-        compose.waitUntil(3000) { ControllerFocusEngine.focusedNodeId.value != "trophy_264" }
-        compose.onNodeWithText("7 ", substring = true).assertIsDisplayed()
+        compose.waitUntil(3000) { ControllerFocusEngine.focusedNodeId.value == "trophy_filter_Films" }
         compose.runOnIdle { ControllerFocusEngine.handleEvent(ControllerEvent.Navigate(ControllerDirection.Down)) }
-        compose.waitUntil(3000) { ControllerFocusEngine.focusedNodeId.value?.startsWith("trophy_") == true }
+        compose.waitUntil(3000) { ControllerFocusEngine.focusedNodeId.value == "trophy_264" }
     }
 
     @Test
@@ -457,7 +459,9 @@ class TrophyRoomTest {
             compose.waitUntil(3000) { ControllerFocusEngine.focusedNodeId.value == expected }
             compose.waitForIdle()
         }
-        compose.waitUntil(3000) { ControllerFocusEngine.focusedNodeId.value == "trophy_264" }
+        compose.onNodeWithTag("trophy_264").assertIsDisplayed()
+        compose.runOnIdle { assertTrue(ControllerFocusEngine.requestFocus("trophy_264")) }
+        compose.waitForIdle()
         move(ControllerDirection.Right, "trophy_328")
         compose.onNodeWithText(selectedMedal.name + "   ·   " + medalCaption).assertDoesNotExist()
         if (System.getenv("NUVIO_CINEMA_PREVIEW") == "1") {
@@ -472,12 +476,14 @@ class TrophyRoomTest {
         compose.onNodeWithText(medalCaption).assertIsDisplayed()
         compose.runOnIdle { ControllerFocusEngine.handleEvent(ControllerEvent.ButtonPressed(XboxButton.B)) }
         compose.waitUntil(3000) { ControllerFocusEngine.focusedNodeId.value == "trophy_328" }
-        move(ControllerDirection.Down, "empty_Series")
-        move(ControllerDirection.Down, "empty_Anime")
-        move(ControllerDirection.Down, "empty_Cartoons")
-        move(ControllerDirection.Up, "empty_Anime")
-        move(ControllerDirection.Up, "empty_Series")
-        move(ControllerDirection.Up, "trophy_328")
+        move(ControllerDirection.Up, "trophy_filter_Films")
+        move(ControllerDirection.Right, "trophy_filter_Series")
+        move(ControllerDirection.Right, "trophy_filter_Anime")
+        move(ControllerDirection.Right, "trophy_filter_Cartoons")
+        move(ControllerDirection.Left, "trophy_filter_Anime")
+        move(ControllerDirection.Left, "trophy_filter_Series")
+        move(ControllerDirection.Left, "trophy_filter_Films")
+        move(ControllerDirection.Down, "trophy_328")
         compose.runOnIdle { assertEquals(null, opened) }
     }
 

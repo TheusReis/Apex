@@ -125,7 +125,7 @@ internal fun HomePosterHoverPreview(
     enabled: Boolean = true,
     content: @Composable (Modifier) -> Unit,
 ) {
-    if (!isDesktop || !enabled || LocalInlinePosterHighlight.current) {
+    if (!isDesktop || !enabled || LocalInlinePosterHighlight.current || !com.nuvio.app.LocalApexVisuals.current.hoverPreviews) {
         content(modifier)
         return
     }
@@ -340,13 +340,14 @@ private fun HomePosterHoverPreviewActiveHost(
     }
 
     if (popupMounted) {
+        val reduced = com.nuvio.app.LocalApexVisuals.current.reduceMotion
         Popup(
             popupPositionProvider = positionProvider,
             properties = PopupProperties(focusable = false),
         ) {
             AnimatedVisibility(
                 visible = previewVisible,
-                enter = fadeIn(
+                enter = if (reduced) fadeIn(tween(80)) else fadeIn(
                     animationSpec = tween(
                         durationMillis = HoverPreviewEnterDurationMillis,
                         easing = NuvioTokens.Motion.decelerate,
@@ -364,7 +365,7 @@ private fun HomePosterHoverPreviewActiveHost(
                     ),
                     initialOffsetY = { height -> height / 18 },
                 ),
-                exit = fadeOut(
+                exit = if (reduced) fadeOut(tween(80)) else fadeOut(
                     animationSpec = tween(HoverPreviewExitDurationMillis),
                 ) + scaleOut(
                     animationSpec = tween(HoverPreviewExitDurationMillis),
@@ -524,7 +525,7 @@ private fun HomePosterPreviewCard(
             verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s10),
         ) {
             Text(
-                text = item.previewMetadataLine(),
+                text = item.previewMetadataLine(com.nuvio.app.core.i18n.localizedMediaTypeLabel(item.type)),
                 style = MaterialTheme.typography.labelLarge,
                 color = tokens.colors.textSecondary,
                 maxLines = 1,
@@ -627,14 +628,15 @@ private fun HomePosterPreviewCard(
     }
 }
 
-private fun MetaPreview.previewMetadataLine(): String =
+private fun MetaPreview.previewMetadataLine(typeLabel: String): String =
     buildList {
-        add(type.replaceFirstChar(Char::uppercase))
+        add(typeLabel)
         releaseInfo
             ?.takeIf { it.isNotBlank() }
             ?.let(::formatReleaseDateForDisplay)
             ?.takeIf { it.isNotBlank() }
             ?.let(::add)
+        com.nuvio.app.features.details.formatRuntimeForDisplay(runtime)?.takeIf(String::isNotBlank)?.let(::add)
         imdbRating
             ?.trim()
             ?.takeIf { it.isNotBlank() }

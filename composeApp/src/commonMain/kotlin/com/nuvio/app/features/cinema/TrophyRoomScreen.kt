@@ -273,7 +273,7 @@ private fun TrophyRoomBody(
                                 Box(Modifier.heightIn(min = 34.dp).controllerFocusable(
                                     id = id, shape = ProfileActionShape, groupKey = "trophy_filters",
                                     isDefaultFocus = entries.isEmpty() && active, selectLabel = label, onSelect = choose,
-                                    onMoveDown = { entries.firstOrNull()?.let {
+                                    onMoveDown = { (entries.firstOrNull { it.id == lastFocus[filter] } ?: entries.firstOrNull())?.let {
                                         ControllerFocusEngine.requestFocus("trophy_${it.id}")
                                     } ?: false }
                                 ).clip(ProfileActionShape).clickable(role = Role.Tab, onClick = choose)

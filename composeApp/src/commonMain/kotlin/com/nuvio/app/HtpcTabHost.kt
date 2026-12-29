@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.clipToBounds
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -47,6 +48,8 @@ internal fun HtpcTabHost(
 ) {
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val target = HtpcScreen(appTab, tab)
+    val reduced = LocalApexVisuals.current.reduceMotion
+    val slideLimit = with(androidx.compose.ui.platform.LocalDensity.current) { 64.dp.roundToPx() }
 
     key(profileId) {
         val states = rememberSaveableStateHolder()
@@ -57,13 +60,15 @@ internal fun HtpcTabHost(
             transitionSpec = {
                 if (initialState.tab == null || targetState.tab == null) {
                     (EnterTransition.None togetherWith ExitTransition.None).using(null)
+                } else if (reduced) {
+                    (fadeIn(tween(90)) togetherWith fadeOut(tween(75))).using(null)
                 } else {
-                    val enter = slideInHorizontally(tween(345, delayMillis = 30, easing = FastOutSlowInEasing)) {
-                        direction * (it * .16f).toInt()
-                    } + fadeIn(tween(240, delayMillis = 35, easing = LinearOutSlowInEasing), initialAlpha = .14f)
-                    val exit = slideOutHorizontally(tween(245, easing = FastOutLinearInEasing)) {
-                        -direction * (it * .13f).toInt()
-                    } + fadeOut(tween(220, easing = FastOutLinearInEasing))
+                    val enter = slideInHorizontally(tween(265, easing = FastOutSlowInEasing)) {
+                        direction * minOf(slideLimit, (it * .08f).toInt())
+                    } + fadeIn(tween(190, easing = LinearOutSlowInEasing))
+                    val exit = slideOutHorizontally(tween(175, easing = FastOutLinearInEasing)) {
+                        -direction * minOf(slideLimit / 2, (it * .04f).toInt())
+                    } + fadeOut(tween(145, easing = FastOutLinearInEasing))
                     (enter togetherWith exit).using(null)
                 }
             },

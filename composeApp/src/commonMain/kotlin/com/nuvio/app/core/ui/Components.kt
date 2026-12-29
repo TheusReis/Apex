@@ -8,6 +8,7 @@ import com.nuvio.app.ProfileWhite
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -533,6 +535,7 @@ fun NuvioToastHost(
 ) {
     val tokens = MaterialTheme.nuvio
     val toast by NuvioToastController.currentToast.collectAsState()
+    val reduced = com.nuvio.app.LocalApexVisuals.current.reduceMotion
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val visibilityState = remember { MutableTransitionState(false) }
     var renderedToast by remember { mutableStateOf<NuvioToastMessage?>(null) }
@@ -562,8 +565,8 @@ fun NuvioToastHost(
     AnimatedVisibility(
         visibleState = visibilityState,
         modifier = modifier,
-        enter = fadeIn() + slideInVertically { -it },
-        exit = fadeOut() + slideOutVertically { -it },
+        enter = if (reduced) fadeIn(tween(80)) else fadeIn(tween(155)) + slideInVertically(tween(185)) { -it / 3 },
+        exit = if (reduced) fadeOut(tween(70)) else fadeOut(tween(125)) + slideOutVertically(tween(140)) { -it / 4 },
     ) {
         val currentToast = renderedToast ?: return@AnimatedVisibility
         Box(
@@ -579,12 +582,22 @@ fun NuvioToastHost(
                 tonalElevation = tokens.elevation.raised,
                 shadowElevation = tokens.elevation.overlay,
             ) {
-                Text(
-                    text = currentToast.message,
-                    modifier = Modifier.padding(horizontal = NuvioTokens.Space.s16, vertical = NuvioTokens.Space.s12),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = tokens.colors.textPrimary,
-                )
+                Row(Modifier.widthIn(max = 540.dp).padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = currentToast.message,
+                        modifier = Modifier.weight(1f, fill = false).padding(vertical = 12.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = tokens.colors.textPrimary,
+                    )
+                    if (currentToast.undo != null) {
+                        androidx.compose.material3.TextButton(onClick = { NuvioToastController.undo(currentToast.id) }) {
+                            Text(com.nuvio.app.htpcText("Desfazer", "Undo"), color = tokens.colors.textPrimary,
+                                style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
             }
         }
     }
@@ -594,6 +607,7 @@ data class NuvioToastMessage(
     val id: Long,
     val message: String,
     val durationMillis: Long,
+    val undo: (() -> Unit)? = null,
 )
 
 object NuvioToastController {
@@ -611,6 +625,15 @@ object NuvioToastController {
             message = message,
             durationMillis = durationMillis,
         )
+    }
+
+    internal fun showUndo(message: String, undo: () -> Unit) {
+        _currentToast.value = NuvioToastMessage(++nextToastId, message, 5000L, undo)
+    }
+
+    internal fun undo(id: Long) {
+        val active = _currentToast.value ?: return
+        if (active.id == id && _currentToast.compareAndSet(active, null)) active.undo?.invoke()
     }
 
     fun dismiss(id: Long? = null) {

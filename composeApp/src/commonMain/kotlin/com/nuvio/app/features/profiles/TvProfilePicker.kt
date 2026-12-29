@@ -46,13 +46,13 @@ import androidx.compose.ui.unit.dp
 import com.nuvio.app.HtpcAvatar
 import com.nuvio.app.ProfileAction
 import com.nuvio.app.ProfileBackground
-import com.nuvio.app.ProfileCardShape
 import com.nuvio.app.ProfileControlFill
 import com.nuvio.app.ProfileMuted
 import com.nuvio.app.ProfileWhite
 import com.nuvio.app.controller.ControllerManager
 import com.nuvio.app.controller.RegisterControllerHandler
-import com.nuvio.app.controller.XboxButtonGlyphBadge
+import com.nuvio.app.controller.ControllerHintBar
+import com.nuvio.app.controller.ControllerHintItem
 import com.nuvio.app.controller.XboxGlyph
 import com.nuvio.app.core.ui.TvPad
 import com.nuvio.app.core.ui.TvScreenBackButton
@@ -178,13 +178,11 @@ internal fun TvProfilePicker(
             TvScreenBackButton(onBack, Modifier.align(Alignment.TopStart).padding(16.dp))
         }
         if (usingController && enabled && !pinVisible) {
-            Row(Modifier.align(Alignment.BottomEnd).padding(horizontal = 20.dp, vertical = 12.dp)
-                .background(ProfileBackground.copy(alpha = .86f), ProfileCardShape).padding(horizontal = 10.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ProfilePickerHint(XboxGlyph.A, htpcText("Selecionar", "Select"))
-                if (onBack != null) ProfilePickerHint(XboxGlyph.B, stringResource(Res.string.action_back))
-                if (editable) ProfilePickerHint(XboxGlyph.X, if (editMode) manageLabel else htpcText("Gerenciar", "Manage"))
-            }
+            ControllerHintBar(buildList {
+                add(ControllerHintItem(XboxGlyph.A, htpcText("Selecionar", "Select")))
+                if (onBack != null) add(ControllerHintItem(XboxGlyph.B, stringResource(Res.string.action_back)))
+                if (editable) add(ControllerHintItem(XboxGlyph.X, if (editMode) manageLabel else htpcText("Gerenciar", "Manage")))
+            }, Modifier.align(Alignment.BottomEnd).padding(horizontal = 20.dp, vertical = 12.dp))
         }
     }
 }
@@ -232,13 +230,5 @@ private fun ProfilePickerTile(
         Text(name, color = if (highlighted) ProfileWhite else ProfileMuted,
             style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
             textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
-private fun ProfilePickerHint(glyph: XboxGlyph, label: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        XboxButtonGlyphBadge(glyph, Modifier.size(16.dp), followController = true)
-        Text(label, color = ProfileWhite, style = MaterialTheme.typography.bodySmall)
     }
 }

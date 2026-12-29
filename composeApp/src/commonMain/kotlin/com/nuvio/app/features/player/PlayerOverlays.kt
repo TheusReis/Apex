@@ -1,5 +1,8 @@
 package com.nuvio.app.features.player
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -293,8 +296,9 @@ internal fun ErrorModal(
     ) {
         Column(
             modifier = Modifier
+                .widthIn(max = 640.dp)
                 .fillMaxWidth()
-                .padding(horizontal = 32.dp),
+                .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -306,15 +310,15 @@ internal fun ErrorModal(
             )
             Text(
                 text = message,
+                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 style = MaterialTheme.nuvioTypeScale.bodyLg.copy(lineHeight = 24.sp),
                 color = Color.White.copy(alpha = 0.72f),
                 textAlign = TextAlign.Center,
-                maxLines = 4,
-                overflow = TextOverflow.Ellipsis,
             )
             if (com.nuvio.app.LocalDesktopTvMode.current?.enabled == true) {
                 com.nuvio.app.controller.TvControllerBackHint(
                     label = stringResource(Res.string.compose_player_go_back),
+                    modifier = Modifier.clickable(onClick = onDismiss),
                 )
             } else Surface(
                 modifier = Modifier

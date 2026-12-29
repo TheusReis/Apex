@@ -14,24 +14,24 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import com.nuvio.app.LocalDesktopTvMode
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -40,7 +40,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -48,35 +47,24 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.AlignmentLine
-import androidx.compose.ui.layout.FirstBaseline
-import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nuvio.app.core.ui.nuvio
-import kotlin.math.roundToInt
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_cancel
 import nuvio.composeapp.generated.resources.action_delete
 import org.jetbrains.compose.resources.stringResource
 
-private val XboxGreen = Color(0xFF38D430)
-private val XboxRed = Color(0xFFFF3B30)
-private val XboxBlue = Color(0xFF2899FF)
-private val XboxAmber = Color(0xFFFFC800)
-private val DarkGlassBackground = Color(16, 16, 18, (255 * 0.68f).toInt())
-private val GlyphWhite = Color.White
-private val DualSenseFill = Color(0xFF282B34)
-private val DualSenseInk = Color(0xFFF1F2F5)
-private val DualSenseEdge = Color(0xFF575D6A)
+private val KeyFill = Color(0xFFE0E1E4)
+private val KeyInk = Color(0xFF292B31)
 internal val TvControllerHintSafeArea = 12.dp
 
 /**
- * Dynamic, context-aware Xbox-glyph Controller Hint Toolbar anchored to the bottom-right corner.
+ * Contextual controls for the active gamepad, anchored to the bottom right.
  * Appears with a smooth fade/slide animation only when [ControllerManager.isControllerActive] is true,
  * and hides immediately when switching back to mouse or keyboard.
  */
@@ -118,53 +106,47 @@ fun ControllerHintToolbar(
             .filter { it.glyph != XboxGlyph.A && it.glyph != XboxGlyph.DPad && it.glyph != XboxGlyph.LS }
     }
 
+    val reduced = com.nuvio.app.LocalApexVisuals.current.reduceMotion
     AnimatedVisibility(
         // Hints follow the screen context, so they also appear on Compose-driven screens
         // (details, streams, settings, profile picker) where the spatial engine has no node.
         visible = isControllerActive && !hideForNativePlayer && hints.isNotEmpty(),
-        enter = fadeIn(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)) +
+        enter = if (reduced) fadeIn(tween(85)) else fadeIn(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)) +
             slideInVertically(animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)) { it / 2 },
-        exit = fadeOut(animationSpec = tween(durationMillis = 120)) +
+        exit = if (reduced) fadeOut(tween(75)) else fadeOut(animationSpec = tween(durationMillis = 120)) +
             slideOutVertically(animationSpec = tween(durationMillis = 140)) { it / 2 },
         modifier = modifier,
     ) {
-        Surface(
-            shape = RoundedCornerShape(if (tvMode) 10.dp else 8.dp),
-            color = if (tvMode) Color.Black.copy(alpha = .78f) else DarkGlassBackground,
-            contentColor = Color.White,
-            border = null,
-            shadowElevation = 0.dp,
-            tonalElevation = 0.dp,
-        ) {
-            AnimatedContent(
-                targetState = hints,
-                transitionSpec = {
-                    fadeIn(tween(150)) togetherWith fadeOut(tween(100))
-                },
-                label = "controller_hints_content",
-            ) { currentHints ->
-                Row(
-                    modifier = Modifier.padding(
-                        horizontal = if (tvMode) 9.dp else 14.dp,
-                        vertical = if (tvMode) 5.dp else 9.dp,
-                    ),
-                    horizontalArrangement = Arrangement.spacedBy(if (tvMode) 10.dp else 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    currentHints.forEachIndexed { index, item ->
-                        ControllerHintChip(item = item)
-                        if (!tvMode && index < currentHints.lastIndex) {
-                            Box(
-                                modifier = Modifier
-                                    .width(1.dp)
-                                    .height(14.dp)
-                                    .background(Color.White.copy(alpha = 0.12f)),
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        AnimatedContent(
+            targetState = hints,
+            contentAlignment = Alignment.BottomEnd,
+            transitionSpec = com.nuvio.app.apexTransition {
+                fadeIn(tween(140, delayMillis = 55)) togetherWith fadeOut(tween(85))
+            },
+            label = "controller_hints_content",
+        ) { currentHints -> ControllerHintBar(currentHints) }
+    }
+}
+
+private val hintShape = RoundedCornerShape(21.dp)
+private val hintSurface = Brush.verticalGradient(listOf(Color(0xF32B2C31), Color(0xF215161A)))
+private val hintRim = Brush.verticalGradient(listOf(Color(0x42FFFFFF), Color(0x14FFFFFF)))
+
+@Composable
+internal fun ControllerHintBar(hints: List<ControllerHintItem>, modifier: Modifier = Modifier) {
+    if (hints.isEmpty()) return
+    val solid = com.nuvio.app.LocalApexVisuals.current.solidDock
+    val background = if (solid) Modifier.background(Color(0xFF202126), hintShape)
+        else Modifier.background(hintSurface, hintShape)
+    FlowRow(
+        modifier = modifier.shadow(6.dp, hintShape, clip = false)
+            .then(background).border(1.dp, hintRim, hintShape)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        hints.forEach { item -> ControllerHintChip(item) }
     }
 }
 
@@ -313,17 +295,18 @@ private fun ControllerHintChip(
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(if (tvMode) 5.dp else 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         XboxButtonGlyphBadge(glyph = item.glyph, followController = tvMode)
         Text(
             text = item.actionLabel,
             style = MaterialTheme.typography.labelMedium.copy(
-                fontSize = if (tvMode) 12.sp else 12.5.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.1.sp,
             ),
-            color = Color.White.copy(alpha = 0.92f),
+            color = Color(0xFFF2F2F5),
+            overflow = TextOverflow.Ellipsis,
             maxLines = 1,
         )
     }
@@ -331,16 +314,7 @@ private fun ControllerHintChip(
 
 @Composable
 internal fun TvControllerBackHint(label: String, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(10.dp),
-        color = DarkGlassBackground,
-    ) {
-        ControllerHintChip(
-            item = ControllerHintItem(XboxGlyph.B, label),
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-        )
-    }
+    ControllerHintBar(listOf(ControllerHintItem(XboxGlyph.B, label)), modifier)
 }
 
 @Composable
@@ -353,8 +327,12 @@ private fun DualSenseFaceSymbol(glyph: XboxGlyph, color: Color, modifier: Modifi
         else -> return
     }
     Canvas(modifier.semantics { contentDescription = symbol }) {
-        val line = 1.15.dp.toPx()
-        val radius = (size.minDimension - line) / 2f
+        val line = size.minDimension * .095f
+        val radius = size.minDimension * when (glyph) {
+            XboxGlyph.B -> .32f
+            XboxGlyph.Y -> .30f
+            else -> .26f
+        }
         val stroke = Stroke(width = line, cap = StrokeCap.Round, join = StrokeJoin.Round)
         val low = center - Offset(radius, radius)
         val high = center + Offset(radius, radius)
@@ -367,10 +345,11 @@ private fun DualSenseFaceSymbol(glyph: XboxGlyph, color: Color, modifier: Modifi
             XboxGlyph.X -> drawRect(color, low, Size(radius * 2f, radius * 2f), style = stroke)
             XboxGlyph.Y -> {
                 val halfHeight = radius * .8660254f
+                val middle = center.y
                 drawPath(Path().apply {
-                    moveTo(center.x, center.y - halfHeight)
-                    lineTo(center.x + radius, center.y + halfHeight)
-                    lineTo(center.x - radius, center.y + halfHeight)
+                    moveTo(center.x, middle - halfHeight)
+                    lineTo(center.x + radius, middle + halfHeight)
+                    lineTo(center.x - radius, middle + halfHeight)
                     close()
                 }, color, style = stroke)
             }
@@ -380,63 +359,87 @@ private fun DualSenseFaceSymbol(glyph: XboxGlyph, color: Color, modifier: Modifi
 }
 
 @Composable
-private fun DualSenseGlyphBadge(glyph: XboxGlyph, modifier: Modifier) {
+private fun ControllerKey(glyph: XboxGlyph, modifier: Modifier, playStation: Boolean) {
     if (glyph == XboxGlyph.LB_RB || glyph == XboxGlyph.LT_RT) {
         val left = if (glyph == XboxGlyph.LB_RB) XboxGlyph.LB else XboxGlyph.LT
         val right = if (glyph == XboxGlyph.LB_RB) XboxGlyph.RB else XboxGlyph.RT
         Row(modifier, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            DualSenseGlyphBadge(left, Modifier)
-            DualSenseGlyphBadge(right, Modifier)
+            ControllerKey(left, Modifier, playStation)
+            ControllerKey(right, Modifier, playStation)
         }
         return
     }
 
-    if (glyph == XboxGlyph.DPad) {
-        Canvas(modifier.size(18.dp)) {
-            val arm = size.width * 0.29f
-            val middle = (size.width - arm) / 2
-            val corner = CornerRadius(arm * 0.2f)
-            drawRoundRect(DualSenseFill, Offset(middle, 0f), Size(arm, size.height), corner)
-            drawRoundRect(DualSenseFill, Offset(0f, middle), Size(size.width, arm), corner)
-            drawCircle(DualSenseInk, arm * 0.22f)
+    if (glyph in XboxGlyph.A..XboxGlyph.Y) {
+        val face = modifier.size(20.dp).background(KeyFill, CircleShape)
+        if (playStation) DualSenseFaceSymbol(glyph, KeyInk, face)
+        else Box(face, contentAlignment = Alignment.Center) {
+            // Center the cap height instead of the line box, which reserves room for descenders.
+            Text(glyph.label, Modifier.offset(x = if (glyph == XboxGlyph.B) (-.5).dp else 0.dp, y = (-1).dp),
+                fontSize = 13.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold,
+                letterSpacing = 0.sp, color = KeyInk, maxLines = 1)
         }
         return
     }
-
-    val face = glyph in XboxGlyph.A..XboxGlyph.Y
-    val trigger = glyph == XboxGlyph.LT || glyph == XboxGlyph.RT
-    val shape = when {
-        face -> CircleShape
-        trigger -> RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp, bottomStart = 8.dp, bottomEnd = 8.dp)
-        else -> RoundedCornerShape(3.dp)
-    }
-    val symbol = when (glyph) {
-        XboxGlyph.A -> "✕"
-        XboxGlyph.B -> "○"
-        XboxGlyph.X -> "□"
-        XboxGlyph.Y -> "△"
+    val label = if (!playStation) glyph.label else when (glyph) {
         XboxGlyph.LB -> "L1"
         XboxGlyph.RB -> "R1"
         XboxGlyph.LT -> "L2"
         XboxGlyph.RT -> "R2"
         XboxGlyph.LS -> "L3"
         XboxGlyph.RS -> "R3"
-        XboxGlyph.View -> "╱"
-        XboxGlyph.Menu -> "≡"
-        XboxGlyph.DPad, XboxGlyph.LB_RB, XboxGlyph.LT_RT -> return
+        XboxGlyph.View -> "Create"
+        XboxGlyph.Menu -> "Options"
+        XboxGlyph.DPad -> "D-Pad"
+        else -> return
     }
-    Box(
-        modifier = modifier.size(18.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        val keycap = Modifier.size(width = 18.dp, height = if (face || trigger) 18.dp else 14.dp)
-            .background(DualSenseFill, shape)
-            .border(1.dp, DualSenseEdge, shape)
-        Box(keycap, contentAlignment = Alignment.Center) {
-            if (face) {
-                DualSenseFaceSymbol(glyph, DualSenseInk, Modifier.size(9.dp))
-            } else {
-                Text(symbol, fontSize = 9.sp, lineHeight = 10.sp, fontWeight = FontWeight.SemiBold, color = DualSenseInk)
+    val textKey = glyph in XboxGlyph.LB..XboxGlyph.RS
+    Box(modifier.size(if (textKey) 24.dp else 21.dp, 20.dp), contentAlignment = Alignment.Center) {
+        val key = Modifier.fillMaxSize().padding(vertical = 1.dp)
+            .background(KeyFill, RoundedCornerShape(4.dp))
+        if (textKey) {
+            Box(key, contentAlignment = Alignment.Center) {
+                val bearing = when (label.last()) {
+                    '1' -> .5.dp
+                    'T', 'S' -> (-.5).dp
+                    else -> 0.dp
+                }
+                Text(label, Modifier.offset(x = bearing, y = (-.5).dp),
+                    fontSize = 11.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.sp, color = KeyInk, maxLines = 1)
+            }
+        } else Canvas(key.semantics { contentDescription = label }) {
+            val unit = size.minDimension / 18f
+            fun line(x: Float, y: Float, endX: Float, endY: Float) {
+                drawLine(KeyInk, center + Offset(x, y) * unit,
+                    center + Offset(endX, endY) * unit, 1.8f * unit, StrokeCap.Round)
+            }
+            when (glyph) {
+                XboxGlyph.Menu -> for (y in listOf(-4f, 0f, 4f)) line(-6f, y, 6f, y)
+                XboxGlyph.View -> if (!playStation) {
+                    val box = Size(9f * unit, 7f * unit)
+                    val edge = Stroke(width = 1.5f * unit)
+                    drawRect(KeyInk, center + Offset(-6.5f, -5.5f) * unit, box, style = edge)
+                    val front = center + Offset(-2.5f, -1.5f) * unit
+                    drawRect(KeyFill, front, box)
+                    drawRect(KeyInk, front, box, style = edge)
+                } else {
+                    line(-6f, -2.5f, -3f, 2.5f)
+                    line(0f, -5.5f, 0f, 1.5f)
+                    line(6f, -2.5f, 3f, 2.5f)
+                    line(-4f, 5.5f, 4f, 5.5f)
+                }
+                XboxGlyph.DPad -> repeat(4) { i ->
+                    rotate(90f * i) {
+                        drawPath(Path().apply {
+                            moveTo(center.x, center.y - 7.5f * unit)
+                            lineTo(center.x + 3.4f * unit, center.y - 3f * unit)
+                            lineTo(center.x - 3.4f * unit, center.y - 3f * unit)
+                            close()
+                        }, KeyInk)
+                    }
+                }
+                else -> Unit
             }
         }
     }
@@ -449,306 +452,6 @@ fun XboxButtonGlyphBadge(
     followController: Boolean = false,
 ) {
     val detectedDualSense by ControllerManager.isDualSenseActive.collectAsState()
-    if (if (followController) detectedDualSense else LocalDesktopTvMode.current?.enabled == true) {
-        DualSenseGlyphBadge(glyph, modifier)
-        return
-    }
-    val dualSense = detectedDualSense
-    when (glyph) {
-        XboxGlyph.A -> XboxFaceButtonBadge(if (dualSense) "✕" else "A", if (dualSense) GlyphWhite else XboxGreen, modifier)
-        XboxGlyph.B -> XboxFaceButtonBadge(if (dualSense) "○" else "B", if (dualSense) GlyphWhite else XboxRed, modifier)
-        XboxGlyph.X -> XboxFaceButtonBadge(if (dualSense) "□" else "X", if (dualSense) GlyphWhite else XboxBlue, modifier)
-        XboxGlyph.Y -> XboxFaceButtonBadge(if (dualSense) "△" else "Y", if (dualSense) GlyphWhite else XboxAmber, modifier)
-        XboxGlyph.LB -> XboxBumperBadge(if (dualSense) "L1" else "LB", modifier)
-        XboxGlyph.RB -> XboxBumperBadge(if (dualSense) "R1" else "RB", modifier)
-        XboxGlyph.LB_RB -> {
-            Row(
-                modifier = modifier,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                XboxBumperBadge(if (dualSense) "L1" else "LB")
-                XboxBumperBadge(if (dualSense) "R1" else "RB")
-            }
-        }
-        XboxGlyph.LT -> XboxTriggerBadge(if (dualSense) "L2" else "LT", modifier)
-        XboxGlyph.RT -> XboxTriggerBadge(if (dualSense) "R2" else "RT", modifier)
-        XboxGlyph.LT_RT -> {
-            Row(
-                modifier = modifier,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                XboxTriggerBadge(if (dualSense) "L2" else "LT")
-                XboxTriggerBadge(if (dualSense) "R2" else "RT")
-            }
-        }
-        XboxGlyph.DPad -> XboxDPadBadge(modifier)
-        XboxGlyph.LS -> XboxStickBadge(if (dualSense) "L3" else "LS", modifier)
-        XboxGlyph.RS -> XboxStickBadge(if (dualSense) "R3" else "RS", modifier)
-        XboxGlyph.View -> if (dualSense) XboxBumperBadge("Create", modifier) else XboxViewBadge(modifier)
-        XboxGlyph.Menu -> if (dualSense) XboxStickBadge("≡", modifier) else XboxMenuBadge(modifier)
-    }
+    val playStation = detectedDualSense || (!followController && LocalDesktopTvMode.current?.enabled == true)
+    ControllerKey(glyph, modifier, playStation)
 }
-
-@Composable
-private fun CenteredBadgeText(
-    text: String,
-    color: Color,
-    fontSize: TextUnit,
-    modifier: Modifier = Modifier,
-) {
-    Layout(
-        modifier = modifier,
-        content = {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = fontSize,
-                    lineHeight = fontSize,
-                    fontWeight = FontWeight.ExtraBold,
-                ),
-                color = color,
-                maxLines = 1,
-            )
-        },
-    ) { measurables, constraints ->
-        val placeable = measurables.first().measure(constraints.copy(minWidth = 0, minHeight = 0))
-        val width = if (constraints.hasFixedWidth) constraints.maxWidth else placeable.width
-        val height = if (constraints.hasFixedHeight) constraints.maxHeight else placeable.height
-        val baseline = placeable[FirstBaseline]
-        val placeX = ((width - placeable.width) / 2f).roundToInt()
-        val placeY = if (baseline != AlignmentLine.Unspecified) {
-            val capHeight = fontSize.toPx() * 0.74f
-            val capCenterY = baseline - (capHeight / 2f)
-            (height / 2f - capCenterY).roundToInt()
-        } else {
-            ((height - placeable.height) / 2f).roundToInt()
-        }
-        layout(width, height) {
-            placeable.place(placeX, placeY)
-        }
-    }
-}
-
-@Composable
-private fun XboxFaceButtonBadge(
-    letter: String,
-    accentColor: Color,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier = modifier
-            .size(22.dp)
-            .clip(CircleShape)
-            .border(1.75.dp, accentColor, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        CenteredBadgeText(
-            text = letter,
-            color = accentColor,
-            fontSize = 11.sp,
-            modifier = Modifier.fillMaxSize(),
-        )
-    }
-}
-
-@Composable
-private fun XboxBumperBadge(
-    label: String,
-    modifier: Modifier = Modifier,
-) {
-    val shape = RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
-    Box(
-        modifier = modifier
-            .height(20.dp)
-            .clip(shape)
-            .border(1.65.dp, GlyphWhite, shape)
-            .padding(horizontal = 6.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        CenteredBadgeText(
-            text = label,
-            color = GlyphWhite,
-            fontSize = 10.sp,
-            modifier = Modifier.fillMaxHeight(),
-        )
-    }
-}
-
-@Composable
-private fun XboxTriggerBadge(
-    label: String,
-    modifier: Modifier = Modifier,
-) {
-    val shape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 8.dp, bottomEnd = 8.dp)
-    Box(
-        modifier = modifier
-            .height(20.dp)
-            .clip(shape)
-            .border(1.65.dp, GlyphWhite, shape)
-            .padding(horizontal = 6.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        CenteredBadgeText(
-            text = label,
-            color = GlyphWhite,
-            fontSize = 10.sp,
-            modifier = Modifier.fillMaxHeight(),
-        )
-    }
-}
-
-@Composable
-private fun XboxStickBadge(
-    label: String,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier = modifier
-            .size(22.dp)
-            .clip(CircleShape)
-            .border(1.75.dp, GlyphWhite, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        CenteredBadgeText(
-            text = label,
-            color = GlyphWhite,
-            fontSize = 9.5.sp,
-            modifier = Modifier.fillMaxSize(),
-        )
-    }
-}
-
-@Composable
-private fun XboxDPadBadge(
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Canvas(modifier = Modifier.size(20.dp)) {
-            val w = size.width
-            val h = size.height
-            val stroke = 1.5.dp.toPx()
-            val armThickness = w * 0.34f
-            val armOffset = (w - armThickness) / 2f
-            val radius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
-            drawRoundRect(
-                color = GlyphWhite,
-                topLeft = Offset(armOffset, stroke / 2f),
-                size = Size(armThickness, h - stroke),
-                cornerRadius = radius,
-                style = Stroke(width = stroke),
-            )
-            drawRoundRect(
-                color = GlyphWhite,
-                topLeft = Offset(stroke / 2f, armOffset),
-                size = Size(w - stroke, armThickness),
-                cornerRadius = radius,
-                style = Stroke(width = stroke),
-            )
-        }
-    }
-}
-
-@Composable
-private fun XboxViewBadge(
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier = modifier
-            .size(22.dp)
-            .clip(CircleShape)
-            .border(1.75.dp, GlyphWhite, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(modifier = Modifier.size(11.dp)) {
-            val stroke = 1.4.dp.toPx()
-            val boxW = size.width * 0.62f
-            val boxH = size.height * 0.56f
-            val frontLeft = size.width - boxW
-            val frontTop = size.height - boxH
-            // Back rectangle (top-left L-shape so it doesn't overlap inside the front rectangle)
-            drawLine(
-                color = GlyphWhite,
-                start = Offset(0f, 0f),
-                end = Offset(boxW, 0f),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round,
-            )
-            drawLine(
-                color = GlyphWhite,
-                start = Offset(0f, 0f),
-                end = Offset(0f, boxH),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round,
-            )
-            drawLine(
-                color = GlyphWhite,
-                start = Offset(boxW, 0f),
-                end = Offset(boxW, frontTop),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round,
-            )
-            drawLine(
-                color = GlyphWhite,
-                start = Offset(0f, boxH),
-                end = Offset(frontLeft, boxH),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round,
-            )
-            // Front rectangle (bottom-right)
-            drawRect(
-                color = GlyphWhite,
-                topLeft = Offset(frontLeft, frontTop),
-                size = Size(boxW, boxH),
-                style = Stroke(width = stroke),
-            )
-        }
-    }
-}
-
-@Composable
-private fun XboxMenuBadge(
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier = modifier
-            .size(22.dp)
-            .clip(CircleShape)
-            .border(1.75.dp, GlyphWhite, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(modifier = Modifier.size(11.dp)) {
-            val stroke = 1.6.dp.toPx()
-            val y1 = size.height * 0.22f
-            val y2 = size.height * 0.5f
-            val y3 = size.height * 0.78f
-            drawLine(
-                color = GlyphWhite,
-                start = Offset(0f, y1),
-                end = Offset(size.width, y1),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round,
-            )
-            drawLine(
-                color = GlyphWhite,
-                start = Offset(0f, y2),
-                end = Offset(size.width, y2),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round,
-            )
-            drawLine(
-                color = GlyphWhite,
-                start = Offset(0f, y3),
-                end = Offset(size.width, y3),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round,
-            )
-        }
-    }
-}
-

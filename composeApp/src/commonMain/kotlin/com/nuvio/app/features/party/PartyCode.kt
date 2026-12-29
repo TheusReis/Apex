@@ -164,7 +164,7 @@ private fun CodeSlot(
         ) {
             AnimatedContent(
                 targetState = char,
-                transitionSpec = {
+                transitionSpec = com.nuvio.app.apexTransition {
                     (fadeIn(tween(120)) + scaleIn(spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium), initialScale = 0.5f)) togetherWith
                         fadeOut(tween(90))
                 },

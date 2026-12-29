@@ -90,11 +90,12 @@ internal fun SocialGroupsPage(rooms: SocialRooms, openSession: () -> Unit,
                     }
                 }
                 if (mode == "create") item {
-                    Row(Modifier.fillMaxWidth().roomPanel(), horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { RoomInput(name, "Nome do grupo", { name = it.take(48) }, ::create) }
-                        RoomAction("Cancelar", run = ::back)
-                        RoomAction("Criar", true, idle && name.isNotBlank(), run = ::create)
+                    Column(Modifier.fillMaxWidth().roomPanel(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        RoomInput(name, "Nome do grupo", { name = it.take(48) }, ::create)
+                        Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            RoomAction("Cancelar", run = ::back)
+                            RoomAction("Criar", true, idle && name.isNotBlank(), run = ::create)
+                        }
                     }
                 }
                 if (rooms.groups.isEmpty() && !rooms.offline) item {
@@ -176,7 +177,7 @@ internal fun SocialGroupsPage(rooms: SocialRooms, openSession: () -> Unit,
                             Column(Modifier.fillMaxWidth().roomPanel(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 RoomHeading("Remover ${member.str("name")} do grupo?")
                                 RoomHint("A pessoa também sai da sessão do grupo. Só você poderá convidá-la de volta. O progresso fica salvo.")
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     RoomAction("Cancelar", enabled = idle, run = ::back)
                                     RoomAction("Confirmar remoção", enabled = idle) {
                                         rooms.act("group_remove_member", "group", id, mapOf("memberId" to memberId)) {

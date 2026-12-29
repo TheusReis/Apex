@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -214,6 +215,7 @@ internal fun StreamCard(
         if (showAddonLogo) {
             Spacer(modifier = Modifier.width(12.dp))
             Column(
+                modifier = Modifier.widthIn(max = 108.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (!stream.addonLogo.isNullOrBlank()) {
@@ -229,7 +231,7 @@ internal fun StreamCard(
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = stream.addonName,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

@@ -590,14 +590,16 @@ internal object DesktopControllerInput {
                         controllers[key] = opened
                         val dualSense = runCatching { sdl.SDL_GameControllerGetType(opened) }
                             .getOrDefault(0) == SDL_CONTROLLER_TYPE_PS5
-                        if (windows && dualSense && sdl.SDL_GameControllerGetVendor(opened).toInt() == SONY_VENDOR_ID) {
+                        val sonyPad = runCatching { sdl.SDL_GameControllerGetVendor(opened).toInt() == SONY_VENDOR_ID }
+                            .getOrDefault(false)
+                        if (windows && dualSense && sonyPad) {
                             idleByPad[key] = DualSenseIdle()
                             idleEligibility[key] = AtomicLong()
                         }
                         padStates[key] = PadState { event ->
                             EventQueue.invokeLater {
                                 if (event is ControllerEvent.ButtonPressed || event is ControllerEvent.Navigate) {
-                                    ControllerManager.updateControllerGlyphs(dualSense)
+                                    ControllerManager.updateControllerGlyphs(dualSense || sonyPad)
                                 }
                                 DesktopPadRouter.dispatch(event)
                             }

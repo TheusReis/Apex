@@ -218,7 +218,7 @@ private fun RatingScore(value: Int) {
     Row(verticalAlignment = Alignment.Bottom) {
         AnimatedContent(
             targetState = value,
-            transitionSpec = {
+            transitionSpec = com.nuvio.app.apexTransition {
                 val rising = targetState > initialState
                 val motion = spring<IntOffset>(
                     dampingRatio = 0.8f,

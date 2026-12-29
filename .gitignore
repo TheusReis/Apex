@@ -34,6 +34,7 @@ AGENTS.md
 PERFORMANCE_FINDINGS.md
 scripts/*
 !scripts/preview-ui.ps1
+!scripts/apex-test-player-ui.mjs
 !scripts/sign-ios-device-app.py
 iosApp/Configuration/DeviceSigning.local.json
 

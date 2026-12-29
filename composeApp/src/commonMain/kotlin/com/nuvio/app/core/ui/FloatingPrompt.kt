@@ -114,11 +114,12 @@ fun NuvioFloatingPrompt(
         .asPaddingValues()
         .calculateBottomPadding()
 
+    val reduced = com.nuvio.app.LocalApexVisuals.current.reduceMotion
     AnimatedVisibility(
         visibleState = visibilityState,
         modifier = modifier,
-        enter = fadeIn(tween(tokens.motion.slowMillis)) + slideInVertically(tween(tokens.motion.slowMillis)) { it },
-        exit = fadeOut(tween(tokens.motion.sheetEnterMillis)) + slideOutVertically(tween(tokens.motion.sheetEnterMillis)) { it },
+        enter = if (reduced) fadeIn(tween(85)) else fadeIn(tween(tokens.motion.slowMillis)) + slideInVertically(tween(tokens.motion.slowMillis)) { it },
+        exit = if (reduced) fadeOut(tween(75)) else fadeOut(tween(tokens.motion.sheetEnterMillis)) + slideOutVertically(tween(tokens.motion.sheetEnterMillis)) { it },
     ) {
         Box(
             modifier = Modifier

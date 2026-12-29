@@ -324,8 +324,8 @@ private fun NewMessagesButton(
     val tokens = MaterialTheme.nuvio
     AnimatedVisibility(
         visible = visible && listState.firstVisibleItemIndex > 0,
-        enter = fadeIn() + slideInVertically { it },
-        exit = fadeOut() + slideOutVertically { it },
+        enter = if (com.nuvio.app.LocalApexVisuals.current.reduceMotion) fadeIn(androidx.compose.animation.core.tween(80)) else fadeIn() + slideInVertically { it },
+        exit = if (com.nuvio.app.LocalApexVisuals.current.reduceMotion) fadeOut(androidx.compose.animation.core.tween(80)) else fadeOut() + slideOutVertically { it },
         modifier = modifier,
     ) {
         Row(
@@ -574,8 +574,8 @@ internal fun UnreadBadge(
     if (count > 0) shown = count
     AnimatedVisibility(
         visible = count > 0,
-        enter = scaleIn() + fadeIn(),
-        exit = scaleOut() + fadeOut(),
+        enter = if (com.nuvio.app.LocalApexVisuals.current.reduceMotion) fadeIn(androidx.compose.animation.core.tween(80)) else scaleIn() + fadeIn(),
+        exit = if (com.nuvio.app.LocalApexVisuals.current.reduceMotion) fadeOut(androidx.compose.animation.core.tween(80)) else scaleOut() + fadeOut(),
         modifier = modifier,
     ) {
         Row(

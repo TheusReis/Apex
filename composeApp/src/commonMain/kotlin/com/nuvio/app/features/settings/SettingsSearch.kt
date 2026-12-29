@@ -1194,7 +1194,7 @@ private fun SettingsSearchRevealItem(
     }
     AnimatedVisibility(
         visibleState = visibleState,
-        enter = expandVertically(
+        enter = if (com.nuvio.app.LocalApexVisuals.current.reduceMotion) fadeIn(tween(80)) else expandVertically(
             animationSpec = tween(durationMillis = NuvioTokens.Motion.normalMillis),
             expandFrom = Alignment.Top,
         ) + fadeIn(

@@ -104,10 +104,11 @@ fun SkipIntroButton(
 
     val isVisible = shouldShow && (!autoHidden || controlsVisible)
 
+    val reduced = com.nuvio.app.LocalApexVisuals.current.reduceMotion
     AnimatedVisibility(
         visible = isVisible,
-        enter = fadeIn(tween(300)) + scaleIn(tween(300), initialScale = 0.8f),
-        exit = fadeOut(tween(200)) + scaleOut(tween(200), targetScale = 0.8f),
+        enter = if (reduced) fadeIn(tween(85)) else fadeIn(tween(300)) + scaleIn(tween(300), initialScale = 0.8f),
+        exit = if (reduced) fadeOut(tween(75)) else fadeOut(tween(200)) + scaleOut(tween(200), targetScale = 0.8f),
         modifier = modifier,
     ) {
         val shape = RoundedCornerShape(16.dp)

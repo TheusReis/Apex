@@ -34,10 +34,11 @@ internal fun ExpandableDescription(
     var expanded by remember(text) { mutableStateOf(false) }
     var canExpand by remember(text) { mutableStateOf(false) }
 
+    val reduced = com.nuvio.app.LocalApexVisuals.current.reduceMotion
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .animateContentSize()
+            .then(if (reduced) Modifier else Modifier.animateContentSize(androidx.compose.animation.core.tween(195)))
             .clickable(enabled = canExpand) { expanded = !expanded },
     ) {
         Text(

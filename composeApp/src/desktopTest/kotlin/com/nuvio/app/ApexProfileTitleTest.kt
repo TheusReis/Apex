@@ -10,8 +10,20 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 
-@OptIn(ExperimentalTestApi::class)
+@OptIn(ExperimentalTestApi::class, coil3.annotation.DelicateCoilApi::class)
 class ApexProfileTitleTest {
+    // AppEnvironment installs its own factory, even when another UI test already loaded an image.
+    private lateinit var previousLoader: coil3.ImageLoader
+
+    @kotlin.test.BeforeTest fun isolateLoader() {
+        previousLoader = coil3.SingletonImageLoader.get(coil3.PlatformContext.INSTANCE)
+        coil3.SingletonImageLoader.reset()
+    }
+
+    @kotlin.test.AfterTest fun restoreLoader() {
+        coil3.SingletonImageLoader.setUnsafe(previousLoader)
+    }
+
     @Test
     fun titleFitsBeforeAndAfterCreatingFirstProfile() = runDesktopComposeUiTest(width = 1600, height = 900) {
         var profiles by mutableStateOf(emptyList<NuvioProfile>())

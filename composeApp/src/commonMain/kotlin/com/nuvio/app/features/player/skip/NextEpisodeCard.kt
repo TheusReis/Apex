@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -85,12 +86,13 @@ fun NextEpisodeCard(
     if (nextEpisode == null) return
 
     PlatformBackHandler(enabled = visible, onBack = onDismiss)
+    val reduced = com.nuvio.app.LocalApexVisuals.current.reduceMotion
     val isPlayable = nextEpisode.hasAired
     var dragOffsetX by remember(nextEpisode.videoId) { mutableFloatStateOf(0f) }
     var dragging by remember(nextEpisode.videoId) { mutableStateOf(false) }
     val animatedOffsetX by animateFloatAsState(
         targetValue = dragOffsetX,
-        animationSpec = if (dragging) snap() else tween(160),
+        animationSpec = if (dragging || reduced) snap() else tween(160),
         label = "next_episode_swipe",
     )
     val dismissThreshold = with(LocalDensity.current) { 60.dp.toPx() }
@@ -105,186 +107,191 @@ fun NextEpisodeCard(
 
     AnimatedVisibility(
         visible = visible,
-        enter = slideInHorizontally(animationSpec = tween(260), initialOffsetX = { it / 2 }) +
+        enter = if (reduced) fadeIn(tween(85)) else slideInHorizontally(animationSpec = tween(260), initialOffsetX = { it / 2 }) +
             fadeIn(animationSpec = tween(220)),
-        exit = slideOutHorizontally(animationSpec = tween(200), targetOffsetX = { it / 2 }) +
+        exit = if (reduced) fadeOut(tween(75)) else slideOutHorizontally(animationSpec = tween(200), targetOffsetX = { it / 2 }) +
             fadeOut(animationSpec = tween(160)),
         modifier = modifier,
     ) {
-        val shape = RoundedCornerShape(16.dp)
-        Row(
-            modifier = Modifier
-                .widthIn(max = if (stillWatchingCountdownSec != null) 360.dp else 292.dp)
-                .graphicsLayer { translationX = animatedOffsetX }
-                .clip(shape)
-                .background(Color(0xFF191919).copy(alpha = 0.89f))
-                .border(1.dp, Color.White.copy(alpha = 0.12f), shape)
-                .pointerInput(nextEpisode.videoId, visible, dismissThreshold) {
-                    if (!visible) return@pointerInput
-                    detectHorizontalDragGestures(
-                        onDragStart = {
-                            dragOffsetX = animatedOffsetX
-                            dragging = true
-                        },
-                        onHorizontalDrag = { change, amount ->
-                            change.consume()
-                            dragOffsetX = (dragOffsetX + amount).coerceAtLeast(0f)
-                        },
-                        onDragEnd = {
-                            dragging = false
-                            if (dragOffsetX >= dismissThreshold) {
-                                currentOnDismiss()
-                            } else {
-                                dragOffsetX = 0f
-                            }
-                        },
-                        onDragCancel = {
-                            dragging = false
-                            dragOffsetX = 0f
-                        },
-                    )
-                }
-                .semantics {
-                    if (visible) dismiss { currentOnDismiss(); true }
-                }
-                .clickable(enabled = visible) { if (isPlayable) onPlayNext() }
-                .padding(horizontal = 9.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // Thumbnail
-            Box(
-                modifier = Modifier
-                    .size(width = 78.dp, height = 44.dp)
-                    .clip(RoundedCornerShape(9.dp)),
-            ) {
-                AsyncImage(
-                    model = nextEpisode.thumbnail,
-                    contentDescription = stringResource(Res.string.player_next_episode_thumbnail),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(if (blurred) Modifier.blur(18.dp) else Modifier),
-                    contentScale = ContentScale.Crop,
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    Color.Black.copy(alpha = 0.32f),
-                                ),
-                            ),
-                        ),
-                )
-            }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            // Info
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    text = if (stillWatchingCountdownSec != null) {
-                        stringResource(Res.string.player_still_watching_title)
-                    } else {
-                        stringResource(Res.string.player_next_episode)
-                    },
-                    color = Color.White.copy(alpha = 0.8f),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = stringResource(
-                        Res.string.compose_player_episode_title_format,
-                        nextEpisode.season,
-                        nextEpisode.episode,
-                        nextEpisode.title,
-                    ),
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                val autoPlayStatus = when {
-                    stillWatchingCountdownSec != null ->
-                        stringResource(Res.string.player_still_watching_countdown, stillWatchingCountdownSec)
-                    !isPlayable && !nextEpisode.unairedMessage.isNullOrBlank() -> nextEpisode.unairedMessage
-                    isAutoPlaySearching -> stringResource(Res.string.player_next_episode_finding_source)
-                    !autoPlaySourceName.isNullOrBlank() && autoPlayCountdownSec != null ->
-                        stringResource(
-                            Res.string.player_next_episode_playing_via_countdown,
-                            autoPlaySourceName,
-                            autoPlayCountdownSec,
-                        )
-                    else -> null
-                }
-                if (autoPlayStatus != null) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = autoPlayStatus,
-                        color = Color.White.copy(alpha = 0.78f),
-                        fontSize = 10.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-
-            // Play badge
+        BoxWithConstraints {
+            val showArtwork = maxWidth >= if (stillWatchingCountdownSec != null) 400.dp else 336.dp
+            val shape = RoundedCornerShape(16.dp)
             Row(
                 modifier = Modifier
-                    .padding(start = 4.dp)
-                    .clip(CircleShape)
-                    .border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape)
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                    .widthIn(max = if (stillWatchingCountdownSec != null) 436.dp else 370.dp)
+                    .graphicsLayer { translationX = animatedOffsetX }
+                    .clip(shape)
+                    .background(Color(0xFF191919).copy(alpha = 0.89f))
+                    .border(1.dp, Color.White.copy(alpha = 0.12f), shape)
+                    .pointerInput(nextEpisode.videoId, visible, dismissThreshold) {
+                        if (!visible) return@pointerInput
+                        detectHorizontalDragGestures(
+                            onDragStart = {
+                                dragOffsetX = animatedOffsetX
+                                dragging = true
+                            },
+                            onHorizontalDrag = { change, amount ->
+                                change.consume()
+                                dragOffsetX = (dragOffsetX + amount).coerceAtLeast(0f)
+                            },
+                            onDragEnd = {
+                                dragging = false
+                                if (dragOffsetX >= dismissThreshold) {
+                                    currentOnDismiss()
+                                } else {
+                                    dragOffsetX = 0f
+                                }
+                            },
+                            onDragCancel = {
+                                dragging = false
+                                dragOffsetX = 0f
+                            },
+                        )
+                    }
+                    .semantics {
+                        if (visible) dismiss { currentOnDismiss(); true }
+                    }
+                    .clickable(enabled = visible && isPlayable, onClick = onPlayNext)
+                    .padding(horizontal = 9.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = Icons.Default.PlayArrow,
-                    contentDescription = null,
-                    tint = if (isPlayable) Color.White else Color.White.copy(alpha = 0.65f),
-                    modifier = Modifier.size(13.dp),
-                )
-                Text(
-                    text = if (isPlayable) {
-                        stringResource(Res.string.detail_btn_play)
-                    } else {
-                        stringResource(Res.string.player_next_episode_unaired)
-                    },
-                    color = if (isPlayable) Color.White else Color.White.copy(alpha = 0.72f),
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(start = 3.dp),
-                )
-            }
+                if (showArtwork) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 78.dp, height = 44.dp)
+                            .clip(RoundedCornerShape(9.dp)),
+                    ) {
+                        AsyncImage(
+                            model = nextEpisode.thumbnail,
+                            contentDescription = stringResource(Res.string.player_next_episode_thumbnail),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(if (blurred) Modifier.blur(18.dp) else Modifier),
+                            contentScale = ContentScale.Crop,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.Transparent,
+                                            Color.Black.copy(alpha = 0.32f),
+                                        ),
+                                    ),
+                                ),
+                        )
+                    }
 
-            // Exit badge
-            if (stillWatchingCountdownSec != null) {
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                }
+
+                // Info
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        text = if (stillWatchingCountdownSec != null) {
+                            stringResource(Res.string.player_still_watching_title)
+                        } else {
+                            stringResource(Res.string.player_next_episode)
+                        },
+                        color = Color.White.copy(alpha = 0.8f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = stringResource(
+                            Res.string.compose_player_episode_title_format,
+                            nextEpisode.season,
+                            nextEpisode.episode,
+                            nextEpisode.title,
+                        ),
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    val autoPlayStatus = when {
+                        stillWatchingCountdownSec != null ->
+                            stringResource(Res.string.player_still_watching_countdown, stillWatchingCountdownSec)
+                        !isPlayable && !nextEpisode.unairedMessage.isNullOrBlank() -> nextEpisode.unairedMessage
+                        isAutoPlaySearching -> stringResource(Res.string.player_next_episode_finding_source)
+                        !autoPlaySourceName.isNullOrBlank() && autoPlayCountdownSec != null ->
+                            stringResource(
+                                Res.string.player_next_episode_playing_via_countdown,
+                                autoPlaySourceName,
+                                autoPlayCountdownSec,
+                            )
+                        else -> null
+                    }
+                    if (autoPlayStatus != null) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = autoPlayStatus,
+                            color = Color.White.copy(alpha = 0.78f),
+                            fontSize = 12.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                // Play badge
                 Row(
                     modifier = Modifier
-                        .padding(start = 6.dp)
+                        .padding(start = 4.dp)
                         .clip(CircleShape)
                         .border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape)
-                        .clickable(onClick = onDismiss)
                         .padding(horizontal = 8.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Close,
+                        imageVector = Icons.Default.PlayArrow,
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.65f),
+                        tint = if (isPlayable) Color.White else Color.White.copy(alpha = 0.65f),
                         modifier = Modifier.size(13.dp),
                     )
                     Text(
-                        text = stringResource(Res.string.player_still_watching_exit),
-                        color = Color.White.copy(alpha = 0.72f),
+                        text = if (isPlayable) {
+                            stringResource(Res.string.detail_btn_play)
+                        } else {
+                            stringResource(Res.string.player_next_episode_unaired)
+                        },
+                        color = if (isPlayable) Color.White else Color.White.copy(alpha = 0.72f),
                         fontSize = 11.sp,
                         modifier = Modifier.padding(start = 3.dp),
                     )
+                }
+
+                // Exit badge
+                if (stillWatchingCountdownSec != null) {
+                    Row(
+                        modifier = Modifier
+                            .padding(start = 6.dp)
+                            .clip(CircleShape)
+                            .border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape)
+                            .clickable(onClick = onDismiss)
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.65f),
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = stringResource(Res.string.player_still_watching_exit),
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(start = 3.dp),
+                        )
+                    }
                 }
             }
         }

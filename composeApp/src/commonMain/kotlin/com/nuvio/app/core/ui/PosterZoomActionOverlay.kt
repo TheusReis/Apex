@@ -186,6 +186,7 @@ fun NuvioPosterZoomActionOverlay(
     val previewShape = RoundedCornerShape(PosterZoomFinalCornerRadius)
     val hapticFeedback = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    val reduced = com.nuvio.app.LocalApexVisuals.current.reduceMotion
     val source = remember(anchor) { anchor?.source }
     val currentOnDismissed by rememberUpdatedState(onDismissed)
 
@@ -235,7 +236,13 @@ fun NuvioPosterZoomActionOverlay(
         }
         lifted = source?.lift() == true
         showFallback = !lifted
-        launch { scrim.animateTo(1f, tween(durationMillis = 260, easing = NuvioTokens.Motion.standard)) }
+        if (reduced) {
+            zoom.snapTo(1f)
+            menu.snapTo(1f)
+            scrim.snapTo(1f)
+            return@LaunchedEffect
+        }
+        launch { scrim.animateTo(1f, tween(durationMillis = 200, easing = NuvioTokens.Motion.standard)) }
         launch { zoom.animateTo(1f, PosterZoomExpandSpring) }
         launch {
             delay(60)
@@ -247,6 +254,11 @@ fun NuvioPosterZoomActionOverlay(
         if (phase != PosterZoomPhase.Open) return
         returnBounds = source?.bounds
         phase = PosterZoomPhase.Closing
+        if (reduced) {
+            currentOnDismissed()
+            afterClose?.invoke()
+            return
+        }
         scope.launch {
             coroutineScope {
                 launch { menu.animateTo(0f, tween(durationMillis = 140)) }
@@ -263,7 +275,7 @@ fun NuvioPosterZoomActionOverlay(
 
     fun select(action: PosterZoomOverlayAction) {
         if (phase != PosterZoomPhase.Open) return
-        if (action.exitAnimation == PosterZoomOverlayExitAnimation.DISINTEGRATE) {
+        if (!reduced && action.exitAnimation == PosterZoomOverlayExitAnimation.DISINTEGRATE) {
             phase = PosterZoomPhase.Disintegrating
             destructiveAction = action
             hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -290,7 +302,7 @@ fun NuvioPosterZoomActionOverlay(
     // works immediately instead of leaving the ring behind on the poster.
     LaunchedEffect(Unit) {
         if (!ControllerManager.isNavigationActive.value) return@LaunchedEffect
-        delay(140)
+        if (!reduced) delay(140)
         ControllerFocusEngine.requestFocus("poster_action_0", triggerScroll = false)
     }
 

@@ -175,7 +175,7 @@ private fun PartyHome(
         val form: @Composable () -> Unit = {
             AnimatedContent(
                 targetState = mode,
-                transitionSpec = {
+                transitionSpec = com.nuvio.app.apexTransition {
                     (fadeIn(tween(260, delayMillis = 60)) + scaleIn(tween(320), initialScale = 0.96f)) togetherWith fadeOut(tween(140))
                 },
                 modifier = Modifier
@@ -422,7 +422,7 @@ private fun JoinContent(
         AnimatedContent(
             targetState = preview,
             contentKey = { it != null },
-            transitionSpec = {
+            transitionSpec = com.nuvio.app.apexTransition {
                 (fadeIn(tween(240, delayMillis = 60)) + slideInVertically(tween(300)) { it / 10 }) togetherWith fadeOut(tween(140))
             },
         ) { current ->
@@ -484,7 +484,7 @@ private fun JoinContent(
         }
         AnimatedContent(
             targetState = shownError,
-            transitionSpec = {
+            transitionSpec = com.nuvio.app.apexTransition {
                 (fadeIn(tween(180)) + slideInVertically(tween(220)) { -it / 2 }) togetherWith fadeOut(tween(120))
             },
         ) { current ->

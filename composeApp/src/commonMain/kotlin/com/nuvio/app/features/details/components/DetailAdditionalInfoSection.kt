@@ -1,6 +1,7 @@
 package com.nuvio.app.features.details.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -136,12 +137,13 @@ private fun TvAdditionalInfo(title: String, rows: List<Pair<String, String>>, mo
     val scope = rememberCoroutineScope()
     val panelFocus = remember { FocusRequester() }
     val scrollStep = with(LocalDensity.current) { 56.dp.toPx() }
+    val closePanel = {
+        showPanel = false
+        restoreTrigger = true
+    }
     DialogSurface(
         title = title,
-        onDismissRequest = {
-            showPanel = false
-            restoreTrigger = true
-        },
+        onDismissRequest = closePanel,
         onControllerEvent = { _, event ->
             when (val direction = (event as? ControllerEvent.Navigate)?.direction) {
                 ControllerDirection.Up, ControllerDirection.Down -> {
@@ -155,7 +157,7 @@ private fun TvAdditionalInfo(title: String, rows: List<Pair<String, String>>, mo
     ) {
         LaunchedEffect(panelFocus) { panelFocus.requestFocus() }
         Column(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp)
+            modifier = Modifier.weight(1f, fill = false).fillMaxWidth().heightIn(max = 260.dp)
                 .focusRequester(panelFocus).focusable().verticalScroll(scroll),
         ) {
             rows.forEachIndexed { index, (label, value) ->
@@ -164,7 +166,7 @@ private fun TvAdditionalInfo(title: String, rows: List<Pair<String, String>>, mo
         }
         TvControllerBackHint(
             label = stringResource(Res.string.action_back),
-            modifier = Modifier.align(Alignment.End),
+            modifier = Modifier.align(Alignment.End).clickable(onClick = closePanel),
         )
     }
 }

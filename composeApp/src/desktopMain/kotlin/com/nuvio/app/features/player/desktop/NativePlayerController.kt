@@ -1514,6 +1514,9 @@ private fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageRea
     buildString {
         append('{')
         appendJsonField("tvLayout", tvLayout)
+        appendJsonField("reduceMotion", reduceMotion)
+        appendJsonField("localeTag", localeTag)
+        appendJsonField("playStationHints", playStationHints)
         append(',')
         appendJsonField("tvMoreActionsLabel", tvMoreActionsLabel)
         append(',')

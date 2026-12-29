@@ -539,8 +539,9 @@ internal fun SocialPopover(
     close: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val reduced = LocalApexVisuals.current.reduceMotion
     val progress by animateFloatAsState(
-        if (visible) 1f else 0f, tween(if (visible) 240 else 150), label = tag
+        if (visible) 1f else 0f, tween(if (reduced) 75 else if (visible) 200 else 135), label = tag
     )
     if (visible || progress > 0f) {
         PlatformBackHandler(visible) { close() }
@@ -563,9 +564,9 @@ internal fun SocialPopover(
                 .width(width).testTag(tag)
                 .graphicsLayer {
                     transformOrigin = TransformOrigin(pivot, 0f)
-                    scaleX = .91f + .09f * progress
+                    scaleX = if (reduced) 1f else .96f + .04f * progress
                     scaleY = scaleX
-                    translationY = -8.dp.toPx() * (1f - progress)
+                    translationY = if (reduced) 0f else -6.dp.toPx() * (1f - progress)
                 }
                 .clip(ProfileDrawerShape).background(ProfileDrawerSurface)
                 .clickable(interactionSource = null, indication = null) {}.padding(12.dp),

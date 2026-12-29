@@ -563,7 +563,7 @@ internal fun ProfileFavoriteCard(
                 color = ProfileWhite, style = MaterialTheme.typography.bodySmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (!visible) {
+        if (!visible && !LocalApexVisuals.current.reduceMotion) {
             val pulse = rememberInfiniteTransition()
             val strength by pulse.animateFloat(.03f, .10f, infiniteRepeatable(tween(750), RepeatMode.Reverse))
             Box(Modifier.matchParentSize().background(Color.White.copy(alpha = strength)))

@@ -91,6 +91,39 @@ class PartySyncTest {
         assertEquals(GuestPlayback.Close, (null as ActiveParty?).guestPlayback("p", key, true))
     }
 
+    @Test fun slowViewerMustAcknowledgeEachSeekAndTitleBeforeResuming() {
+        var room = party("a", "a", listOf("a", "b"))
+        val first = PartyMedia("series", "tt2", "series", season = 1, episode = 1)
+        room = room.copy(media = first, presence = room.presence.mapValues { (_, p) ->
+            p.copy(mediaKey = first.key)
+        })
+        val joined = playback(positionMs = 600_000).copy(mediaKey = first.key)
+        assertEquals(602_000L, PartySync.expectedPositionMs(joined, 1_002_000))
+        fun transition(seq: Long, media: PartyMedia, position: Long) {
+            val key = media.key
+            val viewers = PartySync.viewers(room, changingTitle = key != room.media.key)
+            assertEquals(setOf("b"), viewers)
+            val wait = playback(seq, paused = true, positionMs = position, waiting = true).copy(mediaKey = key)
+            val host = PartyPresence("a", PartyMemberStatus.Ready, key, readySeq = seq)
+            room = room.copy(media = media, syncViewers = viewers, presence = room.presence + ("a" to host))
+            assertEquals(listOf("b"), PartySync.pendingViewers(room, wait))
+            assertEquals(position, PartySync.expectedPositionMs(wait, 1_010_000))
+            assertEquals(null, PartySync.readySequence(wait, key, position, playing = false, loading = true))
+            val peer = host.copy(memberId = "b", readySeq = seq - 1)
+            room = room.copy(presence = room.presence + ("b" to peer))
+            assertEquals(listOf("b"), PartySync.pendingViewers(room, wait))
+            val ack = PartySync.readySequence(wait, key, position, playing = false, loading = false)
+            room = room.copy(presence = room.presence + ("b" to peer.copy(readySeq = ack)))
+            assertTrue(PartySync.pendingViewers(room, wait).isEmpty())
+            val resumed = wait.copy(paused = false, waiting = false, at = 1_010_000)
+            assertEquals(position + 2_000, PartySync.expectedPositionMs(resumed, 1_012_000))
+        }
+        transition(2, first, 480_000)
+        transition(3, first, 120_000)
+        transition(4, first.copy(episode = 2), 0)
+        transition(5, PartyMedia("movie", "tt3", "movie"), 0)
+    }
+
     private fun playback(
         seq: Long = 1,
         paused: Boolean = false,

@@ -86,7 +86,7 @@ internal fun personalHomeRows(
         val toggled = prefs.toggle(keys, row.key)
         val card: @Composable () -> Unit = {
             SettingsGroup(true) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().tvChoiceRow().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     val colors = MaterialTheme.nuvio.colors
                     Text("${index + 1}", Modifier.width(34.dp), color = colors.textMuted, style = MaterialTheme.typography.labelMedium)
                     Text(name, Modifier.weight(1f), color = if (visible) colors.textPrimary else colors.textMuted,

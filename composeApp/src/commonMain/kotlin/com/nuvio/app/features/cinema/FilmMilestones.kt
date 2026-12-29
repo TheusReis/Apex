@@ -74,7 +74,7 @@ internal fun VerifiedWatchBadge(modifier: Modifier = Modifier, date: String? = n
     AnimatedVisibility(
         visibleState = visibility,
         modifier = modifier,
-        enter = fadeIn(tween(160)) + scaleIn(tween(190), initialScale = .86f),
+        enter = if (com.nuvio.app.LocalApexVisuals.current.reduceMotion) fadeIn(tween(80)) else fadeIn(tween(160)) + scaleIn(tween(190), initialScale = .86f),
     ) {
         Box(
             Modifier.size(NuvioTokens.Icon.md).drawWithCache {

@@ -256,7 +256,7 @@ internal fun MainAppContent(
             MetaScreenSettingsRepository.uiState
         }.collectMappedAsState { it.posterTransitionEnabled }
         val posterNavigationEnabled = supportsPosterNavigationMotion &&
-            posterTransitionEnabled && onNavigate == null
+            posterTransitionEnabled && !LocalApexVisuals.current.reduceMotion && onNavigate == null
         val routeDisposalDecorator = remember {
             RouteDisposalNavEntryDecorator<NavKey> { key ->
                 if (key is AppRoute) disposeRoute(key)
@@ -2306,6 +2306,7 @@ internal fun MainAppContent(
                         LibraryRepository.savedItem(preview.id)?.takeIf { it.type == preview.type }
                     } else null
                     val actionProfile = activeProfileIndex ?: ProfileRepository.activeProfileId
+                    val hiddenMessage = htpcText("Título ocultado das recomendações", "Hidden from recommendations")
                     val preferences = if (LocalApexBrand.current) personalHomeStore.state(actionProfile).value else null
                     val resumeCard = if (preferences != null) {
                         val history = com.nuvio.app.features.library.rememberLibraryHistory(
@@ -2472,7 +2473,14 @@ internal fun MainAppContent(
                                     icon = if (hidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
                                     label = if (hidden) htpcText("Voltar a recomendar", "Recommend again")
                                         else htpcText("Ocultar das recomendações", "Hide from recommendations"),
-                                    onSelected = { personalHomeStore.save(actionProfile, prefs.toggleTitle(preview.stableKey(), false)) },
+                                    onSelected = {
+                                        val key = preview.stableKey()
+                                        val current = personalHomeStore.state(actionProfile).value
+                                        if ((key in current.hiddenRecommendations) == hidden) {
+                                            personalHomeStore.save(actionProfile, current.toggleTitle(key, false))
+                                            if (!hidden) undoHiddenTitle(actionProfile, key, false, hiddenMessage)
+                                        }
+                                    },
                                 )
                             },
                             preferences?.takeIf { preview.stableKey() in it.hiddenProgress }?.let { prefs ->
@@ -2499,6 +2507,7 @@ internal fun MainAppContent(
                         val showDetailsOption = !item.isCloudLibraryContinueWatchingItem()
                         val actionProfile = activeProfileIndex ?: ProfileRepository.activeProfileId
                         val localHide = LocalApexBrand.current && showDetailsOption
+                        val hiddenMessage = htpcText("Título ocultado. Progresso mantido.", "Title hidden. Progress saved.")
                         NuvioPosterZoomActionOverlay(
                             imageUrl = cloudLibraryDisplayArtworkUrl(anchor.imageUrl ?: item.poster ?: item.imageUrl),
                             title = rememberContinueWatchingTitle(item),
@@ -2557,6 +2566,7 @@ internal fun MainAppContent(
                                             val prefs = personalHomeStore.state(actionProfile).value
                                             val key = "${item.parentMetaType}:${item.parentMetaId}"
                                             personalHomeStore.save(actionProfile, prefs.copy(hiddenProgress = prefs.hiddenProgress + key))
+                                            undoHiddenTitle(actionProfile, key, true, hiddenMessage)
                                         },
                                     ),
                                 )
@@ -2710,9 +2720,11 @@ internal fun MainAppContent(
 
             sharedOpening?.Render(currentRoute is PlayerRoute, playerSettingsUiState.showPlayerLoadingStatus)
 
+            val barVisible = LocalDesktopTvMode.current?.enabled == true && currentRoute !is PlayerRoute
             NuvioToastHost(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
+                    .then(if (barVisible) Modifier.padding(top = HtpcChromeHeight) else Modifier)
                     .zIndex(20f),
             )
 

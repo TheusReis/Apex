@@ -19,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -138,7 +139,7 @@ private fun TvHeroBackdrop(backdrop: String?, mode: MetaScreenBackgroundMode) {
                 contentScale = ContentScale.Crop,
             )
         }
-        Crossfade(visible.value, artwork, animationSpec = tween(155), label = "tvHeroArtwork") { art ->
+        Crossfade(visible.value, artwork, animationSpec = tween(if (com.nuvio.app.LocalApexVisuals.current.reduceMotion) 0 else 185), label = "tvHeroArtwork") { art ->
             if (art != null) {
                 val background = if (mode == MetaScreenBackgroundMode.DominantColor) {
                     val palette = rememberPainterDominantColorState(
@@ -188,7 +189,8 @@ private fun TvHeroForeground(
     val logo = media.logo?.takeIf(String::isNotBlank)
     val logoReady = remember(logo) { mutableStateOf(logo == null) }
     val logoFailed = remember(logo) { mutableStateOf(false) }
-    val opacity = remember { Animatable(0f) }
+    val reduced = com.nuvio.app.LocalApexVisuals.current.reduceMotion
+    val opacity = remember { Animatable(if (reduced) 1f else 0f) }
     LaunchedEffect(logo) {
         if (!logoReady.value) {
             delay(600)
@@ -198,8 +200,8 @@ private fun TvHeroForeground(
             }
         }
     }
-    LaunchedEffect(logoReady.value) {
-        if (logoReady.value) opacity.animateTo(1f, tween(145))
+    LaunchedEffect(logoReady.value, reduced) {
+        if (logoReady.value || reduced) opacity.animateTo(1f, tween(if (reduced) 0 else 145))
     }
     val compact = contentHeight < 300.dp
     val synopsisLines = when {
@@ -208,12 +210,12 @@ private fun TvHeroForeground(
         contentHeight >= 220.dp -> 2
         else -> 1
     }
-    if (!logoReady.value && showLoading) TvHeroLoading(horizontalInset, contentHeight)
-    Box(Modifier.fillMaxWidth().height(contentHeight).graphicsLayer { alpha = opacity.value }
+    if (!logoReady.value && showLoading && !reduced) TvHeroLoading(horizontalInset, contentHeight)
+    BoxWithConstraints(Modifier.fillMaxWidth().height(contentHeight).graphicsLayer { alpha = opacity.value }
         .padding(top = 46.dp)) {
         Column(
             modifier = Modifier.align(Alignment.CenterStart)
-                .fillMaxWidth(if (ultraWide) .41f else .46f)
+                .width((maxWidth * (if (ultraWide) .41f else .46f)).coerceIn(350.dp, 680.dp))
                 .padding(start = horizontalInset, end = 16.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 7.dp),
         ) {

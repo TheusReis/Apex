@@ -321,7 +321,7 @@ fun main(args: Array<String>) {
                             LocalTvDockConfiguration provides dock,
                         ) {
                             if (supportsTvMode) {
-                                DesktopVirtualKeyboardHost { MiddleClickAutoscroll { App() } }
+                                ProvideApexVisuals { DesktopVirtualKeyboardHost { MiddleClickAutoscroll { App() } } }
                                 if (apexBrand) com.nuvio.app.features.updater.ApexMigrationPrompt()
                             } else {
                                 MiddleClickAutoscroll { App() }

@@ -4,6 +4,7 @@ import com.dokar.quickjs.QuickJs
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 
-internal val pluginDispatcher: CoroutineDispatcher = Dispatchers.Default
+// Keep native QuickJS work serialized. Suspended requests can still overlap.
+internal val pluginDispatcher: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1)
 
 internal fun QuickJs.configurePluginRuntime() = Unit

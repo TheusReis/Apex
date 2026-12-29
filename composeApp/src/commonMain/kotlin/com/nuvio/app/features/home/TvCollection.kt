@@ -364,6 +364,7 @@ internal fun CollectionRowStatus(loading: Boolean, inset: Dp) {
 
 @Composable
 internal fun Modifier.collectionMotion(folderId: String?): Modifier {
+    if (com.nuvio.app.LocalApexVisuals.current.reduceMotion) return this
     val expansion = remember { Animatable(1f) }
     LaunchedEffect(folderId) {
         if (folderId != null) {
@@ -373,7 +374,7 @@ internal fun Modifier.collectionMotion(folderId: String?): Modifier {
     }
     return graphicsLayer {
         alpha = expansion.value
-        translationY = (1f - expansion.value) * 22.dp.toPx()
+        translationY = (1f - expansion.value) * 12.dp.toPx()
     }
 }
 

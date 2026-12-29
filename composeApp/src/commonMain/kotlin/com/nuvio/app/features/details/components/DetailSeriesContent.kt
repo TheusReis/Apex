@@ -210,7 +210,7 @@ fun DetailSeriesContent(
 
             AnimatedContent(
                 targetState = currentSeason,
-                transitionSpec = {
+                transitionSpec = com.nuvio.app.apexTransition {
                     val fromIdx = seasons.indexOf(initialState).takeIf { it >= 0 } ?: 0
                     val toIdx = seasons.indexOf(targetState).takeIf { it >= 0 } ?: 0
                     val dir = if (toIdx >= fromIdx) 1 else -1
@@ -856,7 +856,7 @@ private fun EpisodeHorizontalCard(
     val formattedDate = remember(video.released) { video.released?.let { formatCompactReleaseDate(it) } }
     val runtimeLabel = remember(video.runtime) { video.runtime?.takeIf { it > 0 }?.let(::formatEpisodeRuntime) }
     val imageUrl = video.thumbnail ?: fallbackImage
-    val visibleProgressEntry = progressEntry?.takeIf { it.durationMs > 0L && !it.isCompleted }
+    val visibleProgressEntry = episodeProgress(progressEntry, isWatched)
     val progressBarHeight = 4.dp
     val progressBarContentSpacing = 6.dp
     val progressBarBottomSpacing = 8.dp
@@ -943,7 +943,7 @@ private fun EpisodeHorizontalCard(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             EpisodeCodeBadge(
-                text = video.episodeBadge(),
+                text = episodeProgressLabel(video.episodeBadge(), visibleProgressEntry),
                 textSize = metrics.badgeTextSize,
                 radius = metrics.badgeRadius,
                 horizontalPadding = metrics.badgeHorizontalPadding,
@@ -1031,6 +1031,12 @@ private fun EpisodeHorizontalCard(
         }
     }
 }
+
+internal fun episodeProgress(entry: WatchProgressEntry?, watched: Boolean): WatchProgressEntry? =
+    entry?.takeIf { !watched && it.isResumable && it.progressFraction > 0f }
+
+internal fun episodeProgressLabel(code: String, entry: WatchProgressEntry?): String =
+    if (entry == null) code else "$code  ·  ${(entry.progressFraction * 100).toInt().coerceIn(1, 99)}%"
 
 private data class EpisodeHorizontalCardMetrics(
     val rowHorizontalPadding: Dp,
@@ -1277,6 +1283,7 @@ private fun EpisodeListCard(
     onClick: (() -> Unit)? = null,
     onLongPress: (() -> Unit)? = null,
 ) {
+    val visibleProgressEntry = episodeProgress(progressEntry, isWatched)
     val cornerRadius = rememberPosterCardStyleUiState().cornerRadiusDp.dp
     val cardShape = RoundedCornerShape(cornerRadius)
     val ratingLabel = remember(imdbRating, episodeRatingsVisibility, isWatched) {
@@ -1337,7 +1344,7 @@ private fun EpisodeListCard(
                 }
 
                 EpisodeCodeBadge(
-                    text = video.episodeBadge(),
+                    text = episodeProgressLabel(video.episodeBadge(), visibleProgressEntry),
                     textSize = sizing.badgeTextSize,
                     radius = sizing.badgeRadius,
                     horizontalPadding = sizing.badgeHorizontalPadding,
@@ -1364,7 +1371,7 @@ private fun EpisodeListCard(
                         .padding(
                             start = 8.dp,
                             end = 8.dp,
-                            bottom = if (progressEntry != null && progressEntry.durationMs > 0L && !progressEntry.isCompleted) {
+                            bottom = if (visibleProgressEntry != null) {
                                 24.dp
                             } else {
                                 8.dp
@@ -1441,9 +1448,7 @@ private fun EpisodeListCard(
             }
         }
 
-        progressEntry
-            ?.takeIf { it.durationMs > 0L && !it.isCompleted }
-            ?.let { entry ->
+        visibleProgressEntry?.let { entry ->
                 NuvioProgressBar(
                     progress = entry.progressFraction,
                     modifier = Modifier

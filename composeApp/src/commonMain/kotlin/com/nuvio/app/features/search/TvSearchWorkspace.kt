@@ -154,52 +154,55 @@ internal fun TvSearchWorkspace(
             return true
         }
         Column(Modifier.fillMaxSize().padding(top = 12.dp)) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = screenPadding, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(if (browsing && fallback) htpcText("Da tela inicial", "From home") else if (browsing) stringResource(Res.string.compose_search_discover_title)
-                        else stringResource(Res.string.collections_editor_tmdb_search_results),
-                        color = ProfileWhite, style = heading)
-                    if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = ProfileWhite, strokeWidth = 2.dp)
-                }
-                if (browsing && !fallback) {
-                    TvSearchControlsTheme {
-                        DiscoverFilterRow(discover, SearchRepository::selectDiscoverType,
-                            SearchRepository::selectDiscoverCatalog, SearchRepository::selectDiscoverGenre,
-                            profileStyle = true, identifyFilters = true)
+            // Keep results reachable when expanded filters wrap in short windows.
+            Column(Modifier.fillMaxWidth().heightIn(max = this@BoxWithConstraints.maxHeight * .6f).verticalScroll(rememberScrollState())) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = screenPadding, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(if (browsing && fallback) htpcText("Da tela inicial", "From home") else if (browsing) stringResource(Res.string.compose_search_discover_title)
+                            else stringResource(Res.string.collections_editor_tmdb_search_results),
+                            color = ProfileWhite, style = heading)
+                        if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = ProfileWhite, strokeWidth = 2.dp)
                     }
-                } else if (types.size > 1) {
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(5.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        (listOf<String?>(null) + types).forEach { type ->
-                            val label = type?.displayTypeLabel() ?: stringResource(Res.string.search_tv_all)
-                            val selected = type == filter
-                            val choose = { filter = type }
-                            Text(label, Modifier.controllerFocusable(id = "search_filter_$type", groupKey = "search_types",
-                                shape = ProfileActionShape, onSelect = choose).clip(ProfileActionShape)
-                                .background(if (selected) ProfileWhite else ProfileControlFill)
-                                .border(1.dp, ProfileWhite.copy(alpha = .13f), ProfileActionShape)
-                                .clickable(onClick = choose).semantics { this.selected = selected }
-                                .padding(horizontal = 16.dp, vertical = 9.dp),
-                                color = if (selected) ProfileBackground else ProfileWhite, style = MaterialTheme.typography.bodyMedium)
+                    if (browsing && !fallback) {
+                        TvSearchControlsTheme {
+                            DiscoverFilterRow(discover, SearchRepository::selectDiscoverType,
+                                SearchRepository::selectDiscoverCatalog, SearchRepository::selectDiscoverGenre,
+                                profileStyle = true, identifyFilters = true)
+                        }
+                    } else if (types.size > 1) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()).padding(5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            (listOf<String?>(null) + types).forEach { type ->
+                                val label = type?.displayTypeLabel() ?: stringResource(Res.string.search_tv_all)
+                                val selected = type == filter
+                                val choose = { filter = type }
+                                Text(label, Modifier.controllerFocusable(id = "search_filter_$type", groupKey = "search_types",
+                                    shape = ProfileActionShape, onSelect = choose).clip(ProfileActionShape)
+                                    .background(if (selected) ProfileWhite else ProfileControlFill)
+                                    .border(1.dp, ProfileWhite.copy(alpha = .13f), ProfileActionShape)
+                                    .clickable(onClick = choose).semantics { this.selected = selected }
+                                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                                    color = if (selected) ProfileBackground else ProfileWhite, style = MaterialTheme.typography.bodyMedium)
+                            }
                         }
                     }
                 }
-            }
-            if (browsing && titles.isNotEmpty()) {
-                TvSearchControlsTheme {
-                    DiscoveryActions(titles, refine, expanded, { expanded = !expanded }, onRefine,
-                        screenPadding, cards.isNotEmpty() && onPosterClick != null, discover.genreOptions.isEmpty()) {
-                        surprisePool(cards, watched, completed).randomOrNull()?.let { onPosterClick?.invoke(it) }
+                if (browsing && titles.isNotEmpty()) {
+                    TvSearchControlsTheme {
+                        DiscoveryActions(titles, refine, expanded, { expanded = !expanded }, onRefine,
+                            screenPadding, cards.isNotEmpty() && onPosterClick != null, discover.genreOptions.isEmpty()) {
+                            surprisePool(cards, watched, completed).randomOrNull()?.let { onPosterClick?.invoke(it) }
+                        }
                     }
                 }
-            }
-            if (hints.isNotEmpty() && !(browsing && expanded)) {
-                HintRow(hints, browsing, screenPadding, onQuery, onRemove)
+                if (hints.isNotEmpty() && !(browsing && expanded)) {
+                    HintRow(hints, browsing, screenPadding, onQuery, onRemove)
+                }
             }
             NuvioScreen(
                 Modifier.weight(1f).padding(top = 4.dp).listTopFade(list, ProfileBackground),

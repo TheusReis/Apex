@@ -96,7 +96,7 @@ fun EpisodeWatchedActionSheet(
             NuvioBottomSheetDivider()
             AnimatedContent(
                 targetState = showRating && ratingMedia != null,
-                transitionSpec = {
+                transitionSpec = com.nuvio.app.apexTransition {
                     val forward = targetState
                     val motion = spring<IntOffset>(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
                     (slideInHorizontally(motion) { if (forward) it / 3 else -it / 3 } + fadeIn(tween(180))) togetherWith

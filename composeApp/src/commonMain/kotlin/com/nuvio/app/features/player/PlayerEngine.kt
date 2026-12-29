@@ -155,6 +155,9 @@ data class PlayerTvEndScreen(
 
 data class PlayerControlsState(
     val tvLayout: Boolean = false,
+    val reduceMotion: Boolean = false,
+    val localeTag: String = "en",
+    val playStationHints: Boolean = true,
     val tvMoreActionsLabel: String = "More controls",
     val videoBrightnessLabel: String = "Brightness",
     val videoBrightness: Int? = null,

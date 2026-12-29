@@ -32,6 +32,7 @@ internal data class PersonalHome(
     val useHistory: Boolean = true,
     val hiddenRecommendations: Set<String> = emptySet(),
     val hiddenProgress: Set<String> = emptySet(),
+    val visuals: com.nuvio.app.ApexVisuals = com.nuvio.app.ApexVisuals(),
 ) {
     fun toggleTitle(key: String, progress: Boolean): PersonalHome {
         val current = if (progress) hiddenProgress else hiddenRecommendations

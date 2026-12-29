@@ -95,13 +95,14 @@ internal fun LaunchScreen(
 @Composable
 private fun LoadingContent() {
     if (LocalApexBrand.current) {
-        val pulse = rememberInfiniteTransition(label = "apex_loading").animateFloat(
+        val pulse = if (LocalApexVisuals.current.reduceMotion) null else rememberInfiniteTransition(label = "apex_loading").animateFloat(
             initialValue = 0f, targetValue = 1f,
             animationSpec = infiniteRepeatable(tween(920), RepeatMode.Reverse), label = "apex_pulse")
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             AppBrandWordmark(contentDescription = ApexName, modifier = Modifier.height(74.dp).graphicsLayer {
-                alpha = .65f + .35f * pulse.value
-                scaleX = .96f + .04f * pulse.value
+                val progress = pulse?.value ?: 1f
+                alpha = .65f + .35f * progress
+                scaleX = .96f + .04f * progress
                 scaleY = scaleX
             })
         }

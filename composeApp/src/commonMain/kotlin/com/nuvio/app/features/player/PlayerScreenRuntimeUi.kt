@@ -389,8 +389,13 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             title = chapter.title ?: stringResource(Res.string.compose_player_chapter_number, index + 1),
         )
     }
+    val sonyPad by com.nuvio.app.controller.ControllerManager.isDualSenseActive.collectAsState()
+    val controllerActive by com.nuvio.app.controller.ControllerManager.isControllerActive.collectAsState()
     val playerControlsState = PlayerControlsState(
+        playStationHints = sonyPad || !controllerActive,
         tvLayout = LocalDesktopTvMode.current?.enabled == true,
+        reduceMotion = com.nuvio.app.LocalApexVisuals.current.reduceMotion,
+        localeTag = androidx.compose.ui.text.intl.Locale.current.toLanguageTag(),
         tvMoreActionsLabel = stringResource(Res.string.compose_player_more_actions),
         videoBrightnessLabel = stringResource(Res.string.player_video_settings_brightness),
         chapters = controlChapters,

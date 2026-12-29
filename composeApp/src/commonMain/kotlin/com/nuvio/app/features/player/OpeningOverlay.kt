@@ -29,6 +29,8 @@ import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.collectAsState
 import com.nuvio.app.controller.ControllerManager
 import com.nuvio.app.isDesktop
@@ -71,13 +73,10 @@ internal fun OpeningOverlay(
     message: String? = null,
     progress: Float? = null,
 ) {
-    val contentAlpha by animateFloatAsState(
-        targetValue = 1f,
-        animationSpec = tween(durationMillis = 700, delayMillis = 400, easing = LinearEasing),
-        label = "openingOverlayContentAlpha",
-    )
-    val pulse = rememberInfiniteTransition(label = "openingOverlayContentPulse")
-    val contentScale by pulse.animateFloat(
+    val reduced = com.nuvio.app.LocalApexVisuals.current.reduceMotion
+    val opacity = remember { androidx.compose.animation.core.Animatable(if (reduced) 1f else 0f) }
+    LaunchedEffect(reduced) { opacity.animateTo(1f, tween(if (reduced) 0 else 185)) }
+    val contentScale = if (isDesktop || reduced) 1f else rememberInfiniteTransition(label = "openingOverlayContentPulse").animateFloat(
         initialValue = 1f,
         targetValue = 1.04f,
         animationSpec = infiniteRepeatable(
@@ -85,7 +84,8 @@ internal fun OpeningOverlay(
             repeatMode = RepeatMode.Reverse,
         ),
         label = "openingOverlayContentScale",
-    )
+    ).value
+    var logoReady by remember(logo) { mutableStateOf(false) }
     var logoLoadError by remember(logo) { mutableStateOf(false) }
     val logoUrl = logo?.takeIf { it.isNotBlank() }
 
@@ -97,10 +97,10 @@ internal fun OpeningOverlay(
         // Match the viewport-relative dimensions in the desktop player's controls.css.
         val logoWidth = if (isDesktop) minOf(maxWidth * .78f, maxHeight * .50f) else minOf(320.dp, maxWidth - 48.dp)
         val logoHeight = if (isDesktop) maxHeight * .28f else minOf(180.dp, maxHeight * 0.4f)
-        val statusSize = if (isDesktop) with(LocalDensity.current) { (maxHeight * .02f).toSp() }
+        val statusSize = if (isDesktop) with(LocalDensity.current) { (maxHeight * .021f).coerceIn(13.dp, 19.dp).toSp() }
             else MaterialTheme.typography.labelMedium.fontSize
-        val statusHeight = if (isDesktop) maxHeight * .10f else 40.dp
-        val titleFontSize = if (maxWidth < 600.dp) 30.sp else 42.sp
+        val statusHeight = if (isDesktop) (maxHeight * .10f).coerceIn(52.dp, 88.dp) else 40.dp
+        val titleFontSize = if (maxWidth < 600.dp || maxHeight < 480.dp) 28.sp else 40.sp
         if (artwork != null) {
             AsyncImage(
                 model = artwork,
@@ -145,7 +145,7 @@ internal fun OpeningOverlay(
             contentDescription = stringResource(Res.string.compose_player_close),
         )
 
-        val targetProgress = progress?.coerceIn(0f, 1f)
+        val targetProgress = progress?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
         val animatedProgress by animateFloatAsState(
             targetValue = targetProgress ?: 0f,
             animationSpec = tween(
@@ -160,7 +160,7 @@ internal fun OpeningOverlay(
                 .fillMaxSize()
                 .padding(centeredVerticalBarPadding(24.dp)),
             content = {
-                Box(contentAlignment = Alignment.Center) {
+                Box(Modifier.then(if (isDesktop) Modifier.height(logoHeight.coerceAtLeast(92.dp)) else Modifier), contentAlignment = Alignment.Center) {
                     if (logoUrl != null && !logoLoadError) {
                         Box(
                             modifier = Modifier
@@ -173,13 +173,14 @@ internal fun OpeningOverlay(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .graphicsLayer {
-                                        alpha = if (progressActive) 0.25f else contentAlpha
+                                        alpha = if (progressActive) 0.25f else opacity.value
                                         if (!progressActive && !isDesktop) {
                                             scaleX = contentScale
                                             scaleY = contentScale
                                         }
                                     },
                                 contentScale = ContentScale.Fit,
+                                onSuccess = { logoReady = true },
                                 onError = { logoLoadError = true },
                             )
                             if (progressActive) {
@@ -197,36 +198,38 @@ internal fun OpeningOverlay(
                                 )
                             }
                         }
-                    } else if (!title.isNullOrBlank()) {
+                    }
+                    if ((!logoReady || logoLoadError) && !title.isNullOrBlank()) {
                         Text(
                             text = title,
                             color = Color.White,
                             textAlign = TextAlign.Center,
                             maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.nuvioTypeScale.displayMd.copy(
-                                fontSize = titleFontSize,
+                                fontSize = titleFontSize, lineHeight = titleFontSize * 1.12f,
                                 fontWeight = FontWeight.ExtraBold,
                             ),
                             modifier = Modifier
                                 .padding(horizontal = 24.dp)
                                 .graphicsLayer {
-                                    alpha = contentAlpha
+                                    alpha = opacity.value
                                     scaleX = contentScale
                                     scaleY = contentScale
                                 },
                         )
-                    } else {
+                    } else if (logoUrl == null || logoLoadError) {
                         NuvioLoadingIndicator(
                             modifier = Modifier.size(54.dp),
                         )
                     }
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    val showHorizontalProgress = progressActive && (logoUrl == null || logoLoadError)
+                    val showHorizontalProgress = progressActive && (!logoReady || logoLoadError)
                     if (!isDesktop) Spacer(modifier = Modifier.height(16.dp))
                     Crossfade(
                         targetState = message?.takeIf { it.isNotBlank() },
-                        animationSpec = tween(260),
+                        animationSpec = tween(if (reduced) 0 else 160),
                         label = "openingLoadingMessage",
                         modifier = Modifier
                             .fillMaxWidth()
@@ -239,6 +242,7 @@ internal fun OpeningOverlay(
                                     color = Color.White.copy(alpha = 0.72f),
                                     textAlign = TextAlign.Center,
                                     maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontSize = statusSize, lineHeight = statusSize * 1.35f, fontWeight = FontWeight.SemiBold,
                                     ),

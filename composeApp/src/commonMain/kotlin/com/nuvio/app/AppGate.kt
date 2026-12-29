@@ -166,6 +166,7 @@ internal fun AppGate(
     }
 
     val authState by AuthRepository.state.collectAsStateWithLifecycle()
+    val reduced = LocalApexVisuals.current.reduceMotion
     val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
     val profileAvatars by AvatarRepository.avatars.collectAsStateWithLifecycle()
     val networkStatusUiState by remember {
@@ -534,9 +535,9 @@ internal fun AppGate(
                 val enter = if (targetState == AppGateScreen.Main.name) {
                     EnterTransition.None
                 } else {
-                    fadeIn(tween(400)) + scaleIn(tween(400), initialScale = 0.94f)
+                    if (reduced) fadeIn(tween(90)) else fadeIn(tween(230)) + scaleIn(tween(270), initialScale = .98f)
                 }
-                enter.togetherWith(fadeOut(tween(250)))
+                enter.togetherWith(fadeOut(tween(if (reduced) 80 else 165)))
             },
         ) { currentGate ->
             when (currentGate) {
@@ -622,9 +623,9 @@ internal fun AppGate(
             enter = if (skipProfileSelectionEnterAnimation) {
                 EnterTransition.None
             } else {
-                fadeIn(tween(400))
+                fadeIn(tween(if (reduced) 90 else 220))
             },
-            exit = fadeOut(tween(400)),
+            exit = fadeOut(tween(if (reduced) 90 else 240)),
             modifier = Modifier
                 .fillMaxSize()
                 .zIndex(NuvioTokens.Z.dialog),

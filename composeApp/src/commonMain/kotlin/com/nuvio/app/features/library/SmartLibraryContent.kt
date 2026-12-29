@@ -115,6 +115,7 @@ internal fun SmartLibraryRows(
                 Modifier.padding(horizontal = 16.dp), action = retry)
         }
         when {
+            error && cards.isEmpty() -> Unit
             loading && cards.isEmpty() -> libraryVerticalSkeletonItems(columns)
             visible.isEmpty() -> item {
                 Text(when {

@@ -553,9 +553,9 @@ const setPipLocked = locked => {
   }
   syncPipLockLabels();
 };
-const prefersReducedMotion = window.matchMedia &&
+const systemReducedMotion = window.matchMedia &&
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-const modalTransitionMs = prefersReducedMotion ? 1 : 240;
+let prefersReducedMotion = systemReducedMotion;
 const chromeAutoHideDelayMs = 2600;
 const chromeActivityThrottleMs = 300;
 const hiddenCursorHideDelayMs = 1800;
@@ -1046,7 +1046,7 @@ const syncPauseMetadataTimer = showOpening => {
     pauseMetadataTimer = 0;
     pauseMetadataReady = true;
     renderChrome();
-  }, prefersReducedMotion ? 1 : 5000);
+  }, 5000);
 };
 
 const renderPauseMetadataOverlay = showOpening => {
@@ -1116,6 +1116,10 @@ const setModalVisibility = (modal, visible, animated = true) => {
     modal.dataset.modalState = "open";
     modal.hidden = false;
     modal.classList.remove("modal-closing");
+    if (prefersReducedMotion) {
+      modal.classList.add("modal-visible");
+      return;
+    }
     window.requestAnimationFrame(() => {
       if (modal.dataset.modalState === "open") {
         modal.classList.add("modal-visible");
@@ -1139,11 +1143,18 @@ const setModalVisibility = (modal, visible, animated = true) => {
       modal.hidden = true;
       modal.classList.remove("modal-closing");
     }
-  }, modalTransitionMs);
+  }, prefersReducedMotion ? 1 : 240);
   modalCloseTimers.set(modal, timer);
 };
 
+let modalCloseTimer;
+const scheduleModalClose = () => {
+  window.clearTimeout(modalCloseTimer);
+  modalCloseTimer = window.setTimeout(closePlayerModal, 120);
+};
+
 const closePlayerModal = (notifyDismiss = false, animated = true) => {
+  window.clearTimeout(modalCloseTimer);
   const closingModal = activeModal;
   activeModal = "";
   clearPendingCustomSubtitleStyling();
@@ -1160,6 +1171,7 @@ const closePlayerModal = (notifyDismiss = false, animated = true) => {
 };
 
 const openPlayerModal = modal => {
+  window.clearTimeout(modalCloseTimer);
   const targetModal = modalByName[modal];
   if (!targetModal) {
     closePlayerModal(false);
@@ -1252,7 +1264,7 @@ const renderSpeedOptionList = () => {
     row.addEventListener("click", event => {
       event.stopPropagation();
       send("setPlaybackSpeed", opt.value);
-      window.setTimeout(closePlayerModal, 120);
+      scheduleModalClose();
     });
     const labelElement = document.createElement("span");
     labelElement.className = "track-label";
@@ -1278,7 +1290,7 @@ const renderAudioTrackList = () => {
     row.addEventListener("click", event => {
       event.stopPropagation();
       send("selectAudioTrack", trackIdValue(track));
-      window.setTimeout(closePlayerModal, 120);
+      scheduleModalClose();
     });
     const copy = document.createElement("span");
     copy.className = "audio-track-copy";
@@ -1291,7 +1303,7 @@ const renderAudioTrackList = () => {
       const detail = document.createElement("span");
       detail.className = "audio-track-language";
       detail.textContent = displayLanguageName(language);
-      copy.appendChild(detail);
+      if (detail.textContent.toLowerCase() !== name.textContent.trim().toLowerCase()) copy.appendChild(detail);
     }
     row.appendChild(copy);
     row.appendChild(buildCheckIcon());
@@ -2039,7 +2051,7 @@ const renderSourceVirtualRows = () => {
     wrapper.style.transform = `translateY(${sourceVirtualOffsets[index]}px)`;
     const row = buildSourceRow(item, selected => {
       send("selectSource", Number(selected.index) || 0);
-      window.setTimeout(closePlayerModal, 120);
+      scheduleModalClose();
     });
     wrapper.appendChild(row);
     fragment.appendChild(wrapper);
@@ -2302,7 +2314,7 @@ const renderEpisodeStreams = (modalOpened = false) => {
     items.forEach(item => {
       episodeStreamList.appendChild(buildSourceRow(item, selected => {
         send("selectEpisodeStream", Number(selected.index) || 0);
-        window.setTimeout(closePlayerModal, 120);
+        scheduleModalClose();
       }));
     });
     currentEpisodeStreamItems = items;
@@ -2465,7 +2477,7 @@ const renderChaptersModal = (modalOpened = false) => {
       row.addEventListener("click", event => {
         event.stopPropagation();
         send("selectChapter", index);
-        window.setTimeout(closePlayerModal, 120);
+        scheduleModalClose();
       });
       const main = document.createElement("span");
       main.className = "chapter-row-main";
@@ -2679,7 +2691,7 @@ const startSkipPromptAutoHide = () => {
     skipPromptAutoHideActive = false;
     skipPromptAutoHidden = true;
     renderNativePlaybackPrompts();
-  }, prefersReducedMotion ? 1 : 10000);
+  }, 10000);
 };
 
 const syncSkipPromptPlacement = showSkip => {
@@ -3276,7 +3288,8 @@ const pendingScenes = new Set();
 let sceneTarget = -1;
 let sceneIdleTimer = 0;
 let lastPreviewDirection = null;
-const sceneHint = document.getElementById("sceneHint");
+const sceneAccept = document.getElementById("sceneAccept");
+const sceneCancel = document.getElementById("sceneCancel");
 
 const hideScene = () => {
   stopPreviewMotion();
@@ -3459,7 +3472,8 @@ const startPreview = direction => {
     isScrubbing = true;
     send("tvSceneChoice", 1);
     scrubPositionMs = Number(state.positionMs) || 0;
-    sceneHint.textContent = "✕ " + (state.playLabel || "Play") + "     ◯ " + (state.cancelLabel || state.backLabel);
+    setTextContent(sceneAccept, state.playLabel || "Play");
+    setTextContent(sceneCancel, state.cancelLabel || state.backLabel);
     clearChromeAutoHideTimer();
   }
   previewDirection = direction;
@@ -4586,6 +4600,10 @@ window.playerControls = nextState => {
   if (typeof state.volumeLevel === "number" && state.volumeLevel > 0) {
     preMuteVolumeLevel = state.volumeLevel;
   }
+  document.documentElement.lang = state.localeTag || navigator.language || "en";
+  prefersReducedMotion = Boolean(systemReducedMotion || state.reduceMotion);
+  root.classList.toggle("reduced-motion", prefersReducedMotion);
+  root.classList.toggle("xbox-hints", state.playStationHints === false);
   root.classList.toggle("tv-layout", Boolean(state.tvLayout));
   brightnessButton.hidden = !Number.isFinite(state.videoBrightness);
   const brightnessLabel = state.videoBrightnessLabel || "Brightness";

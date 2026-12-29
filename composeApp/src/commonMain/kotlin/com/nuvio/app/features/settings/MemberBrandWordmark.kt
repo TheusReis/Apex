@@ -95,7 +95,7 @@ internal fun MemberBrandWordmark(
         val tier = access.tier
         AnimatedVisibility(
             visible = tier != null,
-            enter = fadeIn(tween(360)) +
+            enter = if (com.nuvio.app.LocalApexVisuals.current.reduceMotion) fadeIn(tween(85)) else fadeIn(tween(360)) +
                 expandHorizontally(tween(420), expandFrom = Alignment.Start) +
                 scaleIn(tween(420), initialScale = 0.94f),
         ) {
@@ -142,7 +142,7 @@ internal fun rememberMemberBadgeGradientBrush(
     style: MemberBadgeStyle,
     size: IntSize,
 ): Brush {
-    val gradientProgress = if (LocalScreenActive.current) {
+    val gradientProgress = if (LocalScreenActive.current && !com.nuvio.app.LocalApexVisuals.current.reduceMotion) {
         val gradientTransition = rememberInfiniteTransition(label = "memberBadgeGradient")
         val progress by gradientTransition.animateFloat(
             initialValue = 0f,

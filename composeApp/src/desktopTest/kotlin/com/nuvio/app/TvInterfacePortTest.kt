@@ -613,8 +613,8 @@ class TvInterfacePortTest {
     @Test
     fun htpcShouldersVisitEveryMainSectionInBothDirections() {
         val sections = HtpcTab.entries
-        assertEquals(listOf(HtpcTab.Library, HtpcTab.Achievements, HtpcTab.Social, HtpcTab.Profile, HtpcTab.Home), sections.map { it.move(1) })
-        assertEquals(listOf(HtpcTab.Profile, HtpcTab.Home, HtpcTab.Library, HtpcTab.Achievements, HtpcTab.Social), sections.map { it.move(-1) })
+        assertEquals(listOf(HtpcTab.Home, HtpcTab.Library, HtpcTab.Achievements, HtpcTab.Social, HtpcTab.Profile, HtpcTab.Search), sections.map { it.move(1) })
+        assertEquals(listOf(HtpcTab.Profile, HtpcTab.Search, HtpcTab.Home, HtpcTab.Library, HtpcTab.Achievements, HtpcTab.Social), sections.map { it.move(-1) })
     }
 
     @Test

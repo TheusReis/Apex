@@ -83,6 +83,7 @@ internal fun PlayerSidePanel(
     val tokens = MaterialTheme.nuvio
     val backgroundInteraction = remember { MutableInteractionSource() }
     val panelInteraction = remember { MutableInteractionSource() }
+    val reduced = com.nuvio.app.LocalApexVisuals.current.reduceMotion
     val slideDirection = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
 
     PlatformBackHandler(enabled = visible, onBack = onDismiss)
@@ -100,8 +101,8 @@ internal fun PlayerSidePanel(
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(200)),
-        exit = fadeOut(tween(160)),
+        enter = fadeIn(tween(if (reduced) 85 else 200)),
+        exit = fadeOut(tween(if (reduced) 75 else 160)),
         modifier = modifier,
     ) {
         BoxWithConstraints(
@@ -128,8 +129,8 @@ internal fun PlayerSidePanel(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .animateEnterExit(
-                        enter = slideInHorizontally(tween(250)) { it * slideDirection },
-                        exit = slideOutHorizontally(tween(200)) { it * slideDirection },
+                        enter = if (reduced) androidx.compose.animation.EnterTransition.None else slideInHorizontally(tween(250)) { it * slideDirection },
+                        exit = if (reduced) androidx.compose.animation.ExitTransition.None else slideOutHorizontally(tween(200)) { it * slideDirection },
                     )
                     .width(resolvedWidth)
                     .fillMaxHeight()

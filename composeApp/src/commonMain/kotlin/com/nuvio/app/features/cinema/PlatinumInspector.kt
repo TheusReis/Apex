@@ -77,7 +77,7 @@ internal fun PlatinumInspector(
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             key(item.id) {
-                val cycle = rememberInfiniteTransition(label = "inspection").animateFloat(0f, 1f,
+                val cycle = if (com.nuvio.app.LocalApexVisuals.current.reduceMotion) null else rememberInfiniteTransition(label = "inspection").animateFloat(0f, 1f,
                     infiniteRepeatable(tween(12000, easing = LinearEasing)), label = "art")
                 if (hasLivingScene(item.id)) {
                     Box(Modifier.size(diameter), contentAlignment = Alignment.Center) {
@@ -86,7 +86,7 @@ internal fun PlatinumInspector(
                 } else {
                     PlatinumEmblem(item, Modifier.size(diameter).drawWithContent {
                         drawContent()
-                        drawInspection(art, cycle.value, rank)
+                        if (cycle != null) drawInspection(art, cycle.value, rank)
                     })
                 }
             }

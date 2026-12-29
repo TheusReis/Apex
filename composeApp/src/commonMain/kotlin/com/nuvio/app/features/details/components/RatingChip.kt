@@ -129,7 +129,7 @@ fun RatingChip(
         )
         AnimatedContent(
             targetState = rating,
-            transitionSpec = {
+            transitionSpec = com.nuvio.app.apexTransition {
                 (slideInVertically { it / 2 } + fadeIn(tween(160))) togetherWith
                     (slideOutVertically { -it / 2 } + fadeOut(tween(120))) using
                     SizeTransform(clip = false)

@@ -157,7 +157,8 @@ fun DetailActionButtons(
                             role = Role.Button,
                         )
                         .secondaryClick(onPlayLongClick)
-                        .height(buttonHeight),
+                        .height(buttonHeight)
+                        .padding(horizontal = if (tvMode) 12.dp else 0.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -236,7 +237,7 @@ fun DetailActionButtons(
             }
 
             if (hasSecondaryActions) {
-                if (tvMode) Spacer(modifier = Modifier.width(14.dp))
+                if (tvMode) Spacer(modifier = Modifier.width(12.dp))
                 Surface(
                     modifier = Modifier
                         .size(iconButtonSize),

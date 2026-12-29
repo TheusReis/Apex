@@ -47,8 +47,9 @@ private fun SocialInbox(rooms: SocialRooms, close: () -> Unit) {
     LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp),
         contentPadding = PaddingValues(bottom = 28.dp)) {
         item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                Column {
                     RoomHint(when (unread.size) {
                         0 -> "Convites e seguidores"
                         1 -> "1 notificação não lida"
@@ -63,7 +64,7 @@ private fun SocialInbox(rooms: SocialRooms, close: () -> Unit) {
         if (rooms.followerProblem.isNotBlank()) item { RoomHint(rooms.followerProblem) }
         if (rooms.offline) item { RoomHint("Sem conexão. Tentando atualizar…") }
         if (rooms.problem.isNotEmpty()) item { RoomHint(rooms.problem) }
-        if (rooms.inbox.isEmpty() && !rooms.offline) item {
+        if (rooms.inbox.isEmpty() && !rooms.offline && rooms.problem.isBlank()) item {
             Box(Modifier.fillMaxWidth().roomPanel().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
                 RoomHint(if (rooms.inboxLoaded) "Nenhuma notificação por enquanto." else "Carregando…")
             }
@@ -120,7 +121,7 @@ private fun InboxNotice(rooms: SocialRooms, notice: JsonObject, close: () -> Uni
                 group -> "$actor convidou você para o grupo."
                 else -> "$actor convidou você para assistir junto."
             })
-            if (active) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (active) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 RoomAction("Aceitar", true, !rooms.busy) { respond(true) }
                 RoomAction("Recusar", enabled = !rooms.busy) { respond(false) }
             }

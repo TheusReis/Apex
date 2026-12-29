@@ -3943,25 +3943,38 @@ svg {
 .tv-back-hint {
   display: inline-flex;
   align-items: center;
-  gap: 0.48em;
-  padding: 0.36em 0.7em;
-  border-radius: 10px;
-  background: rgba(16, 16, 18, 0.68);
+  gap: .54em;
+  padding: .6em 1em;
+  border-radius: 2em;
   color: #f5f5f7;
   font-size: clamp(14px, 1.35vh, 20px);
   font-weight: 600;
   white-space: nowrap;
   pointer-events: none;
 }
-.tv-back-hint::before {
+.tv-back-hint::before, #sceneHint span::before {
   content: "";
   box-sizing: border-box;
   width: 1.5em;
   height: 1.5em;
   flex: none;
   border-radius: 50%;
-  border: 1px solid #575d6a;
-  background: radial-gradient(circle, #282b34 28%, #f1f2f5 31% 39%, #282b34 43%);
+  background: radial-gradient(circle, #e0e1e4 29%, #292b31 32% 43%, #e0e1e4 46%);
+  display: inline-grid;
+  place-items: center;
+  text-shadow: none;
+}
+#sceneHint span { display: inline-flex; align-items: center; gap: .4em; }
+#sceneCancel { margin-left: 1em; }
+#sceneHint #sceneAccept::before {
+  background: linear-gradient(45deg, transparent 42%, #292b31 43% 57%, transparent 58%) center / 54% 54% no-repeat,
+    linear-gradient(-45deg, transparent 42%, #292b31 43% 57%, transparent 58%) center / 54% 54% no-repeat, #e0e1e4;
+}
+.xbox-hints .tv-back-hint::before, .xbox-hints #sceneHint #sceneCancel::before {
+  content: "B"; background: #e0e1e4; color: #292b31; font-weight: 750;
+}
+.xbox-hints #sceneHint #sceneAccept::before {
+  content: "A"; background: #e0e1e4; color: #292b31; font-weight: 750;
 }
 .tv-back-hint[hidden] { display: none; }
 .tv-layout #openingFullscreenButton { display: none; }
@@ -4148,6 +4161,7 @@ svg {
 .tv-end-heading { letter-spacing: .1em; text-transform: uppercase; }
 .tv-end-artwork.image-error { visibility: hidden; }
 .tv-end-content h1 {
+  overflow-wrap: anywhere;
   margin: 0;
   font-size: clamp(28px, 5.4vh, 72px);
   line-height: 1.02;
@@ -4188,6 +4202,61 @@ svg {
 .tv-end-actions svg { width: 1.1em; height: 1.1em; fill: currentColor; }
 
 .player.tv-episode-ended > .content { visibility: hidden; }
+
+/* Keep episode actions in view beside the credits on short displays. */
+@media (max-height: 460px), (max-width: 560px) {
+  .tv-end-content { padding: 14px 4vw 18px; }
+  .tv-end-series, .tv-end-meta { margin-bottom: 6px; }
+  .tv-end-content h1 { font-size: clamp(20px, 4vw, 28px); line-height: 1.1; }
+  .tv-end-overview { -webkit-line-clamp: 2; }
+  .tv-end-overview, .tv-end-status { margin-top: 8px; }
+  .tv-end-actions { margin-top: 12px; }
+  .tv-end-actions button { font-size: 14px; padding: .55em .9em; }
+}
+@media (max-height: 320px) {
+  .tv-end-overview { display: none; }
+}
+
+.player.reduced-motion *, .player.reduced-motion *::before, .player.reduced-motion *::after {
+  animation-duration: 1ms !important;
+  animation-delay: 0ms !important;
+  animation-iteration-count: 1 !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+
+/* Keep style controls reachable below the track lists in narrow windows. */
+@media (max-width: 1280px) {
+  .player.tv-layout .subtitle-rail-panel { width: 94vw !important; max-width: 94vw; }
+  .player.tv-layout .subtitle-rails { width: 100%; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  .player.tv-layout .subtitle-rails.style-visible {
+    grid-template-columns: minmax(0, .85fr) minmax(0, 1.2fr) minmax(260px, 1fr);
+    gap: 12px;
+  }
+}
+@media (max-width: 860px) {
+  .player.tv-layout .subtitle-rails.style-visible {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    grid-template-rows: max-content max-content;
+    overflow: hidden auto;
+    scrollbar-width: thin;
+    scrollbar-color: #ffffff50 transparent;
+  }
+  .player.tv-layout .subtitle-rails.style-visible::-webkit-scrollbar { display: block; width: 6px; }
+  .player.tv-layout .subtitle-rails.style-visible::-webkit-scrollbar-thumb { background: #ffffff50; border-radius: 5px; }
+  .player.tv-layout .subtitle-rails.style-visible .track-list { max-height: clamp(128px, 34vh, 300px); }
+  .player.tv-layout .subtitle-style-rail { grid-column: 1 / -1; }
+  .player.tv-layout .subtitle-style-rail .style-panel { overflow: visible; max-height: none; }
+  .player.tv-layout .subtitle-language-row .track-label { white-space: normal; overflow-wrap: anywhere; }
+}
+@media (max-width: 480px) {
+  .player.tv-layout .subtitle-rails, .player.tv-layout .subtitle-rails.style-visible {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(3, max-content);
+    overflow: hidden auto;
+  }
+  .player.tv-layout .subtitle-rails .track-list { max-height: 32vh; }
+}
 
 /* Keep ultrawide playback controls within easy visual reach. */
 @media (min-aspect-ratio: 21/10) {
@@ -4417,11 +4486,18 @@ svg {
   font-weight: 600;
   margin-top: .35em;
   text-shadow: 0 1px 4px black;
-  background: #111d;
   border-radius: 2em;
-  padding: .32em .8em;
+  padding: .6em 1em;
   display: table;
   margin-inline: auto;
+}
+#sceneHint, .tv-back-hint {
+  background: linear-gradient(180deg, rgba(43,44,49,.95), rgba(21,22,26,.95)) padding-box,
+    linear-gradient(180deg, #ffffff42, #ffffff14) border-box;
+  border: 1px solid transparent;
+  box-shadow: 0 3px 12px #0003;
+  color: #f2f2f5;
+  text-shadow: none;
 }
 #sceneTime { display: inline-block; background: #101010ea; padding: .18em .65em; border-radius: 2em; }
 .player:is(:not(.tv-layout),.chrome-hidden,.modal-open,.pip-mode) #scenePreview { display: none; }

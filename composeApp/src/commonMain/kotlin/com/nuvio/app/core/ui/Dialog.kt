@@ -128,8 +128,8 @@ fun DialogSurface(
     ControllerAlertDialog(onDismissRequest, properties, onControllerEvent) {
         Surface(
             modifier = modifier
-                .fillMaxWidth()
-                .widthIn(max = tokens.components.dialogMaxWidth),
+                .widthIn(max = tokens.components.dialogMaxWidth)
+                .fillMaxWidth(),
             shape = tokens.shapes.dialog,
             color = containerColor ?: tokens.colors.surfaceDialog,
             contentColor = tokens.colors.textPrimary,
@@ -173,7 +173,7 @@ fun DialogButtons(
         val gap = NuvioTokens.Space.s10.roundToPx()
         val width = constraints.maxWidth
         val totalGap = gap * (measurables.size - 1).coerceAtLeast(0)
-        val itemWidth = (width - totalGap) / measurables.size.coerceAtLeast(1)
+        val itemWidth = (width - totalGap).coerceAtLeast(0) / measurables.size.coerceAtLeast(1)
         if (measurables.all { it.maxIntrinsicWidth(constraints.maxHeight) <= itemWidth }) {
             val placeables = measurables.map { it.measure(Constraints.fixedWidth(itemWidth)) }
             layout(width, placeables.maxOfOrNull { it.height } ?: 0) {

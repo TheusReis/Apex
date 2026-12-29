@@ -33,6 +33,16 @@ A fileira **Porque você assistiu** usa o último filme ou episódio concluído 
 
 O cabeçalho de reprodução em andamento indica quantas séries têm episódios novos disponíveis. Selecione o cabeçalho para navegar pelas novidades. O aviso pode ser desligado no mesmo menu.
 
+## Aparência e movimento
+
+No Apex para Windows, cada perfil pode ajustar **Configurações → Interface → Aparência neste perfil**.
+
+- **Reduzir movimento** substitui o deslocamento entre abas por uma transição breve de opacidade e reduz o zoom dos cartões.
+- **Barra de navegação opaca** mantém o fundo da barra sólido sobre as imagens.
+- **Prévias ao passar o mouse** controla a abertura de prévias flutuantes nos cartões compatíveis.
+
+Ao ocultar um título das recomendações ou de **Em andamento** pelo menu do cartão, use **Desfazer** no aviso durante cinco segundos. O progresso continua salvo.
+
 ## Biblioteca e listas inteligentes
 
 Em **Biblioteca → Minha lista**, veja os títulos salvos na fonte ativa, sem repetir o mesmo identificador e tipo entre listas. **Quero assistir**, **Assistindo** e **Concluídos** usam o progresso e as marcações de assistido. Concluir um episódio por si só não conclui a série. **Novos episódios** aparece quando a tela inicial identifica lançamentos disponíveis e os avisos estão ativos.

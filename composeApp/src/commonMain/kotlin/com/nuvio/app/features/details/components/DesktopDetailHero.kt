@@ -291,7 +291,7 @@ fun DesktopDetailHero(
         Column(
             modifier = Modifier
                 .align(if (tvDetails) Alignment.TopStart else Alignment.BottomStart)
-                .widthIn(max = if (tvDetails) (maxWidth * 0.48f).coerceIn(360.dp, 600.dp) else 760.dp)
+                .widthIn(max = if (tvDetails) (maxWidth * .50f).coerceIn(410.dp, 620.dp) else 760.dp)
                 .padding(
                     start = pageHorizontalPadding,
                     end = space.s32,
@@ -361,7 +361,7 @@ fun DesktopDetailHero(
                 Spacer(modifier = Modifier.height(if (tvDetails) 10.dp else space.s16))
                 ExpandableDescription(
                     text = synopsis,
-                    collapsedMaxLines = if (tvDetails) 3 else 4,
+                    collapsedMaxLines = if (!tvDetails) 4 else if (viewportHeight < 540.dp) 2 else 3,
                     style = if (tvDetails) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge.copy(
                         fontSize = NuvioTokens.Type.bodyLg,
                         lineHeight = NuvioTokens.LineHeight.bodyLg,
@@ -380,7 +380,7 @@ fun DesktopDetailHero(
                 )
             }
             DetailActionButtons(
-                modifier = Modifier.widthIn(max = if (tvDetails) 278.dp else 520.dp),
+                modifier = Modifier.widthIn(max = if (tvDetails) (if (shuffleEnabled) 350.dp else 306.dp) else 520.dp),
                 playLabel = if (isPrimaryPlayEnabled) playButtonLabel else stringResource(Res.string.playback_unavailable),
                 playEnabled = isPrimaryPlayEnabled,
                 pinnedAction = shuffleAction?.takeIf { shuffleEnabled },
@@ -392,7 +392,7 @@ fun DesktopDetailHero(
                     ))
                     if (!shuffleEnabled) shuffleAction?.let(::add)
                     if (onGaps != null) add(DetailSecondaryAction(
-                        label = "Trechos sem registro", icon = Icons.Default.History, onClick = onGaps,
+                        label = com.nuvio.app.htpcText("Trechos sem registro", "Unrecorded segments"), icon = Icons.Default.History, onClick = onGaps,
                     ))
                     add(DetailSecondaryAction(
                         label = if (isWatched) {

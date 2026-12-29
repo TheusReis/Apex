@@ -1004,7 +1004,7 @@ internal fun Modifier.desktopPosterHoverScale(
     var everHighlighted by remember(interactionSource) { mutableStateOf(false) }
     if (highlighted) everHighlighted = true
     val hoverModifier = if (attachHoverable) Modifier.hoverable(interactionSource) else Modifier
-    if (!everHighlighted) {
+    if (!everHighlighted || com.nuvio.app.LocalApexVisuals.current.reduceMotion) {
         return this.then(hoverModifier)
     }
 
