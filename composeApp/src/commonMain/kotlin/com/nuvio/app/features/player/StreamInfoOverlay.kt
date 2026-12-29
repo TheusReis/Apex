@@ -307,6 +307,9 @@ internal fun rememberStreamInfoSections(
                 stringResource(Res.string.stream_info_frame_rate) to
                     mediaInfo.videoFrameRate?.let { "${formatDecimal(it.toDouble(), 3)} fps" },
                 stringResource(Res.string.stream_info_bitrate) to mediaInfo.videoBitrate?.let(::formatBitrate),
+                stringResource(Res.string.apex_source_format) to mediaInfo.sourceFormat,
+                stringResource(Res.string.apex_decoder) to mediaInfo.decoder,
+                stringResource(Res.string.apex_video_filters) to mediaInfo.videoFilters,
             ),
         )
     } else null

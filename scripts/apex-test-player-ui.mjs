@@ -40,6 +40,21 @@ async function simulate() {
     check('PS', !root.classList.contains('xbox-hints'))
     playerControls({playStationHints: false})
     check('Xbox', root.classList.contains('xbox-hints'))
+    playerControls({streamInfoSections: [{title:'Vídeo', items:[
+      {label:'Codec', value:'HEVC'}, {label:'Resolução', value:'3840 × 2160'},
+      {label:'Formato da fonte', value:'Dolby Vision P8 · 10 bit'},
+      {label:'Decodificação', value:'D3D11VA'}]}]})
+    openPlayerModal('streamInfo')
+    await wait(200)
+    check('source signal', streamInfoContent.textContent.includes('Dolby Vision P8 · 10 bit') &&
+      streamInfoContent.textContent.includes('D3D11VA'))
+    playerControls({streamInfoSections:[{title:'Vídeo', items:[
+      {label:'Formato da fonte', value:'SDR · 8 bit'}, {label:'Filtros solicitados', value:'RTX VSR + RTX HDR'}]}]})
+    await wait(120)
+    check('filter change', streamInfoContent.textContent.includes('RTX VSR + RTX HDR') &&
+      !streamInfoContent.textContent.includes('Dolby Vision') &&
+      streamInfoContent.scrollWidth <= streamInfoContent.clientWidth + 1)
+    closePlayerModal()
     openPlayerModal('audio')
     document.querySelectorAll('.audio-track-row')[1].click()
     expect('selectAudioTrack', 8)
@@ -48,6 +63,14 @@ async function simulate() {
     check('rapid menu switch', activeModal === 'subtitles')
     document.querySelector('.subtitle-option-row').click()
     expect('selectBuiltInSubtitleTrack', 3)
+    subtitleDelayMinus.click()
+    expect('subtitleDelayDelta', -100)
+    subtitleDelayPlus.dispatchEvent(new MouseEvent('click', {shiftKey:true}))
+    expect('subtitleDelayDelta', 25)
+    subtitleDelayMinus.dispatchEvent(new MouseEvent('click', {shiftKey:true}))
+    expect('subtitleDelayDelta', -25)
+    subtitleDelayReset.click()
+    expect('subtitleDelayReset', 0)
     openPlayerModal('chapters')
     document.querySelectorAll('.chapter-row')[1].click()
     expect('selectChapter', 1)
@@ -65,6 +88,11 @@ async function simulate() {
     document.querySelector('[data-episode-index="1"]').click()
     expect('selectEpisode', 1)
     closePlayerModal()
+    for (const [code, shiftKey, delta] of [['KeyG', false, -100], ['KeyH', false, 100],
+      ['KeyG', true, -25], ['KeyH', true, 25]]) {
+      document.dispatchEvent(new KeyboardEvent('keydown', {code, shiftKey, bubbles:true}))
+      expect('subtitleDelayDelta', delta)
+    }
     const frame = {duration:600, position:150, bufferedPosition:215, paused:false}
     playerUpdate(frame)
     nuvioTvPlaybackInput(10)
@@ -73,19 +101,89 @@ async function simulate() {
     check('buffering', bufferingStatus.classList.contains('visible'))
     playerUpdate({...frame, position:140})
     check('resume', !bufferingStatus.classList.contains('visible') && state.isPlaying)
-    playerControls({party:{synced:true}})
+    playerControls({seekStepSeconds:15, controlsVisible:true, pointerPreviewEnabled:true})
+    check('jump label', actionBar.querySelector('[aria-label="+15 s"] text')?.textContent === '15')
+    nuvioTvPlaybackInput(11)
+    expect('scrubFinish', 155000)
+    nuvioTvPlaybackInput(18)
+    nuvioTvPlaybackInput(20)
+    check('trigger preview', sceneTarget === 140000)
+    nuvioTvPlaybackInput(5)
+    check('cancel preview', scenePreview.hidden && state.positionMs === 155000)
+    events.length = 0
+    const rail = seek.getBoundingClientRect()
+    const hover = fraction => seek.dispatchEvent(new PointerEvent('pointermove', {
+      pointerType:'mouse', clientX:rail.left + rail.width * fraction
+    }))
+    check('rail reachable', document.elementFromPoint(rail.left + rail.width / 2, rail.top + rail.height / 2) === seek)
+    hover(.25)
+    hover(.5)
+    await wait(220)
+    const requests = events.filter(e => e.type === 'seekPreviewFast')
+    check('hover without seek', rail.width > 0 && requests.length === 1 &&
+      !events.some(e => e.type.startsWith('scrub')) && state.positionMs === 155000)
+    const target = requests[0].value
+    nuvioScene(target, 1, 1, '/wAA', true)
+    check('thumbnail', !sceneFrame.hidden && scenePreview.getBoundingClientRect().width > 0 &&
+      Math.abs(target - 300000) < 2000)
+    seek.dispatchEvent(new PointerEvent('pointerleave'))
+    nuvioScene(target, 1, 1, '/wAA')
+    check('late frame', scenePreview.hidden)
+    seek.value = 400
+    seek.dispatchEvent(new Event('input'))
+    check('drag', sceneTarget === 240000)
+    seek.dispatchEvent(new Event('change'))
+    check('commit drag', scenePreview.hidden && events.filter(e => e.type === 'scrubFinish').length === 1)
+    playerControls({holdToSpeedEnabled:true, holdToSpeedValue:2.5, playbackSpeedLabel:'1,5x'})
+    const space = type => document.dispatchEvent(new KeyboardEvent(type, {code:'Space', bubbles:true}))
+    events.length = 0
+    space('keydown')
+    await wait(300)
+    space('keyup')
+    check('restore speed', events.filter(e => e.type === 'setPlaybackSpeed').map(e => e.value).join() === '2.5,1.5')
+    space('keydown')
+    window.dispatchEvent(new Event('blur'))
+    space('keyup')
+    check('blur cancels tap', !events.some(e => e.type === 'setPlaybackStateQuiet'))
+    events.length = 0
+    playerUpdate({...frame, paused:true})
+    space('keydown')
+    await wait(300)
+    playerUpdate(frame)
+    playerUpdate({...frame, paused:true, loading:true})
+    space('keyup')
+    check('restore pause after buffering', events.filter(e => e.type === 'setPlaybackStateQuiet')
+      .map(e => e.value).join() === '1,0')
+    playerUpdate({...frame, paused:true})
+    playerUpdate({...frame, position:140})
+    playerControls({seekStepSeconds:10, party:{synced:true}})
+    events.length = 0
     nuvioTvPlaybackInput(10)
     nuvioTvPlaybackInput(10)
     await wait(900)
     check('one room seek', events.filter(e => e.type === 'scrubFinish').length === 1)
     expect('scrubFinish', 120000)
-    playerControls({party:null})
+    nuvioTvPlaybackInput(10)
+    playerControls({searchingNextEpisode:true})
+    await wait(400)
+    check('discard previous episode seek', !events.some(e => e.type === 'scrubFinish'))
+    playerControls({party:null, searchingNextEpisode:false})
+    playerControls({seekStepSeconds:30})
+    playerUpdate({...frame, position:595})
+    nuvioTvPlaybackInput(11)
+    expect('scrubFinish', 600000)
+    playerControls({seekStepSeconds:5})
+    playerUpdate({...frame, position:3})
+    nuvioTvPlaybackInput(10)
+    expect('scrubFinish', 0)
     const end = {heading:'Próximo episódio', playLabel:'Assistir agora', countdownActive:true}
     playerControls({tvEndScreen:end})
     await wait(100)
     nuvioTvPlaybackInput(5)
     expect('cancelTvEndAutoplay', 0)
     nuvioTvPlaybackInput(4)
+    nuvioTvPlaybackInput(4)
+    check('single transition', events.filter(e => e.type === 'playNextEpisode').length === 1)
     expect('playNextEpisode', 0)
     playerControls({tvEndScreen:{...end, playLabel:'Voltar', waitingForHost:true, countdownActive:false}})
     nuvioTvPlaybackInput(4)
@@ -127,7 +225,7 @@ try {
       const browser = spawn(process.env.EDGE_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
         ['--headless', '--disable-gpu', '--no-first-run', '--disable-background-networking',
           '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--user-data-dir=' + join(tmp, size),
-          '--window-size=' + size, '--virtual-time-budget=3000', '--dump-dom',
+          '--window-size=' + size, '--virtual-time-budget=6000', '--dump-dom',
           'http://127.0.0.1:' + server.address().port + '/controls.html'],
         {timeout:10000, stdio:'ignore', windowsHide:true})
       browser.once('error', reject)

@@ -142,7 +142,7 @@ internal fun PlaybackInterfaceSettings(
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-private fun HoldToSpeedValueDialog(
+internal fun HoldToSpeedValueDialog(
     selectedSpeed: Float,
     onSpeedSelected: (Float) -> Unit,
     onDismiss: () -> Unit,

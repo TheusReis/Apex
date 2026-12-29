@@ -285,9 +285,13 @@ internal fun SocialBoard(
 }
 
 @Composable
-private fun SocialTab(label: String, active: Boolean, action: () -> Unit) {
+private fun SocialTab(label: String, active: Boolean, action: () -> Unit) =
+    ApexSectionTab("social_tab_$label", "social_tabs", label, active, action)
+
+@Composable
+internal fun ApexSectionTab(id: String, group: String, label: String, active: Boolean, action: () -> Unit) {
     Box(Modifier.heightIn(min = 34.dp).controllerFocusable(
-        id = "social_tab_$label", groupKey = "social_tabs", isDefaultFocus = active,
+        id = id, groupKey = group, isDefaultFocus = active,
         shape = ProfileActionShape, selectLabel = label, onSelect = action,
     ).clip(ProfileActionShape).clickable(role = Role.Tab, onClick = action).semantics { selected = active }
         .padding(horizontal = 7.dp), contentAlignment = Alignment.Center) {

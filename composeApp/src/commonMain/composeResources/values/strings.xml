@@ -2653,6 +2653,16 @@
     <string name="stream_info_section_audio">AUDIO</string>
     <string name="stream_info_section_subtitle">SUBTITLE</string>
     <string name="stream_info_codec">Codec</string>
+    <string name="apex_source_format">Source format</string>
+    <string name="apex_player_controls">Playback controls</string>
+    <string name="apex_seek_step">Skip forward and back</string>
+    <string name="apex_hold_hint">Hold Space or the left mouse button over the video. Release to restore the previous speed.</string>
+    <string name="apex_decoder">Decoding</string>
+    <string name="apex_hw_only">Hardware only</string>
+    <string name="apex_hw_auto">Hardware with software fallback</string>
+    <string name="apex_sw_only">Software only (CPU)</string>
+    <string name="apex_rtx_requires_hw">To use RTX Video, select hardware decoding and the built-in player.</string>
+    <string name="apex_video_filters">Requested filters</string>
     <string name="stream_info_resolution">Resolution</string>
     <string name="stream_info_frame_rate">Frame Rate</string>
     <string name="stream_info_bitrate">Bitrate</string>

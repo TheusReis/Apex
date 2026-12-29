@@ -69,7 +69,7 @@ internal fun preferredServerAudioIndex(
     targets: List<String>,
 ): Int? =
     preference?.let { findPersistedAudioTrackIndex(tracks, it) }?.takeIf { it >= 0 }
-        ?: targets.firstNotNullOfOrNull { target -> tracks.firstOrNull { audioTrackMatchesLanguage(it, target) }?.index }
+        ?: findPreferredAudioTrackIndex(tracks, targets).takeIf { it >= 0 }
 
 internal fun PlayerScreenRuntime.selectServerAudioTrack(index: Int) {
     persistAudioPreference(serverAudioTracks.firstOrNull { it.index == index })

@@ -5,6 +5,7 @@ import com.nuvio.app.core.i18n.localizedSubtitleLinesLoadError
 import com.nuvio.app.features.addons.httpGetTextWithHeaders
 import com.nuvio.app.features.autosync.AutoSyncPlayerController
 import com.nuvio.app.features.streams.StreamLinkCacheRepository
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 internal fun PlayerScreenRuntime.fetchAddonSubtitlesForActiveItem() {
@@ -70,11 +71,13 @@ internal fun PlayerScreenRuntime.setSubtitleDelay(delayMs: Int) {
 
 internal fun PlayerScreenRuntime.loadSubtitleAutoSyncCues(force: Boolean = false) {
     val subtitle = selectedAddonSubtitle ?: return
-    if (!force && subtitleAutoSyncState.cues.isNotEmpty()) return
+    if (!force && (subtitleAutoSyncState.cues.isNotEmpty() || subtitleCueJob?.isActive == true)) return
     // Offline: the cue download would only hang, so skip it and leave the state as is.
     if (isNetworkOffline()) return
+    val key = activePlaybackKey
+    subtitleCueJob?.cancel()
     subtitleAutoSyncState = subtitleAutoSyncState.copy(isLoading = true, errorMessage = null)
-    scope.launch {
+    subtitleCueJob = scope.launch {
         val result = runCatching {
             val body = httpGetTextWithHeaders(
                 url = subtitle.url,
@@ -82,6 +85,7 @@ internal fun PlayerScreenRuntime.loadSubtitleAutoSyncCues(force: Boolean = false
             )
             PlayerSubtitleCueParser.parse(body, subtitle.url)
         }
+        if (!isActive || key != activePlaybackKey || selectedAddonSubtitle?.url != subtitle.url) return@launch
         result.fold(
             onSuccess = { cues ->
                 subtitleAutoSyncState = subtitleAutoSyncState.copy(

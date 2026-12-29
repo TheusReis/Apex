@@ -107,6 +107,8 @@ internal expect object PlayerSettingsStorage {
     fun saveCenterMixLevelDb(db: Int)
     fun loadNightMode(): String?
     fun saveNightMode(value: String)
+    fun loadSeekStepSeconds(): Int?
+    fun saveSeekStepSeconds(seconds: Int)
     fun loadDecoderPriority(): Int?
     fun saveDecoderPriority(priority: Int)
     fun loadMapDV7ToHevc(): Boolean?

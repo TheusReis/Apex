@@ -305,7 +305,9 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
     BindAudioAmplificationEffects()
     BindNightModeEffects()
 
-    LaunchedEffect(selectedAddonSubtitleId, useCustomSubtitles, activeSourceUrl) {
+    LaunchedEffect(selectedAddonSubtitleId, useCustomSubtitles, activeSourceUrl, playbackSession.videoId) {
+        subtitleCueJob?.cancel()
+        subtitleCueJob = null
         subtitleAutoSyncState = SubtitleAutoSyncUiState()
     }
 

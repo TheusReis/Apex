@@ -69,6 +69,7 @@ actual object PlayerSettingsStorage {
     private const val maintainOriginalAudioOnDownmixKey = "maintain_original_audio_on_downmix"
     private const val centerMixLevelDbKey = "center_mix_level_db"
     private const val nightModeKey = "night_mode"
+    private const val seekStepSecondsKey = "seek_step_seconds"
     private const val decoderPriorityKey = "decoder_priority"
     private const val mapDV7ToHevcKey = "map_dv7_to_hevc"
     private const val tunnelingEnabledKey = "tunneling_enabled"
@@ -179,6 +180,7 @@ actual object PlayerSettingsStorage {
         maintainOriginalAudioOnDownmixKey,
         centerMixLevelDbKey,
         nightModeKey,
+        seekStepSecondsKey,
         decoderPriorityKey,
         mapDV7ToHevcKey,
         tunnelingEnabledKey,
@@ -832,6 +834,20 @@ actual object PlayerSettingsStorage {
 
     actual fun saveNightMode(value: String) {
         NSUserDefaults.standardUserDefaults.setObject(value, forKey = ProfileScopedKey.of(nightModeKey))
+    }
+
+    actual fun loadSeekStepSeconds(): Int? {
+        val defaults = NSUserDefaults.standardUserDefaults
+        val key = ProfileScopedKey.of(seekStepSecondsKey)
+        return if (defaults.objectForKey(key) != null) {
+            defaults.integerForKey(key).toInt()
+        } else {
+            null
+        }
+    }
+
+    actual fun saveSeekStepSeconds(seconds: Int) {
+        NSUserDefaults.standardUserDefaults.setInteger(seconds.toLong(), forKey = ProfileScopedKey.of(seekStepSecondsKey))
     }
 
     actual fun loadDecoderPriority(): Int? {

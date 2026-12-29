@@ -3,6 +3,8 @@ package com.nuvio.app.features.settings
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performClick
+import com.nuvio.app.features.player.seekStepMs
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import com.nuvio.app.DesktopTvMode
@@ -21,6 +23,34 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ApexSettingsTest {
+    @Test fun playerKeepsCustomSeekAndHoldChoices() {
+        for (seconds in listOf(5, 10, 15, 30)) {
+            val prefs = PlayerSettingsUiState(seekStepSeconds = seconds, holdToSpeedValue = 1.5f,
+                holdToSpeedEnabled = false).apexPlayback()
+            assertEquals(seconds * 1000L, prefs.seekStepMs)
+            assertEquals(1.5f, prefs.holdToSpeedValue)
+            assertFalse(prefs.holdToSpeedEnabled)
+        }
+        assertEquals(10_000L, PlayerSettingsUiState(seekStepSeconds = -1).apexPlayback().seekStepMs)
+        assertEquals(2f, PlayerSettingsUiState(holdToSpeedValue = Float.NaN).apexPlayback().holdToSpeedValue)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun seekChoicesAreReachableFromVideoSettings() = runDesktopComposeUiTest(width = 1280, height = 960) {
+        if (!com.nuvio.app.isWindows) return@runDesktopComposeUiTest
+        setContent {
+            NuvioTheme {
+                CompositionLocalProvider(LocalDesktopTvMode provides DesktopTvMode(true) {}) {
+                    PlaybackVideoSettings(true, PlayerSettingsUiState().apexPlayback())
+                }
+            }
+        }
+        onNodeWithText("10 s").performClick()
+        onNodeWithText("5 s").assertIsDisplayed()
+        onNodeWithText("15 s").assertIsDisplayed()
+        onNodeWithText("30 s").assertIsDisplayed()
+    }
+
     @OptIn(ExperimentalTestApi::class)
     @Test fun smartPlaybackOptionsAreVisibleOnDesktop() = runDesktopComposeUiTest(width = 1280, height = 720) {
         var resume = ""

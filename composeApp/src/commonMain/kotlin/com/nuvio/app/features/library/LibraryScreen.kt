@@ -837,7 +837,7 @@ private fun LazyListScope.cloudLibrarySkeletonItems() {
 }
 
 @Composable
-private fun LibrarySourceSwitch(
+internal fun LibrarySourceSwitch(
     selectedMode: LibraryViewMode,
     showServers: Boolean,
     showCinema: Boolean,
@@ -847,8 +847,8 @@ private fun LibrarySourceSwitch(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier.fillMaxWidth().then(if (tv) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
+        horizontalArrangement = Arrangement.spacedBy(if (tv) 16.dp else 8.dp),
     ) {
         if (tv) {
             val modes = buildList {
@@ -858,9 +858,8 @@ private fun LibrarySourceSwitch(
                 if (showServers) add(LibraryViewMode.Servers to stringResource(Res.string.library_source_servers))
             }
             modes.forEach { (mode, label) ->
-                ProfileAction("library_mode_${mode.name}", label, groupKey = "library_modes",
-                    background = if (selectedMode == mode) ProfileActionBackground.Primary else ProfileActionBackground.Subtle
-                ) { onModeSelected(mode) }
+                com.nuvio.app.ApexSectionTab("library_mode_${mode.name}", "library_modes", label,
+                    selectedMode == mode) { onModeSelected(mode) }
             }
             return@Row
         }
@@ -1373,7 +1372,7 @@ private fun LibraryEmptyCard(title: String, message: String, modifier: Modifier 
     }
 }
 
-private enum class LibraryViewMode {
+internal enum class LibraryViewMode {
     Smart,
     Saved,
     Cinema,

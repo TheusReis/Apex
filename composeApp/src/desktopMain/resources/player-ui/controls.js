@@ -575,7 +575,13 @@ const chromeInteractionSelector = [
   ".next-episode-card",
 ].join(",");
 
+let nextEpisodeBlockedUntil = 0;
 const send = (type, value = 0) => {
+  if (type === "playNextEpisode") {
+    const now = performance.now();
+    if (state.searchingNextEpisode || now < nextEpisodeBlockedUntil) return;
+    nextEpisodeBlockedUntil = now + 900;
+  }
   const bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.player;
   if (bridge) {
     bridge.postMessage({ type, value });
@@ -681,9 +687,10 @@ const syncVolumeControl = () => {
   }
 };
 
+const seekSeconds = () => [5, 10, 15, 30].includes(state.seekStepSeconds) ? state.seekStepSeconds : 10;
 const seekToastLabel = command => {
-  if (command === "seekBack" || command === "keyboardSeekBack") return "-10s";
-  if (command === "seekForward" || command === "keyboardSeekForward") return "+10s";
+  if (command === "seekBack" || command === "keyboardSeekBack") return "-" + seekSeconds() + "s";
+  if (command === "seekForward" || command === "keyboardSeekForward") return "+" + seekSeconds() + "s";
   if (command === "pictureInPicture" || command === "pip") return state.pipLabel || "";
   return "";
 };
@@ -1486,6 +1493,10 @@ const renderSubtitleSelectionRails = () => {
   if (styleVisible) renderSubtitleStylePanel();
 };
 
+const adjustSubtitleDelay = (event, direction) => {
+  send("subtitleDelayDelta", direction * (event.shiftKey ? 25 : 100));
+};
+
 const formatDelay = delayMs => {
   const value = Number(delayMs) || 0;
   const sign = value >= 0 ? "+" : "-";
@@ -1580,6 +1591,10 @@ const renderSubtitleStylePanel = () => {
   const customStylingEnabled = pendingCustomSubtitleStyling ?? storedCustomStyling;
   subtitleDelayLabel.textContent = state.subtitleDelayLabel || "Subtitle Delay";
   subtitleDelayValue.textContent = formatDelay(state.subtitleDelayMs);
+  subtitleDelayMinus.title = "G  −100 ms  ·  Shift + G  −25 ms";
+  subtitleDelayPlus.title = "H  +100 ms  ·  Shift + H  +25 ms";
+  subtitleDelayMinus.setAttribute("aria-label", subtitleDelayLabel.textContent + " −100 ms");
+  subtitleDelayPlus.setAttribute("aria-label", subtitleDelayLabel.textContent + " +100 ms");
   subtitleDelayReset.textContent = state.resetLabel || "Reset";
   autoSyncLabel.textContent = state.autoSyncLabel || "Auto Sync";
   autoSyncReload.textContent = state.reloadSmallLabel || "Reload";
@@ -2962,9 +2977,11 @@ const renderTvEndScreen = (covered) => {
 const actionBar = document.querySelector(".action-pill");
 const desktopActions = Array.from(actionBar.children);
 let groupedActions = false;
+let renderedSeekSeconds = 0;
 const syncActionGroups = () => {
   const grouped = !!state.tvLayout && !state.isInPip;
-  if (grouped === groupedActions) return;
+  if (grouped === groupedActions && (!grouped || renderedSeekSeconds === seekSeconds())) return;
+  renderedSeekSeconds = seekSeconds();
   groupedActions = grouped;
   // Reuse the native controls and their listeners across TV, windowed and PiP layouts.
   fullscreenButton.classList.toggle("header-button", !grouped);
@@ -2988,12 +3005,15 @@ const syncActionGroups = () => {
     const button = document.createElement("button");
     button.className = "action";
     button.type = "button";
-    button.setAttribute("aria-label", forward ? "+10 s" : "−10 s");
-    button.innerHTML = '<svg><use href="#icon-' + (forward ? "forward10" : "replay10") + '"></use></svg>';
+    button.setAttribute("aria-label", (forward ? "+" : "\u2212") + seekSeconds() + " s");
+    button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-' +
+      (forward ? "forwardStep" : "replayStep") + '"></use>' +
+      '<text x="12" y="18" font-size="7.5" font-weight="700" fill="currentColor" text-anchor="middle">' +
+      seekSeconds() + '</text></svg>';
     button.addEventListener("click", event => {
       event.stopPropagation();
       noteChromeActivity(true);
-      fineSeek(forward, 10000);
+      fineSeek(forward, seekSeconds() * 1000);
     });
     return button;
   };
@@ -3010,6 +3030,7 @@ const syncActionGroups = () => {
 };
 
 const renderChrome = () => {
+  if (pointerScene && !canPreviewPointer()) hideScene();
   if (choosingScene) {
     if (!state.tvLayout || state.isInPip || activeModal || state.isEnded || state.searchingNextEpisode ||
         !(state.durationMs > 0) || playbackErrorText()) endSceneChoice(false);
@@ -3062,7 +3083,8 @@ const renderChrome = () => {
     pipButton.hidden = !pipLabel;
   }
   syncPipLockLabels();
-  const showBuffering = Boolean(!showError && state.isLoading && !activeModal && !showOpening);
+  const showBuffering = Boolean(!showError && state.isLoading && !activeModal && !showOpening &&
+    !isScrubbing && !state.tvEndScreen && !state.searchingNextEpisode);
   bufferingStatus.classList.toggle("visible", showBuffering);
   setAttr(bufferingStatus, "aria-hidden", showBuffering ? "false" : "true");
   bufferingLoadingIndicator.setActive(showBuffering);
@@ -3132,11 +3154,11 @@ const isTextEntryTarget = target => {
   return Boolean(element && element.type !== "range");
 };
 
-const requestPlaybackState = (eventType, revealControls) => {
+const requestPlaybackState = (eventType, revealControls, requestedPlaying) => {
   const currentIsPlaying = pendingIsPlaying === null
     ? Boolean(state.isPlaying)
     : pendingIsPlaying;
-  const nextIsPlaying = !currentIsPlaying;
+  const nextIsPlaying = requestedPlaying ?? !currentIsPlaying;
   pendingIsPlaying = nextIsPlaying;
   state = {
     ...state,
@@ -3291,7 +3313,10 @@ let lastPreviewDirection = null;
 const sceneAccept = document.getElementById("sceneAccept");
 const sceneCancel = document.getElementById("sceneCancel");
 
+let pointerScene = false;
 const hideScene = () => {
+  pointerScene = false;
+  scenePreview.classList.remove("pointer-scene");
   stopPreviewMotion();
   sceneFrame.hidden = true;
   lastPreviewDirection = null;
@@ -3327,7 +3352,8 @@ const paintScene = image => {
 
 const decodeScene = (width, height, rgb) => {
   if (!(width > 0 && height > 0) || width * height > 640 * 640) return;
-  const bytes = atob(rgb);
+  let bytes;
+  try { bytes = atob(rgb); } catch { return; }
   if (bytes.length !== width * height * 3) return;
   const image = new ImageData(width, height);
   for (let i = 0, j = 0; i < bytes.length; i += 3, j += 4) {
@@ -3364,7 +3390,7 @@ const updateScenePrefetch = () => {
   const jumped = lastVideoMs === null || Math.abs(position - lastVideoMs) > 5000;
   lastVideoMs = position;
   if (jumped || !state.tvLayout || state.isInPip || !state.isPlaying || state.isEnded ||
-      state.searchingNextEpisode || state.isLoading || choosingScene || isScrubbing ||
+      state.searchingNextEpisode || state.isLoading || choosingScene || pointerScene || isScrubbing ||
       activeModal || playbackErrorText() || !(state.durationMs > 0) ||
       !(state.bufferedPositionMs - position >= 12000)) {
     suspendScenePrefetch(now, state.isLoading && warmingTarget !== null ? 30000 : 3000);
@@ -3438,6 +3464,24 @@ const settlePreview = () => {
 };
 window.addEventListener("blur", settlePreview);
 
+const canPreviewPointer = () => state.pointerPreviewEnabled && state.controlsVisible &&
+  state.durationMs > 0 && !choosingScene && !activeModal && !state.isInPip &&
+  !state.tvEndScreen && !state.searchingNextEpisode && !isOpeningOverlayActive() && !playbackErrorText();
+
+const previewPointer = ms => {
+  if (!canPreviewPointer()) return;
+  if (!pointerScene) {
+    suspendScenePrefetch(performance.now(), 3000);
+    pointerScene = true;
+    scenePreview.classList.add("pointer-scene");
+  }
+  previewScene(ms, state.durationMs);
+};
+
+const hidePointerScene = () => {
+  if (pointerScene) hideScene();
+};
+
 const previewScene = (ms, duration) => {
   const target = Math.round(Math.min(ms, Math.max(0, duration - 250)));
   if (target === sceneTarget) return;
@@ -3446,10 +3490,19 @@ const previewScene = (ms, duration) => {
   sceneTime.textContent = formatTime(ms);
   root.classList.add("previewing");
   scenePreview.hidden = false;
-  const cached = sceneHistory.get(target) || fastSceneHistory.get(target) || warmScenes.get(sceneSlot(target));
+  const cached = sceneHistory.get(target) || fastSceneHistory.get(target) ||
+    warmScenes.get(pointerScene ? target : sceneSlot(target));
   if (cached) {
     pendingScenes.clear();
     paintScene(cached);
+    return;
+  }
+  if (pointerScene) {
+    sceneFrame.hidden = true;
+    clearTimeout(sceneIdleTimer);
+    sceneIdleTimer = setTimeout(() => {
+      if (pointerScene && target === sceneTarget) send("seekPreviewFast", target);
+    }, 150);
     return;
   }
   pendingScenes.add(target);
@@ -3457,9 +3510,10 @@ const previewScene = (ms, duration) => {
   send("seekPreviewFast", target);
 };
 
-const stepSeconds = elapsed => elapsed >= 5000 ? 60 : elapsed >= 2500 ? 30 : elapsed >= 1200 ? 15 : 10;
+const stepSeconds = elapsed => elapsed >= 5000 ? 60 : elapsed >= 2500 ? 30 : elapsed >= 1200 ? Math.max(15, seekSeconds()) : seekSeconds();
 
 const startPreview = direction => {
+  hidePointerScene();
   clearTimeout(sceneIdleTimer);
   clearTimeout(previewRepeatTimer);
   if (!choosingScene) {
@@ -3511,6 +3565,7 @@ const seekFromDpad = (direction, repeat, now = performance.now()) => {
 };
 
 const fineSeek = (isForward, stepMsOverride, repeated = false) => {
+  hidePointerScene();
   endSceneChoice(false);
   suspendScenePrefetch(performance.now(), 3000);
   const direction = isForward ? "forward" : "backward";
@@ -3691,6 +3746,7 @@ window.addEventListener("blur", () => {
   isChromeFocusInside = false;
   clearPressedButton();
   syncChromeAutoHideTimer(isOpeningOverlayActive());
+  spacePressed = false;
   clearSpeedBoostTimers();
   clearNextEpisodeCardDrag();
   releaseFilterRowPointerCaptures();
@@ -3794,11 +3850,11 @@ modalElements.forEach(modal => {
 
 subtitleDelayMinus.addEventListener("click", event => {
   event.stopPropagation();
-  send("subtitleDelayDelta", -100);
+  adjustSubtitleDelay(event, -1);
 });
 subtitleDelayPlus.addEventListener("click", event => {
   event.stopPropagation();
-  send("subtitleDelayDelta", 100);
+  adjustSubtitleDelay(event, 1);
 });
 subtitleDelayReset.addEventListener("click", event => {
   event.stopPropagation();
@@ -4137,6 +4193,17 @@ nextEpisodeCard.addEventListener("click", event => {
   else if (state.nextEpisodePlayable) send("playNextEpisode", 0);
 });
 
+seek.addEventListener("pointermove", event => {
+  if (event.pointerType !== "mouse" || isScrubbing || event.buttons || !canPreviewPointer()) return;
+  const rect = seek.getBoundingClientRect();
+  if (rect.width <= 0) return;
+  const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+  previewPointer(ratio * state.durationMs);
+});
+seek.addEventListener("pointerleave", hidePointerScene);
+seek.addEventListener("pointercancel", hidePointerScene);
+window.addEventListener("blur", hidePointerScene);
+
 seek.addEventListener("input", () => {
   const selected = rangePositionMs();
   endSceneChoice(false);
@@ -4146,11 +4213,13 @@ seek.addEventListener("input", () => {
   noteChromeActivity();
   isScrubbing = true;
   scrubPositionMs = selected;
+  previewPointer(selected);
   setProgress(scrubPositionMs, state.durationMs, state.bufferedPositionMs);
   send("scrubChange", scrubPositionMs);
 });
 
 seek.addEventListener("change", () => {
+  hidePointerScene();
   noteChromeActivity();
   scrubPositionMs = rangePositionMs();
   isScrubbing = false;
@@ -4508,7 +4577,7 @@ window.nuvioTvPlaybackInput = command => {
   }
   if (playbackErrorText()) return;
   if (command === 10 || command === 11) {
-    fineSeek(command === 11, 10000);
+    fineSeek(command === 11, seekSeconds() * 1000);
     return;
   }
   if (command >= 6 && command <= 9) return;
@@ -4577,6 +4646,21 @@ tvEndArtwork.addEventListener("error", () => {
 });
 
 window.playerControls = nextState => {
+  if ((nextState.searchingNextEpisode && !state.searchingNextEpisode) ||
+      (nextState.showOpeningOverlay && !state.showOpeningOverlay) ||
+      (nextState.tvEndScreen && !state.tvEndScreen)) {
+    clearTimeout(pendingSeekTimer);
+    pendingSeekTimer = 0;
+    isScrubbing = false;
+    endSceneChoice(false);
+    hidePointerScene();
+    suspendScenePrefetch(performance.now(), 3000);
+    sceneHistory.clear();
+    fastSceneHistory.clear();
+    warmScenes.clear();
+    spacePressed = false;
+    stopSpeedBoost();
+  }
   const previousCloseToken = Number(state.closeModalsToken) || 0;
   const previousSubmitIntroSuccessToken = Number(state.submitIntroSuccessToken) || 0;
   const previousNotificationToken = Number(state.notificationToken) || 0;
@@ -4736,6 +4820,7 @@ let rootPointerStartY = 0;
 let pipPointerStartX = 0;
 let pipPointerStartY = 0;
 let pipPointerDown = false;
+let spacePressed = false;
 let spaceHoldTimer = null;
 let isSpaceBoosting = false;
 let pausedBeforeSpeedBoosting = false;
@@ -4768,6 +4853,7 @@ const preventClickAndStopSpeedBoost = () => {
 }
 
 const clearSpaceHoldTimerAndStopSpeedBoost = () => {
+  spacePressed = false;
   clearSpaceHoldTimer();
   if (isSpaceBoosting || isSpeedBoosting) {
     isSpaceBoosting = false;
@@ -4787,12 +4873,13 @@ const formatSpeedBoostString = (speedValue) => {
 };
 
 const getCurrentPlaybackSpeed = () => {
-  const currentSpeedStr = String(state.playbackSpeedLabel || "1x");
+  const currentSpeedStr = String(state.playbackSpeedLabel || "1x").replace(",", ".");
   return parseFloat(currentSpeedStr.replace("x", "")) || 1.0;
 };
 
 const canSpeedBoostStart = () => {
-  return state.holdToSpeedEnabled && (getCurrentPlaybackSpeed() !== normalizedSpeedBoost());
+  return state.holdToSpeedEnabled && !activeModal && !state.isInPip && !state.searchingNextEpisode &&
+    !state.tvEndScreen && !currentParty().synced && !playbackErrorText() && (getCurrentPlaybackSpeed() !== normalizedSpeedBoost());
 };
 
 const startSpeedBoost = () => {
@@ -4801,7 +4888,7 @@ const startSpeedBoost = () => {
   if (preSpeedBoostRate == null) preSpeedBoostRate = getCurrentPlaybackSpeed();
   if (!state.isPlaying) {
     pausedBeforeSpeedBoosting = true;
-    requestPlaybackState("setPlaybackStateQuiet", false);
+    requestPlaybackState("setPlaybackStateQuiet", false, true);
   }
   const speedBoostValue = normalizedSpeedBoost();
   showPlayerToast(`${formatSpeedBoostString(speedBoostValue)}x`, { icon: "icon-speed", persistent: true });
@@ -4818,7 +4905,7 @@ const stopSpeedBoost = () => {
   preSpeedBoostRate = null;
   if (pausedBeforeSpeedBoosting) {
     pausedBeforeSpeedBoosting = false;
-    requestPlaybackState("setPlaybackStateQuiet", false);
+    requestPlaybackState("setPlaybackStateQuiet", false, false);
   }
   send("setPlaybackSpeed", restoreSpeed);
   hidePlayerToast();
@@ -4839,6 +4926,7 @@ root.addEventListener("pointerdown", event => {
 
   clearSpeedBoostHoldTimer();
   speedBoostHoldTimer = window.setTimeout(() => {
+    if (!canSpeedBoostStart()) return;
     isHoldSpeedActive = true;
     suppressNextRootClick = true;
     startSpeedBoost();
@@ -5014,6 +5102,7 @@ document.addEventListener("keyup", event => {
     return;
   }
   if (event.code === "Space") {
+    if (!spacePressed) return;
     if (clearSpaceHoldTimerAndStopSpeedBoost()) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (!tvEndScreen.hidden || activeModal || isTextEntryTarget(event.target)) return;
@@ -5276,12 +5365,12 @@ document.addEventListener("keydown", event => {
   }
   if (event.code === "KeyG") {
     event.preventDefault();
-    send("subtitleDelayDelta", -100);
+    adjustSubtitleDelay(event, -1);
     return;
   }
   if (event.code === "KeyH") {
     event.preventDefault();
-    send("subtitleDelayDelta", 100);
+    adjustSubtitleDelay(event, 1);
     return;
   }
   if (event.code === "KeyM") {
@@ -5357,18 +5446,16 @@ document.addEventListener("keydown", event => {
     return;
   }
 
-  if (canSpeedBoostStart() && event.code === "Space") {
+  if (event.code === "Space") {
+    if (activeModal || isTextEntryTarget(event.target)) return;
     event.preventDefault();
-    if (event.repeat) {
-      if (!isSpeedBoosting) {
-        isSpaceBoosting = true;
-        startSpeedBoost();
-      }
-      return;
-    }
+    if (event.repeat) return;
+    spacePressed = true;
+    if (!canSpeedBoostStart()) return;
     clearSpaceHoldTimer();
     isSpaceBoosting = false;
     spaceHoldTimer = window.setTimeout(() => {
+      if (!canSpeedBoostStart()) return;
       isSpaceBoosting = true;
       startSpeedBoost();
     }, 220);

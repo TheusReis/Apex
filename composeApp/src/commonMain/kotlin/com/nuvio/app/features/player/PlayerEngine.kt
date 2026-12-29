@@ -173,6 +173,7 @@ data class PlayerControlsState(
     val pauseOverlayDescription: String = "",
     val resizeModeLabel: String = "Fit",
     val playbackSpeedLabel: String = "1x",
+    val seekStepSeconds: Int = 10,
     val holdToSpeedEnabled: Boolean = true,
     val holdToSpeedValue: Float? = 2f,
     val volumeLevel: Float? = null,

@@ -43,6 +43,7 @@ data class PlayerSettingsUiState(
     val pauseOverlayEnabled: Boolean = true,
     val showParentalGuide: Boolean = true,
     val resizeMode: PlayerResizeMode = PlayerResizeMode.Fit,
+    val seekStepSeconds: Int = 10,
     val holdToSpeedEnabled: Boolean = true,
     val holdToSpeedValue: Float = 2f,
     val touchGesturesEnabled: Boolean = true,
@@ -165,8 +166,8 @@ internal fun PlayerSettingsUiState.apexPlayback() = copy(
     showParentalGuide = true,
     chapterTitleEnabled = true,
     androidExoChaptersEnabled = true,
-    holdToSpeedEnabled = true,
-    holdToSpeedValue = 2f,
+    seekStepSeconds = normalizedSeekStep(seekStepSeconds),
+    holdToSpeedValue = holdToSpeedValue.takeIf { it.isFinite() && it in 1.25f..4f } ?: 2f,
     touchGesturesEnabled = true,
     streamAutoPlayPreferBingeGroup = true,
     streamAutoPlayNextEpisodeFallbackEnabled = true,
@@ -179,6 +180,10 @@ internal fun PlayerSettingsUiState.apexPlayback() = copy(
     stillWatchingEnabled = false,
 )
 
+internal val seekStepOptions = listOf(5, 10, 15, 30)
+internal fun normalizedSeekStep(seconds: Int?) = seconds?.takeIf { it in seekStepOptions } ?: 10
+internal val PlayerSettingsUiState.seekStepMs get() = seekStepSeconds * 1000L
+
 object PlayerSettingsRepository {
     private val _uiState = MutableStateFlow(PlayerSettingsUiState())
     val uiState: StateFlow<PlayerSettingsUiState> = _uiState.asStateFlow()
@@ -190,6 +195,7 @@ object PlayerSettingsRepository {
     private var pauseOverlayEnabled = true
     private var showParentalGuide = true
     private var resizeMode = PlayerResizeMode.Fit
+    private var seekStepSeconds = 10
     private var holdToSpeedEnabled = true
     private var holdToSpeedValue = 2f
     private var touchGesturesEnabled = true
@@ -300,6 +306,7 @@ object PlayerSettingsRepository {
         pauseOverlayEnabled = true
         showParentalGuide = true
         resizeMode = PlayerResizeMode.Fit
+        seekStepSeconds = 10
         holdToSpeedEnabled = true
         holdToSpeedValue = 2f
         touchGesturesEnabled = true
@@ -406,6 +413,7 @@ object PlayerSettingsRepository {
         resizeMode = PlayerSettingsStorage.loadResizeMode()
             ?.let { runCatching { PlayerResizeMode.valueOf(it) }.getOrNull() }
             ?: PlayerResizeMode.Fit
+        if (com.nuvio.app.isWindows) seekStepSeconds = normalizedSeekStep(PlayerSettingsStorage.loadSeekStepSeconds())
         holdToSpeedEnabled = PlayerSettingsStorage.loadHoldToSpeedEnabled() ?: true
         holdToSpeedValue = PlayerSettingsStorage.loadHoldToSpeedValue() ?: 2f
         touchGesturesEnabled = PlayerSettingsStorage.loadTouchGesturesEnabled() ?: true
@@ -429,7 +437,7 @@ object PlayerSettingsRepository {
             normalizeLanguageCode(PlayerSettingsStorage.loadSecondaryPreferredAudioLanguage())
         preferredSubtitleLanguage =
             normalizeLanguageCode(PlayerSettingsStorage.loadPreferredSubtitleLanguage())
-                ?: SubtitleLanguageOption.NONE
+                ?: if (com.nuvio.app.isWindows) SubtitleLanguageOption.DEVICE else SubtitleLanguageOption.NONE
         secondaryPreferredSubtitleLanguage =
             normalizeLanguageCode(PlayerSettingsStorage.loadSecondaryPreferredSubtitleLanguage())
         subtitleStyle = SubtitleStyleState(
@@ -649,6 +657,14 @@ object PlayerSettingsRepository {
         resizeMode = mode
         publish()
         PlayerSettingsStorage.saveResizeMode(mode.name)
+    }
+
+    fun setSeekStepSeconds(seconds: Int) {
+        ensureLoaded()
+        if (seconds !in seekStepOptions || seekStepSeconds == seconds) return
+        seekStepSeconds = seconds
+        PlayerSettingsStorage.saveSeekStepSeconds(seconds)
+        publish()
     }
 
     fun setHoldToSpeedEnabled(enabled: Boolean) {
@@ -1545,6 +1561,7 @@ object PlayerSettingsRepository {
             pauseOverlayEnabled = pauseOverlayEnabled,
             showParentalGuide = showParentalGuide,
             resizeMode = resizeMode,
+            seekStepSeconds = seekStepSeconds,
             holdToSpeedEnabled = holdToSpeedEnabled,
             holdToSpeedValue = holdToSpeedValue,
             touchGesturesEnabled = touchGesturesEnabled,

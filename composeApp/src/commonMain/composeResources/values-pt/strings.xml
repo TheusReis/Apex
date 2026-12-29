@@ -2543,6 +2543,16 @@
     <string name="stream_info_section_audio">ÁUDIO</string>
     <string name="stream_info_section_subtitle">LEGENDA</string>
     <string name="stream_info_codec">Codec</string>
+    <string name="apex_source_format">Formato da fonte</string>
+    <string name="apex_player_controls">Controles de reprodução</string>
+    <string name="apex_seek_step">Avançar e voltar</string>
+    <string name="apex_hold_hint">Segure a barra de espaço ou o botão esquerdo do mouse sobre o vídeo. Solte para voltar à velocidade anterior.</string>
+    <string name="apex_decoder">Decodificação</string>
+    <string name="apex_hw_only">Somente hardware</string>
+    <string name="apex_hw_auto">Hardware com alternativa por software</string>
+    <string name="apex_sw_only">Somente software (CPU)</string>
+    <string name="apex_rtx_requires_hw">Para usar o RTX Video, selecione a decodificação por hardware e use o player interno.</string>
+    <string name="apex_video_filters">Filtros solicitados</string>
     <string name="stream_info_resolution">Resolução</string>
     <string name="stream_info_frame_rate">Taxa de fotogramas</string>
     <string name="stream_info_bitrate">Taxa de bits</string>

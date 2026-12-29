@@ -596,6 +596,9 @@ internal expect object DeviceLanguagePreferences {
     fun preferredLanguageCodes(): List<String>
 }
 
+private val forcedMarker = Regex("""\b(?:forced|for[cç]ad[oa]s?|forzadas?|placas|letreiros)\b""")
+private val negativeForcedMarker = Regex("""\b(?:not|non|un|n[aã]o)[ ._-]*(?:forced|for[cç]ad[oa]s?)\b""")
+
 fun inferForcedSubtitleTrack(
     label: String?,
     language: String?,
@@ -611,7 +614,9 @@ fun inferForcedSubtitleTrack(
         .joinToString(" ")
         .lowercase()
 
-    if ("forced" in text) return true
+    val markers = text.replace('_', ' ')
+    if (negativeForcedMarker.containsMatchIn(markers)) return false
+    if (forcedMarker.containsMatchIn(markers)) return true
     return text.contains("songs") && text.contains("sign")
 }
 

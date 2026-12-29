@@ -4,6 +4,8 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <d3d11.h>
+#include <dxgi1_6.h>
+#include "video_policy.h"
 #include <dwmapi.h>
 #include <shlobj.h>
 #include <wrl.h>
@@ -519,6 +521,39 @@ std::string mpvShaderCacheDirectory() {
         return std::string();
     }
 }
+
+struct PlaybackDisplay {
+    ComPtr<IDXGIFactory1> factory;
+    HMONITOR monitor = nullptr;
+    bool hdr = false;
+    bool nvidia = false;
+
+    void refresh(HWND window) {
+        HMONITOR next = MonitorFromWindow(window, MONITOR_DEFAULTTONULL);
+        if (factory && factory->IsCurrent() && monitor == next) return;
+        hdr = false;
+        nvidia = false;
+        monitor = next;
+        factory.Reset();
+        if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(factory.GetAddressOf())))) return;
+        ComPtr<IDXGIAdapter1> adapter;
+        for (UINT a = 0; SUCCEEDED(factory->EnumAdapters1(a, adapter.ReleaseAndGetAddressOf())); ++a) {
+            DXGI_ADAPTER_DESC1 gpu{};
+            if (SUCCEEDED(adapter->GetDesc1(&gpu)) && gpu.VendorId == 0x10DE &&
+                !(gpu.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && _wcsnicmp(gpu.Description, L"NVIDIA", 6) == 0)
+                nvidia = true;
+            // Hybrid laptops can drive the screen through a different GPU.
+            ComPtr<IDXGIOutput> output;
+            for (UINT i = 0; SUCCEEDED(adapter->EnumOutputs(i, output.ReleaseAndGetAddressOf())); ++i) {
+                ComPtr<IDXGIOutput6> advanced;
+                DXGI_OUTPUT_DESC1 desc{};
+                if (SUCCEEDED(output.As(&advanced)) && SUCCEEDED(advanced->GetDesc1(&desc)) &&
+                    next && desc.Monitor == next && desc.AttachedToDesktop)
+                    hdr = desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+            }
+        }
+    }
+};
 
 bool unifiedMemoryGpu() {
     static const bool unified = []() {
@@ -1513,7 +1548,7 @@ private:
     };
     std::shared_ptr<PreviewQueue> preview = std::make_shared<PreviewQueue>();
     std::string previewUrl, previewHeaders;
-    std::atomic_bool hwdecLogged = false;  // one-shot log for hwdec-current
+    PlaybackDisplay playbackDisplay;
 
     std::mutex subtitleStyleMutex;
     bool hasAppliedSubtitleStyle = false;
@@ -1842,7 +1877,9 @@ private:
         bool nvidiaRtxHdrEnabled
     ) {
         MpvApi &api = mpvApi();
-        bool rtxVideoEnabled = nvidiaRtxSuperResolutionEnabled || nvidiaRtxHdrEnabled;
+        const bool requestRtx = decoderPriority != 2 && (nvidiaRtxSuperResolutionEnabled || nvidiaRtxHdrEnabled);
+        if (requestRtx) playbackDisplay.refresh(containerHwnd);
+        const bool rtxVideoEnabled = requestRtx && playbackDisplay.nvidia;
         bool fastProfile = !rtxVideoEnabled && unifiedMemoryGpu();
         {
             std::lock_guard<std::mutex> lock(mpvMutex);
@@ -1875,23 +1912,14 @@ private:
                 setMpvOptionStringLocked("gpu-api", "auto");
                 setMpvOptionStringLocked("hwdec", "auto");
             }
-            setMpvOptionStringLocked("hwdec-codecs", "all");
-
-            rtxSuperResolution = nvidiaRtxSuperResolutionEnabled;
-            rtxHdr = nvidiaRtxHdrEnabled;
-            appliedVideoFilter = rtxVideoFilter(false);
-            if (!appliedVideoFilter.empty()) {
-                setMpvOptionStringLocked("vf", appliedVideoFilter.c_str());
-            }
-            setMpvOptionStringLocked("target-colorspace-hint", "yes");
-            if (decoderPriority == 0) {
-                setMpvOptionStringLocked("vd-lavc-software-fallback", "no");
-            } else if (decoderPriority == 2) {
-                setMpvOptionStringLocked("hwdec", "no");
-                setMpvOptionStringLocked("vd-lavc-software-fallback", "yes");
-            } else {
-                setMpvOptionStringLocked("vd-lavc-software-fallback", "yes");
-            }
+            // Keep mpv's codec allowlist and wait for decoded frame metadata before adding filters.
+            rtxSuperResolution = rtxVideoEnabled && nvidiaRtxSuperResolutionEnabled;
+            rtxHdr = rtxVideoEnabled && nvidiaRtxHdrEnabled;
+            setMpvOptionStringLocked("target-colorspace-hint", "auto");
+            if (decoderPriority == 2) setMpvOptionStringLocked("hwdec", "no");
+            const char *fallback = decoderPriority == 0 ? "no" : "yes";
+            if (api.setOptionString(mpv, "hwdec-software-fallback", fallback) < 0)
+                setMpvOptionStringLocked("vd-lavc-software-fallback", fallback);
             setMpvOptionStringLocked("vd-lavc-threads", "4");
             setMpvOptionStringLocked("tone-mapping", "bt.2390");
             setMpvOptionStringLocked("dither-depth", "auto");
@@ -1962,7 +1990,7 @@ private:
 
         setPaused(!playWhenReady);
         auto self = shared_from_this();
-        eventThread = std::thread([self]() { self->drainMpvEvents(); });
+        eventThread = std::thread([self, window = containerHwnd]() { self->drainMpvEvents(window); });
     }
 
     void layoutNativeSubviews() {
@@ -2271,12 +2299,12 @@ private:
         }
     }
 
-    std::string rtxVideoFilter(bool sourceIsSdr) const {
-        const bool hdr = rtxHdr && sourceIsSdr;
-        if (rtxSuperResolution && hdr) {
+    static std::string rtxVideoFilter(apex::VideoFilters filters) {
+        const bool hdr = filters.hdr;
+        if (filters.upscale && hdr) {
             return "d3d11vpp=scale=2:scaling-mode=nvidia:format=x2bgr10:nvidia-true-hdr,format=x2bgr10:transfer=pq:primaries=bt.2020";
         }
-        if (rtxSuperResolution) {
+        if (filters.upscale) {
             return "d3d11vpp=scale=2:scaling-mode=nvidia";
         }
         if (hdr) {
@@ -2285,20 +2313,34 @@ private:
         return "";
     }
 
-    void updateRtxVideoFilter() {
-        if (!rtxHdr) return;
-        std::string gamma = stringProperty("video-params/gamma", "");
-        if (gamma.empty()) return;
-        const bool sourceIsSdr = gamma != "pq" && gamma != "hlg";
-        std::string wanted = rtxVideoFilter(sourceIsSdr);
+    void updateRtxVideoFilter(HWND window) {
+        if (!IsWindow(window)) return;
+        playbackDisplay.refresh(window);
+        RECT view{};
+        GetClientRect(window, &view);
+        const auto filters = apex::videoFilters(
+            rtxSuperResolution, rtxHdr, playbackDisplay.hdr, playbackDisplay.nvidia,
+            stringProperty("hwdec-current", ""), stringProperty("video-params/gamma", ""),
+            int64Property("current-tracks/video/dolby-vision-profile", 0) > 0 ||
+                stringProperty("video-params/colormatrix", "") == "dolbyvision",
+            static_cast<int>(int64Property("video-params/w", 0)),
+            static_cast<int>(int64Property("video-params/h", 0)), view.right, view.bottom);
+        std::string wanted = rtxVideoFilter(filters);
         if (wanted == appliedVideoFilter) return;
         std::lock_guard<std::mutex> lock(mpvMutex);
         if (!mpv) return;
-        mpvApi().setPropertyString(mpv, "vf", wanted.c_str());
-        appliedVideoFilter = wanted;
+        if (mpvApi().setPropertyString(mpv, "vf", wanted.c_str()) >= 0) {
+            appliedVideoFilter = wanted;
+        } else {
+            // A driver or mpv build may reject an optional filter. Avoid a reconfiguration loop.
+            rtxSuperResolution = rtxHdr = false;
+            mpvApi().setPropertyString(mpv, "vf", "");
+            appliedVideoFilter.clear();
+        }
     }
 
-    void drainMpvEvents() {
+    void drainMpvEvents(HWND window) {
+        auto nextDisplayCheck = std::chrono::steady_clock::now();
         while (!stopping.load()) {
             mpv_handle *current = nullptr;
             {
@@ -2320,8 +2362,10 @@ private:
                     sendPlayerLog(message->prefix, message->log_level, message->text);
                 }
             }
-            if (event->event_id == MPV_EVENT_VIDEO_RECONFIG) {
-                updateRtxVideoFilter();
+            if ((rtxHdr || rtxSuperResolution) && (event->event_id == MPV_EVENT_VIDEO_RECONFIG ||
+                    std::chrono::steady_clock::now() >= nextDisplayCheck)) {
+                updateRtxVideoFilter(window);
+                nextDisplayCheck = std::chrono::steady_clock::now() + std::chrono::seconds(2);
             }
             if (event->event_id == MPV_EVENT_END_FILE) {
                 const auto *end = static_cast<const mpv_event_end_file *>(event->data);

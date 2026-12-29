@@ -29,6 +29,8 @@ import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import com.nuvio.app.features.player.PlayerSettingsUiState
+import com.nuvio.app.features.player.seekStepOptions
+import com.nuvio.app.features.player.formatPlaybackSpeedLabel
 
 @Composable
 internal fun PlaybackVideoSettings(
@@ -109,6 +111,8 @@ internal fun PlaybackVideoSettings(
                 }
             }
             if (isWindows) {
+                PlaybackControlsSettings(settings, isTablet)
+                val rtxAllowed = decoderEnabled && settings.decoderPriority != 2
                 SettingsSection(
                     title = stringResource(Res.string.settings_playback_nvidia_rtx_video_section),
                     isTablet = isTablet,
@@ -116,16 +120,20 @@ internal fun PlaybackVideoSettings(
                     SettingsGroup(isTablet = isTablet) {
                         SettingsSwitchRow(
                             title = stringResource(Res.string.settings_playback_nvidia_rtx_super_resolution),
-                            description = stringResource(Res.string.settings_playback_nvidia_rtx_super_resolution_desc),
-                            checked = settings.nvidiaRtxSuperResolutionEnabled,
+                            description = stringResource(if (rtxAllowed) Res.string.settings_playback_nvidia_rtx_super_resolution_desc
+                                else Res.string.apex_rtx_requires_hw),
+                            enabled = rtxAllowed,
+                            checked = rtxAllowed && settings.nvidiaRtxSuperResolutionEnabled,
                             isTablet = isTablet,
                             onCheckedChange = PlayerSettingsRepository::setNvidiaRtxSuperResolutionEnabled,
                         )
                         SettingsGroupDivider(isTablet = isTablet)
                         SettingsSwitchRow(
                             title = stringResource(Res.string.settings_playback_nvidia_rtx_hdr),
-                            description = stringResource(Res.string.settings_playback_nvidia_rtx_hdr_desc),
-                            checked = settings.nvidiaRtxHdrEnabled,
+                            description = stringResource(if (rtxAllowed) Res.string.settings_playback_nvidia_rtx_hdr_desc
+                                else Res.string.apex_rtx_requires_hw),
+                            enabled = rtxAllowed,
+                            checked = rtxAllowed && settings.nvidiaRtxHdrEnabled,
                             isTablet = isTablet,
                             onCheckedChange = PlayerSettingsRepository::setNvidiaRtxHdrEnabled,
                         )
@@ -256,9 +264,9 @@ private fun DecoderPriorityDialog(
     onDismiss: () -> Unit,
 ) {
     val options = listOf(
-        0 to Res.string.settings_playback_decoder_device_only,
-        1 to Res.string.settings_playback_decoder_prefer_device,
-        2 to Res.string.settings_playback_decoder_prefer_app,
+        0 to decoderPriorityRes(0),
+        1 to decoderPriorityRes(1),
+        2 to decoderPriorityRes(2),
     )
 
     DialogSurface(
@@ -288,7 +296,56 @@ private fun DecoderPriorityDialog(
     }
 }
 
-private fun decoderPriorityRes(priority: Int): StringResource = when (priority) {
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
+private fun PlaybackControlsSettings(settings: PlayerSettingsUiState, isTablet: Boolean) {
+    var choosingStep by remember { mutableStateOf(false) }
+    var choosingSpeed by remember { mutableStateOf(false) }
+    val stepLabel = stringResource(Res.string.apex_seek_step)
+    SettingsSection(title = stringResource(Res.string.apex_player_controls), isTablet = isTablet) {
+        SettingsGroup(isTablet = isTablet) {
+            SettingsNavigationRow(title = stepLabel, description = "${settings.seekStepSeconds} s",
+                isTablet = isTablet, onClick = { choosingStep = true })
+            SettingsGroupDivider(isTablet = isTablet)
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_playback_hold_to_speed),
+                description = stringResource(Res.string.apex_hold_hint),
+                checked = settings.holdToSpeedEnabled,
+                isTablet = isTablet,
+                onCheckedChange = PlayerSettingsRepository::setHoldToSpeedEnabled,
+            )
+            if (settings.holdToSpeedEnabled) {
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsNavigationRow(title = stringResource(Res.string.settings_playback_hold_speed),
+                    description = formatPlaybackSpeedLabel(settings.holdToSpeedValue), isTablet = isTablet,
+                    onClick = { choosingSpeed = true })
+            }
+        }
+    }
+    if (choosingStep) DialogSurface(onDismissRequest = { choosingStep = false }, title = stepLabel) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            seekStepOptions.forEach { seconds ->
+                DialogOption(text = "$seconds s", selected = settings.seekStepSeconds == seconds, onClick = {
+                    PlayerSettingsRepository.setSeekStepSeconds(seconds)
+                    choosingStep = false
+                })
+            }
+        }
+        DialogButtons {
+            DialogButton(text = stringResource(Res.string.action_done), onClick = { choosingStep = false })
+        }
+    }
+    if (choosingSpeed) HoldToSpeedValueDialog(settings.holdToSpeedValue, {
+        PlayerSettingsRepository.setHoldToSpeedValue(it)
+        choosingSpeed = false
+    }, { choosingSpeed = false })
+}
+
+private fun decoderPriorityRes(priority: Int): StringResource = if (isWindows) when (priority) {
+    0 -> Res.string.apex_hw_only
+    2 -> Res.string.apex_sw_only
+    else -> Res.string.apex_hw_auto
+} else when (priority) {
     0 -> Res.string.settings_playback_decoder_device_only
     1 -> Res.string.settings_playback_decoder_prefer_device
     2 -> Res.string.settings_playback_decoder_prefer_app

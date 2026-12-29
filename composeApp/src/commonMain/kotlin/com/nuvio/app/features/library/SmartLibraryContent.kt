@@ -11,7 +11,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -92,22 +91,29 @@ internal fun SmartLibraryRows(
     return {
         item("smart_controls") {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically) {
-                    list?.let { base.firstOrNull()?.item?.poster }?.let {
-                        NuvioAsyncImage(it, null, Modifier.size(28.dp, 42.dp).clip(RoundedCornerShape(4.dp)), contentScale = ContentScale.Crop)
+                var expanded by remember(selection) { mutableStateOf(false) }
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val all = htpcText("Todos os salvos", "All saved")
+                        if (lists.isNotEmpty()) Choice(htpcText("Lista local", "Local list"), list?.name,
+                            listOf(NuvioDropdownOption("", all)) + lists.map { NuvioDropdownOption(it.name, it.name) }) {
+                            selection = it.ifEmpty { null }
+                        } else Text(all, color = ProfileWhite, style = MaterialTheme.typography.titleMedium)
+                        if (list != null) ProfileAction("smart_edit", htpcText("Editar lista", "Edit list"),
+                            icon = Icons.Rounded.Edit) { editing = list }
                     }
-                    val all = htpcText("Todos os salvos", "All saved")
-                    if (lists.isNotEmpty()) Choice(htpcText("Lista local", "Local list"), list?.name,
-                        listOf(NuvioDropdownOption("", all)) + lists.map { NuvioDropdownOption(it.name, it.name) }) {
-                        selection = it.ifEmpty { null }
-                    } else Text(all, color = ProfileWhite, style = MaterialTheme.typography.titleMedium)
-                    if (list != null) ProfileAction("smart_edit", htpcText("Editar lista", "Edit list"),
-                        icon = Icons.Rounded.Edit) { editing = list }
-                    ProfileAction("smart_create", htpcText("Nova lista local", "New local list"), icon = Icons.Rounded.Add,
-                        background = ProfileActionBackground.Subtle) { editing = SavedCollection() }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ProfileAction("smart_filters", if (filters == initial) htpcText("Filtros", "Filters")
+                            else htpcText("Filtros ativos", "Filters active"), icon = Icons.Rounded.Tune,
+                            background = if (expanded) ProfileActionBackground.Primary else ProfileActionBackground.Subtle) {
+                            expanded = !expanded
+                        }
+                        ProfileAction("smart_create", htpcText("Nova lista local", "New local list"), icon = Icons.Rounded.Add,
+                            background = ProfileActionBackground.Clear) { editing = SavedCollection() }
+                    }
                 }
-                SavedControls(base, filters, initial) { filters = it }
+                if (expanded) SavedControls(base, filters, initial) { filters = it }
             }
         }
         if (error) item {
@@ -133,7 +139,7 @@ internal fun SmartLibraryRows(
                     watchedKeys = watched, fullyWatchedSeriesKeys = complete,
                     onPosterClick = open?.let { callback -> { item -> entries[item.stableKey()]?.let { callback(it.item) } } },
                     onPosterLongClick = actions, focusId = { "smart_card_" + it.stableKey() },
-                    footer = { item -> entries[item.stableKey()]?.let { SavedProgress(it) } })
+                    simplifiedCards = true, hoverPreview = true, footer = { item -> entries[item.stableKey()]?.let { SavedProgress(it) } })
             }
         }
     }
@@ -148,7 +154,6 @@ private fun Choice(title: String, value: String?, options: List<NuvioDropdownOpt
 
 @Composable
 private fun SavedControls(cards: List<SavedCard>, filters: SavedFilters, initial: SavedFilters, change: (SavedFilters) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
     val types = remember(cards) { cards.map { it.item.type }.distinct() }
     val years = remember(cards) { cards.mapNotNull { libraryReleaseYear(it.item) }.distinct().sortedDescending() }
     val genres = remember(cards) { cards.flatMap { it.item.genres }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }.sorted() }
@@ -171,10 +176,9 @@ private fun SavedControls(cards: List<SavedCard>, filters: SavedFilters, initial
                 }
             }
         }
-        ProfileAction("smart_filters", htpcText("Filtros", "Filters"), icon = Icons.Rounded.Tune) { expanded = !expanded }
         if (filters != initial) ProfileAction("smart_reset", htpcText("Limpar", "Reset")) { change(initial) }
     }
-    if (expanded) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (types.size > 1 || filters.type != null) Choice(htpcText("Tipo", "Type"), filters.type,
             listOf(NuvioDropdownOption("", htpcText("Todos os tipos", "All types"))) +
                 types.map { NuvioDropdownOption(it, localizedMediaTypeLabel(it)) }) { change(filters.copy(type = it.ifEmpty { null })) }
@@ -200,6 +204,7 @@ private fun SavedControls(cards: List<SavedCard>, filters: SavedFilters, initial
 @Composable
 private fun SavedProgress(card: SavedCard) {
     val resume = card.resume
+    if (resume == null && !card.newEpisode && !card.upcoming && card.status == SavedStatus.Planned) return
     val episode = if (resume?.seasonNumber != null && resume.episodeNumber != null)
         htpcText("T", "S") + resume.seasonNumber + " E" + resume.episodeNumber else null
     val label = when {
@@ -213,7 +218,7 @@ private fun SavedProgress(card: SavedCard) {
         else -> htpcText("Quero assistir", "Watch later")
     }
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(ProfileControlFill)) {
+        if (resume != null && resume.progressFraction > 0f && !resume.isNextUp) Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(ProfileControlFill)) {
             val fraction = if (card.status == SavedStatus.Finished) 1f else resume?.progressFraction ?: 0f
             if (fraction > 0) Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceAtMost(1f)).background(ProfileWhite))
         }

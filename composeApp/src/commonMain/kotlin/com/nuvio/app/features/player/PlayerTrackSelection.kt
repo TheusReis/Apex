@@ -79,7 +79,10 @@ internal fun resolveSubtitleAutoSelectionPlan(
     if (useForcedSubtitles && selectedAudioTrack == null) return null
 
     val subtitleTargets = preferredSubtitleTargets
-        .map { target -> SubtitleLanguageMatching.normalizeLanguageCode(target) }
+        .map { target ->
+            val code = SubtitleLanguageMatching.normalizeLanguageCode(target)
+            if (code in listOf("pt-br", "es-419") || code.startsWith("zh-")) code else code.substringBefore('-')
+        }
         .filter { target ->
             target.isNotBlank() &&
                 target != SubtitleLanguageOption.NONE &&
@@ -116,6 +119,9 @@ internal fun audioMatchesSubtitleTargetForForced(
     audioTrack: AudioTrack,
     target: String,
 ): Boolean {
+    if (normalizeLanguageCode(target) in listOf("pt", "pt-br")) {
+        return audioTrack.languageRank(target) in 0..1
+    }
     if (audioTrackMatchesLanguage(audioTrack, target)) return true
 
     val normalizedTarget = SubtitleLanguageMatching.normalizeLanguageCode(target)
@@ -151,6 +157,23 @@ internal fun findBestInternalSubtitleTrackIndex(
     selectedAudioTrack: AudioTrack? = null,
 ): Int {
     for ((targetPosition, target) in targets.withIndex()) {
+        val ptTarget = normalizeLanguageCode(target)
+        if (ptTarget == "pt" || ptTarget == "pt-br") {
+            if (forcedOnly && (selectedAudioTrack == null ||
+                    !audioMatchesSubtitleTargetForForced(selectedAudioTrack, target))) return -1
+            val match = tracks.indices.filter { i ->
+                val track = tracks[i]
+                (!forcedOnly || track.isForced) && (!normalOnly || !track.isForced) &&
+                    portugueseRank(portugueseVariant(track.language, track.label, track.id), ptTarget) in 0..1
+            }.minByOrNull { i ->
+                val track = tracks[i]
+                portugueseRank(portugueseVariant(track.language, track.label, track.id), ptTarget) +
+                    if (!forcedOnly && track.isForced) 2 else 0
+            }
+            if (match != null) return match
+            if (forcedOnly) return -1
+            continue
+        }
         if (forcedOnly) {
             val forcedIndex = findBestForcedSubtitleTrackIndex(
                 tracks = tracks,
@@ -168,11 +191,6 @@ internal fun findBestInternalSubtitleTrackIndex(
             (!normalOnly || !track.isForced) && subtitleTrackMatchesLanguage(track, target)
         }
         if (candidateIndexes.isEmpty()) {
-            if (normalizedTarget == "pt-br") {
-                val brazilianFromGenericPt = findBrazilianPortugueseInGenericPtTracks(tracks, normalOnly)
-                if (brazilianFromGenericPt >= 0) return brazilianFromGenericPt
-                if (targetPosition == 0) return -1
-            }
             if (normalizedTarget == "es-419") {
                 val latinoFromGenericEs = findLatinoSpanishInGenericEsTracks(tracks, normalOnly)
                 if (latinoFromGenericEs >= 0) return latinoFromGenericEs
@@ -190,7 +208,7 @@ internal fun findBestInternalSubtitleTrackIndex(
             }
 
         if (preferredCandidateIndexes.size == 1) {
-            if (normalizedTarget == "pt" || normalizedTarget == "es") {
+            if (normalizedTarget == "es") {
                 val track = tracks[preferredCandidateIndexes.first()]
                 val variant = SubtitleLanguageMatching.detectTrackLanguageVariant(
                     language = track.language,
@@ -204,10 +222,6 @@ internal fun findBestInternalSubtitleTrackIndex(
             return preferredCandidateIndexes.first()
         }
 
-        if (normalizedTarget == "pt" || normalizedTarget == "pt-br") {
-            val tieBroken = breakPortugueseSubtitleTie(tracks, preferredCandidateIndexes, normalizedTarget)
-            if (tieBroken >= 0) return tieBroken
-        }
         if (normalizedTarget == "es" || normalizedTarget == "es-419") {
             val tieBroken = breakSpanishSubtitleTie(tracks, preferredCandidateIndexes, normalizedTarget)
             if (tieBroken >= 0) return tieBroken
@@ -231,7 +245,7 @@ internal fun findBestForcedSubtitleTrackIndex(
     if (directMatch >= 0) return directMatch
 
     val normalizedTarget = SubtitleLanguageMatching.normalizeLanguageCode(target)
-    if (normalizedTarget == "pt-br" || normalizedTarget == "es-419") {
+    if (normalizedTarget == "es-419") {
         return tracks.indexOfFirst { track ->
             track.isForced &&
                 selectedAudioTrack != null &&
@@ -298,11 +312,40 @@ internal fun subtitleTrackMatchesSelectedAudioLanguage(
 }
 
 internal fun addonSubtitleIsForced(subtitle: AddonSubtitle): Boolean {
-    return listOfNotNull(subtitle.id, subtitle.url, subtitle.addonName)
-        .any { value -> value.contains("forced", ignoreCase = true) }
+    return inferForcedSubtitleTrack(
+        label = listOfNotNull(subtitle.label, subtitle.title, subtitle.display, subtitle.addonName,
+            subtitle.url.substringBefore('?').substringAfterLast('/')).joinToString(" "),
+        language = subtitle.language,
+        trackId = subtitle.id,
+    )
+}
+
+internal fun preferredAddonSubtitle(
+    subtitles: List<AddonSubtitle>,
+    target: String,
+    forced: Boolean,
+): AddonSubtitle? {
+    val code = normalizeLanguageCode(target)
+    if (code == "pt-br" || code == "pt") {
+        var generic: AddonSubtitle? = null
+        for (subtitle in subtitles) {
+            if (addonSubtitleIsForced(subtitle) != forced) continue
+            when (subtitle.portugueseRankFor(code)) {
+                0 -> return subtitle
+                1 -> if (generic == null) generic = subtitle
+            }
+        }
+        return generic
+    }
+    return subtitles.firstOrNull {
+        addonSubtitleIsForced(it) == forced && (SubtitleLanguageMatching.matchesLanguageCode(it.language, target) ||
+            forced && addonSubtitleMatchesLanguage(it, target))
+    }
 }
 
 internal fun addonSubtitleMatchesLanguage(subtitle: AddonSubtitle, target: String): Boolean {
+    val code = normalizeLanguageCode(target)
+    if (code == "pt-br" || code == "pt") return subtitle.portugueseRankFor(code) >= 0
     if (SubtitleLanguageMatching.matchesLanguageCode(subtitle.language, target)) return true
     val normalizedTarget = SubtitleLanguageMatching.normalizeLanguageCode(target)
     val targetName = SubtitleLanguageMatching.languageCodeToName(target)
@@ -332,32 +375,6 @@ internal fun addonSubtitleMatchesSelectedAudioLanguage(
     return !subtitleLanguageName.isNullOrBlank() && audioHaystack.contains(subtitleLanguageName)
 }
 
-internal fun findBrazilianPortugueseInGenericPtTracks(
-    tracks: List<SubtitleTrack>,
-    normalOnly: Boolean = false,
-): Int {
-    val genericPtIndexes = tracks.indices.filter { index ->
-        if (normalOnly && tracks[index].isForced) return@filter false
-        val trackLanguage = tracks[index].language ?: return@filter false
-        SubtitleLanguageMatching.normalizeLanguageCode(trackLanguage) == "pt"
-    }
-    if (genericPtIndexes.isEmpty()) return -1
-
-    val brazilianNonForced = genericPtIndexes.filter { index ->
-        !tracks[index].isForced &&
-            subtitleHasAnyTag(tracks[index], SubtitleLanguageMatching.BRAZILIAN_TAGS) &&
-            !subtitleHasAnyTag(tracks[index], SubtitleLanguageMatching.EUROPEAN_PT_TAGS)
-    }
-    if (brazilianNonForced.isNotEmpty()) return brazilianNonForced.first()
-
-    return genericPtIndexes.firstOrNull { index ->
-        subtitleHasAnyTag(tracks[index], SubtitleLanguageMatching.BRAZILIAN_TAGS) &&
-            !subtitleHasAnyTag(tracks[index], SubtitleLanguageMatching.EUROPEAN_PT_TAGS)
-    } ?: genericPtIndexes.firstOrNull { index ->
-        subtitleHasAnyTag(tracks[index], SubtitleLanguageMatching.BRAZILIAN_TAGS)
-    } ?: -1
-}
-
 internal fun findLatinoSpanishInGenericEsTracks(
     tracks: List<SubtitleTrack>,
     normalOnly: Boolean = false,
@@ -382,29 +399,6 @@ internal fun findLatinoSpanishInGenericEsTracks(
     } ?: genericEsIndexes.firstOrNull { index ->
         subtitleHasAnyTag(tracks[index], SubtitleLanguageMatching.LATINO_TAGS)
     } ?: -1
-}
-
-internal fun breakPortugueseSubtitleTie(
-    tracks: List<SubtitleTrack>,
-    candidateIndexes: List<Int>,
-    normalizedTarget: String,
-): Int {
-    fun hasBrazilianTags(index: Int) =
-        subtitleHasAnyTag(tracks[index], SubtitleLanguageMatching.BRAZILIAN_TAGS)
-
-    fun hasEuropeanTags(index: Int) =
-        subtitleHasAnyTag(tracks[index], SubtitleLanguageMatching.EUROPEAN_PT_TAGS)
-
-    return if (normalizedTarget == "pt-br") {
-        candidateIndexes.firstOrNull { hasBrazilianTags(it) && !hasEuropeanTags(it) }
-            ?: candidateIndexes.firstOrNull { hasBrazilianTags(it) }
-            ?: candidateIndexes.first()
-    } else {
-        candidateIndexes.firstOrNull { hasEuropeanTags(it) && !hasBrazilianTags(it) }
-            ?: candidateIndexes.firstOrNull { hasEuropeanTags(it) }
-            ?: candidateIndexes.firstOrNull { !hasBrazilianTags(it) }
-            ?: candidateIndexes.first()
-    }
 }
 
 internal fun breakSpanishSubtitleTie(
@@ -451,7 +445,7 @@ internal fun filterAddonSubtitlesForSettings(
     return subtitles.filter { subtitle ->
         subtitleLanguageKey(subtitle.language) == SubtitleUnknownLanguageKey ||
             targets.any { target ->
-                SubtitleLanguageMatching.matchesLanguageCode(subtitle.language, target)
+                addonSubtitleMatchesLanguage(subtitle, target)
             }
     }
 }
@@ -482,13 +476,16 @@ internal fun findPreferredAudioTrackIndex(
     tracks: List<AudioTrack>,
     languages: List<String>,
 ): Int {
+    if (languages.isEmpty()) return -1
+    val main = tracks.filter { audioRole(it.label) == AudioRole.MAIN }
     for (language in languages) {
-        val index = tracks.indexOfFirst { languageMatchesPreference(it.language, language) }
-        if (index >= 0) return index
-        val byLabel = tracks.indexOfFirst {
-            normalizeLanguageCode(it.language) == null && audioTrackMatchesLanguage(it, language)
-        }
-        if (byLabel >= 0) return byLabel
+        main.mapNotNull { track ->
+            track.languageRank(language).takeIf { it >= 0 }?.let { it to track.index }
+        }.minByOrNull { it.first }?.let { return it.second }
+    }
+    // Some files mark the commentary as default even when the requested language is absent.
+    if (tracks.any { it.isSelected && audioRole(it.label) != AudioRole.MAIN }) {
+        return main.firstOrNull()?.index ?: -1
     }
     return -1
 }
@@ -499,13 +496,22 @@ internal fun findPersistedAudioTrackIndex(
 ): Int {
     val targetId = preference.audioTrackId?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
     val targetName = preference.audioName?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
-    val targetLanguage = normalizeLanguageCode(preference.audioLanguage)
+    val savedVariant = portugueseVariant(preference.audioLanguage, targetName, targetId)
+    val targetLanguage = savedVariant ?: normalizeLanguageCode(preference.audioLanguage)
+        ?.takeUnless { it in listOf("und", "unknown", "unk") }
     // Track IDs are local to a file. Prefer the saved regional variant over a reused ID.
     val variant = SubtitleLanguageMatching.detectTrackLanguageVariant(
         preference.audioLanguage, preference.audioName, preference.audioTrackId,
     )
-    val matching = tracks.filter { targetLanguage == null || languageMatchesPreference(it.language, targetLanguage) }
-    val strictCandidates = matching.filter {
+    val role = audioRole(targetName.orEmpty())
+    val matching = tracks.filter {
+        (targetLanguage == null || it.languageRank(targetLanguage) >= 0) &&
+            (targetName == null && targetLanguage == null || audioRole(it.label) == role)
+    }
+    val strictCandidates = if (savedVariant != null) {
+        matching.filter { portugueseVariant(it.language, it.label, it.id) == savedVariant }
+            .ifEmpty { matching.filter { portugueseVariant(it.language, it.label, it.id) == "pt" } }
+    } else matching.filter {
         SubtitleLanguageMatching.detectTrackLanguageVariant(it.language, it.label, it.id) == variant
     }.ifEmpty { matching.filter { targetLanguage == null || normalizeLanguageCode(it.language) == targetLanguage } }
     if (targetId != null) {
@@ -521,7 +527,7 @@ internal fun findPersistedAudioTrackIndex(
             ?.let { return it.index }
     }
     if (targetLanguage == null) return -1
-    return strictCandidates.firstOrNull()?.index ?: matching.firstOrNull()?.index ?: -1
+    return strictCandidates.firstOrNull()?.index ?: if (savedVariant == null) matching.firstOrNull()?.index ?: -1 else -1
 }
 
 internal fun findSeriesAddonSubtitle(
@@ -581,6 +587,7 @@ internal fun findPersistedSubtitleTrackIndex(
     )
     // Track ids are positional (mpv "3"), so the same id can be another track in a later episode.
     val savedLanguage = preference.subtitleLanguage?.takeIf { it.isNotBlank() }
+    val savedPt = portugueseVariant(savedLanguage, preference.subtitleName, preference.subtitleTrackId)
     val targetVariant = SubtitleLanguageMatching.detectTrackLanguageVariant(
         savedLanguage, preference.subtitleName, preference.subtitleTrackId,
     )
@@ -588,6 +595,14 @@ internal fun findPersistedSubtitleTrackIndex(
         wantsForced -> track.isForced
         preference.subtitleIsForced == false -> !track.isForced
         else -> true
+    }
+    if (savedPt != null) {
+        val ptTarget = if (savedPt == "pt-br") "pt-br" else "pt"
+        return tracks.filter(::compatible).mapNotNull { track ->
+            val variant = portugueseVariant(track.language, track.label, track.id)
+            val rank = if (variant == savedPt) 0 else portugueseRank(variant, ptTarget) + 1
+            if (variant == null || rank > 2) null else (rank * 2 + if (track.id == preference.subtitleTrackId) 0 else 1) to track.index
+        }.minByOrNull { it.first }?.second ?: -1
     }
     preference.subtitleTrackId?.takeIf { it.isNotBlank() }?.let { trackId ->
         tracks.firstOrNull { track ->

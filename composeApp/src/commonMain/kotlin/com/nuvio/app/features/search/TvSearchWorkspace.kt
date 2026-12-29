@@ -41,6 +41,8 @@ import com.nuvio.app.ProfileActionBackground
 import androidx.compose.ui.text.intl.Locale
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Shuffle
 
 private fun posterId(item: MetaPreview) = "search_card_" + item.stableKey()
 
@@ -90,7 +92,7 @@ internal fun TvSearchWorkspace(
             else emptyList()
         }
     }
-    var expanded by remember(discover.selectedCatalogKey, discover.selectedGenre) { mutableStateOf(false) }
+    var expanded by remember(browsing) { mutableStateOf(false) }
     val refined = browsing && refine != DiscoveryFilters()
     var filter by remember(query) { mutableStateOf<String?>(null) }
     val types = remember(titles) { titles.map { it.type }.distinct() }
@@ -168,11 +170,22 @@ internal fun TvSearchWorkspace(
                             color = ProfileWhite, style = heading)
                         if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = ProfileWhite, strokeWidth = 2.dp)
                     }
-                    if (browsing && !fallback) {
-                        TvSearchControlsTheme {
-                            DiscoverFilterRow(discover, SearchRepository::selectDiscoverType,
-                                SearchRepository::selectDiscoverCatalog, SearchRepository::selectDiscoverGenre,
-                                profileStyle = true, identifyFilters = true)
+                    if (browsing) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (!fallback || titles.isNotEmpty()) {
+                                ProfileAction("discover_expand",
+                                    if (refined || discover.selectedGenre != null) htpcText("Filtros ativos", "Filters active")
+                                    else htpcText("Filtros", "Filters"),
+                                    icon = Icons.Rounded.Tune,
+                                    background = if (expanded) ProfileActionBackground.Primary else ProfileActionBackground.Subtle,
+                                ) { expanded = !expanded }
+                            }
+                            if (cards.isNotEmpty() && onPosterClick != null) {
+                                ProfileAction("discover_pick", htpcText("Surpreenda-me", "Surprise me"),
+                                    icon = Icons.Rounded.Shuffle, iconOnly = this@BoxWithConstraints.maxWidth < 520.dp) {
+                                    surprisePool(cards, watched, completed).randomOrNull()?.let(onPosterClick)
+                                }
+                            }
                         }
                     } else if (types.size > 1) {
                         Row(Modifier.horizontalScroll(rememberScrollState()).padding(5.dp),
@@ -192,15 +205,15 @@ internal fun TvSearchWorkspace(
                         }
                     }
                 }
-                if (browsing && titles.isNotEmpty()) {
+                if (browsing && expanded) {
                     TvSearchControlsTheme {
-                        DiscoveryActions(titles, refine, expanded, { expanded = !expanded }, onRefine,
-                            screenPadding, cards.isNotEmpty() && onPosterClick != null, discover.genreOptions.isEmpty()) {
-                            surprisePool(cards, watched, completed).randomOrNull()?.let { onPosterClick?.invoke(it) }
-                        }
+                        if (!fallback) DiscoverFilterRow(discover, SearchRepository::selectDiscoverType,
+                            SearchRepository::selectDiscoverCatalog, SearchRepository::selectDiscoverGenre,
+                            modifier = Modifier.padding(horizontal = screenPadding, vertical = 4.dp), profileStyle = true)
+                        if (titles.isNotEmpty() || refined) DiscoveryActions(titles, refine, onRefine,
+                            screenPadding, discover.genreOptions.isEmpty())
                     }
-                }
-                if (hints.isNotEmpty() && !(browsing && expanded)) {
+                } else if (hints.isNotEmpty() && (browsing || titles.isEmpty())) {
                     HintRow(hints, browsing, screenPadding, onQuery, onRemove)
                 }
             }
@@ -220,14 +233,14 @@ internal fun TvSearchWorkspace(
                                     open(card)
                                 } }, onPosterLongClick = onPosterLongClick, focusId = ::posterId,
                                 onVerticalMove = { column, direction -> movePoster(row, column, direction) },
-                                simplifiedCards = !browsing,
+                                simplifiedCards = true, hoverPreview = browsing,
                             )
                         }
                         if (browsing && discover.isLoading) {
                             item(key = "discover_loading_more") { PosterGridSkeletonRow(columns) }
                         }
                     }
-                    busy -> items(2) { PosterGridSkeletonRow(columns, simplifiedCards = !browsing) }
+                    busy -> items(2) { PosterGridSkeletonRow(columns, simplifiedCards = true) }
                     refined && titles.isNotEmpty() -> item {
                         Text(htpcText("Nenhum título carregado atende aos filtros.", "No loaded titles match the filters."),
                             color = ProfileMuted, modifier = Modifier.padding(vertical = 12.dp))
@@ -262,7 +275,7 @@ private fun HintRow(
         Text(if (browsing) htpcText("Recentes", "Recent") else htpcText("Sugestões", "Suggestions"),
             color = ProfileMuted, style = MaterialTheme.typography.bodyMedium)
         hints.forEachIndexed { i, term ->
-            Row(Modifier.clip(ProfileActionShape).background(ProfileControlFill), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.clip(ProfileActionShape), verticalAlignment = Alignment.CenterVertically) {
                 ProfileAction("search_hint_$i", term, Modifier.widthIn(max = 235.dp), groupKey = "search_hints") {
                     onQuery(term)
                 }
@@ -275,8 +288,8 @@ private fun HintRow(
 
 @Composable
 private fun DiscoveryActions(
-    titles: List<MetaPreview>, filters: DiscoveryFilters, expanded: Boolean, toggle: () -> Unit,
-    change: (DiscoveryFilters) -> Unit, padding: Dp, canPick: Boolean, localGenres: Boolean, pick: () -> Unit,
+    titles: List<MetaPreview>, filters: DiscoveryFilters,
+    change: (DiscoveryFilters) -> Unit, padding: Dp, localGenres: Boolean,
 ) {
     val years = remember(titles) { titles.mapNotNull { it.firstYear() }.distinct().sortedDescending() }
     val rated = remember(titles) { titles.any { it.rating() != null } }
@@ -285,52 +298,45 @@ private fun DiscoveryActions(
     FlowRow(Modifier.fillMaxWidth().padding(horizontal = padding, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
         itemVerticalAlignment = Alignment.CenterVertically) {
-        val label = if (expanded) htpcText("Menos filtros", "Fewer filters")
-            else if (active) htpcText("Filtros ativos", "Filters active") else htpcText("Mais filtros", "More filters")
-        ProfileAction("discover_expand", label, background = ProfileActionBackground.Subtle, action = toggle)
-        if (expanded) {
-            if (localGenres) {
-                val genres = remember(titles) { titles.flatMap { it.genres }.filter { it.isNotBlank() }
-                    .distinctBy { it.lowercase() }.sorted() }
-                if (genres.isNotEmpty()) {
-                    val all = htpcText("Todos os gêneros", "All genres")
-                    val pt = Locale.current.language == "pt"
-                    val options = remember(genres, pt, all) {
-                        listOf(NuvioDropdownOption("", all)) + genres.map {
-                            NuvioDropdownOption(it, if (pt) com.nuvio.app.genreLabel(it.lowercase()).first else it)
-                        }.sortedBy { it.label }
-                    }
-                    NuvioDropdownChip(htpcText("Gênero", "Genre"),
-                        options.firstOrNull { it.key == filters.genre }?.label ?: all, filters.genre.orEmpty(),
-                        options, profileStyle = true, onSelected = { change(filters.copy(genre = it.key.ifEmpty { null })) })
+        if (localGenres) {
+            val genres = remember(titles) { titles.flatMap { it.genres }.filter { it.isNotBlank() }
+                .distinctBy { it.lowercase() }.sorted() }
+            if (genres.isNotEmpty()) {
+                val all = htpcText("Todos os gêneros", "All genres")
+                val pt = Locale.current.language == "pt"
+                val options = remember(genres, pt, all) {
+                    listOf(NuvioDropdownOption("", all)) + genres.map {
+                        NuvioDropdownOption(it, if (pt) com.nuvio.app.genreLabel(it.lowercase()).first else it)
+                    }.sortedBy { it.label }
                 }
+                NuvioDropdownChip(htpcText("Gênero", "Genre"),
+                    options.firstOrNull { it.key == filters.genre }?.label ?: all, filters.genre.orEmpty(),
+                    options, profileStyle = true, onSelected = { change(filters.copy(genre = it.key.ifEmpty { null })) })
             }
-            val anyYear = htpcText("Qualquer ano", "Any year")
-            NuvioDropdownChip(htpcText("Ano", "Year"), filters.year ?: anyYear, filters.year.orEmpty(),
-                listOf(NuvioDropdownOption("", anyYear)) + years.map { NuvioDropdownOption(it, it) },
-                enabled = years.isNotEmpty(), profileStyle = true,
-                onSelected = { change(filters.copy(year = it.key.ifEmpty { null })) })
-            val rating = htpcText("Nota mínima", "Minimum rating")
-            val any = htpcText("Qualquer nota", "Any rating")
-            NuvioDropdownChip(rating, if (filters.minimum == 0) any else "$rating · ${filters.minimum}",
-                filters.minimum.toString(), listOf(NuvioDropdownOption("0", any)) +
-                    (5..9).map { NuvioDropdownOption(it.toString(), "$it+") },
-                enabled = rated, profileStyle = true, onSelected = { change(filters.copy(minimum = it.key.toInt())) })
-            val orders = listOfNotNull(
-                NuvioDropdownOption("Source", htpcText("Ordem original", "Default order")),
-                if (popular) NuvioDropdownOption("Popularity", htpcText("Popularidade", "Popularity")) else null,
-                if (rated) NuvioDropdownOption("Rating", htpcText("Maior nota", "Top rated")) else null,
-                if (years.isNotEmpty()) NuvioDropdownOption("Recent", htpcText("Mais recentes", "Latest")) else null,
-            )
-            NuvioDropdownChip(htpcText("Ordenar", "Sort"), orders.firstOrNull { it.key == filters.order.name }?.label
-                ?: orders.first().label, filters.order.name, orders, enabled = orders.size > 1, profileStyle = true,
-                onSelected = { change(filters.copy(order = DiscoveryOrder.valueOf(it.key))) })
         }
+        val anyYear = htpcText("Qualquer ano", "Any year")
+        NuvioDropdownChip(htpcText("Ano", "Year"), filters.year ?: anyYear, filters.year.orEmpty(),
+            listOf(NuvioDropdownOption("", anyYear)) + years.map { NuvioDropdownOption(it, it) },
+            enabled = years.isNotEmpty(), profileStyle = true,
+            onSelected = { change(filters.copy(year = it.key.ifEmpty { null })) })
+        val rating = htpcText("Nota mínima", "Minimum rating")
+        val any = htpcText("Qualquer nota", "Any rating")
+        NuvioDropdownChip(rating, if (filters.minimum == 0) any else "$rating · ${filters.minimum}",
+            filters.minimum.toString(), listOf(NuvioDropdownOption("0", any)) +
+                (5..9).map { NuvioDropdownOption(it.toString(), "$it+") },
+            enabled = rated, profileStyle = true, onSelected = { change(filters.copy(minimum = it.key.toInt())) })
+        val orders = listOfNotNull(
+            NuvioDropdownOption("Source", htpcText("Ordem original", "Default order")),
+            if (popular) NuvioDropdownOption("Popularity", htpcText("Popularidade", "Popularity")) else null,
+            if (rated) NuvioDropdownOption("Rating", htpcText("Maior nota", "Top rated")) else null,
+            if (years.isNotEmpty()) NuvioDropdownOption("Recent", htpcText("Mais recentes", "Latest")) else null,
+        )
+        NuvioDropdownChip(htpcText("Ordenar", "Sort"), orders.firstOrNull { it.key == filters.order.name }?.label
+            ?: orders.first().label, filters.order.name, orders, enabled = orders.size > 1, profileStyle = true,
+            onSelected = { change(filters.copy(order = DiscoveryOrder.valueOf(it.key))) })
         if (active) ProfileAction("discover_clear", htpcText("Limpar extras", "Reset extra filters")) {
             change(DiscoveryFilters())
         }
-        if (canPick) ProfileAction("discover_pick", htpcText("Surpreenda-me", "Surprise me"),
-            background = ProfileActionBackground.Subtle, action = pick)
     }
 }
 
