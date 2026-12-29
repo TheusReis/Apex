@@ -631,7 +631,7 @@ private fun PlayerScreenRuntime.BindPlayerUiVisibilityEffects() {
 @Composable
 private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
     val party by PartyRepository.state.collectAsStateWithLifecycle()
-    val isGuest = party.party?.let { it.media.key == partyKey && !it.isHost } == true
+    val isGuest = followingPartyId != null || party.party?.let { it.media.key == partyKey && !it.isHost } == true
     val isInPip = rememberIsInPictureInPicture()
     val tvEpisodeEnded = hasFinishedTvEpisode
     val tvAutoplay = (tvEpisodeEnded || tvCreditsPreviewActive) && nextEpisodeInfo?.hasAired == true &&
@@ -979,7 +979,13 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         playerSettingsUiState.nextEpisodeThresholdMinutesBeforeEnd,
         playerSettingsUiState.streamAutoPlayNextEpisodeEnabled,
         nextEpisodeCardDismissed,
+        isGuest,
     ) {
+        if (isDesktop && isGuest) {
+            showNextEpisodeCard = false
+            if (nextEpisodeAutoPlaySearching || nextEpisodeAutoPlayCountdown != null) cancelNextEpisodeAutoPlay()
+            return@LaunchedEffect
+        }
         val shouldShow = nextEpisodeInfo != null && !nextEpisodeCardDismissed && isAtNextEpisodeThreshold()
         if (nextEpisodeAutoPlayAutomatic &&
             ((!shouldShow && !hasFinishedTvEpisode && !tvCreditsPreviewActive) ||

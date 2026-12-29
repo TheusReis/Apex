@@ -1,6 +1,10 @@
 package com.nuvio.app.features.streams
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.features.party.PartySource
+import com.nuvio.app.features.party.preferPartySource
+import com.nuvio.app.features.party.matchesForAutoPlay
+import com.nuvio.app.features.party.hasIdentity
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.enabledAddons
@@ -84,10 +88,11 @@ object StreamsRepository {
         season: Int? = null,
         episode: Int? = null,
         manualSelection: Boolean = false,
+        partySource: PartySource? = null,
     ): String =
-        "$type::$videoId::$season::$episode::$manualSelection"
+        "$type::$videoId::$season::$episode::$manualSelection" + (partySource?.let { "::party=${it.hashCode()}" } ?: "")
 
-    fun load(type: String, videoId: String, parentMetaId: String? = null, season: Int? = null, episode: Int? = null, manualSelection: Boolean = false) {
+    fun load(type: String, videoId: String, parentMetaId: String? = null, season: Int? = null, episode: Int? = null, manualSelection: Boolean = false, partySource: PartySource? = null) {
         PluginRepository.setLocalPluginSearchPaused(false)
         load(
             type = type,
@@ -95,12 +100,13 @@ object StreamsRepository {
             parentMetaId = parentMetaId,
             season = season,
             episode = episode,
+            partySource = partySource,
             manualSelection = manualSelection,
             forceRefresh = false,
         )
     }
 
-    fun reload(type: String, videoId: String, parentMetaId: String? = null, season: Int? = null, episode: Int? = null, manualSelection: Boolean = false) {
+    fun reload(type: String, videoId: String, parentMetaId: String? = null, season: Int? = null, episode: Int? = null, manualSelection: Boolean = false, partySource: PartySource? = null) {
         PluginRepository.setLocalPluginSearchPaused(false)
         load(
             type = type,
@@ -108,12 +114,13 @@ object StreamsRepository {
             parentMetaId = parentMetaId,
             season = season,
             episode = episode,
+            partySource = partySource,
             manualSelection = manualSelection,
             forceRefresh = true,
         )
     }
 
-    private fun load(type: String, videoId: String, parentMetaId: String?, season: Int?, episode: Int?, manualSelection: Boolean, forceRefresh: Boolean) {
+    private fun load(type: String, videoId: String, parentMetaId: String?, season: Int?, episode: Int?, manualSelection: Boolean, partySource: PartySource?, forceRefresh: Boolean) {
         val pluginUiState = if (AppFeaturePolicy.pluginsEnabled) {
             PluginRepository.initialize()
             PluginRepository.uiState.value
@@ -125,6 +132,7 @@ object StreamsRepository {
             videoId = videoId,
             season = season,
             episode = episode,
+            partySource = partySource,
             manualSelection = manualSelection,
         )
         val requestKey = "$requestToken::pluginsGrouped=${pluginUiState.groupStreamsByRepository}"
@@ -153,7 +161,7 @@ object StreamsRepository {
 
         // Look up persisted binge group when both settings are enabled
         val persistedBingeGroup = if (
-            autoPlayMode != StreamAutoPlayMode.SMART_QUALITY &&
+            partySource == null && autoPlayMode != StreamAutoPlayMode.SMART_QUALITY &&
             playerSettings.streamAutoPlayPreferBingeGroup &&
             playerSettings.streamAutoPlayReuseBingeGroup
         ) {
@@ -320,7 +328,7 @@ object StreamsRepository {
                     bingeGroupOnly = bingeGroupOnly,
                     debridEnabled = debridSettings.canResolvePlayableLinks,
                     activeResolverProviderId = debridSettings.activeResolverProviderId,
-                )
+                ).preferPartySource(partySource)
 
             fun publishAutoPlay(evaluation: StreamAutoPlayEvaluation, selectionMs: Long? = null) {
                 _uiState.update { current ->
@@ -355,9 +363,12 @@ object StreamsRepository {
                 withTimeoutOrNull(waitMs) {
                     // A UHD candidate only needs a brief opportunity for other HDR links to arrive.
                     _uiState.first { state ->
-                        searchComplete(state) || evaluateAutoPlay().stream?.let { SmartStreamRanking.tier(it) >= 9 } == true
+                        searchComplete(state) || evaluateAutoPlay(state = state).stream?.let {
+                            if (partySource?.hasIdentity == true) partySource.matchesForAutoPlay(it)
+                            else SmartStreamRanking.tier(it) >= 9
+                        } == true
                     }
-                    withTimeoutOrNull(350L) { _uiState.first(::searchComplete) }
+                    if (partySource?.hasIdentity != true) withTimeoutOrNull(350L) { _uiState.first(::searchComplete) }
                 }
                 return evaluateAutoPlay()
             }
@@ -370,6 +381,7 @@ object StreamsRepository {
                         val complete = searchComplete(_uiState.value)
                         val selection = evaluation.raceQuality(
                             season, episode,
+                            partySource = partySource,
                             discover = if (timeoutElapsed || complete) null else ::discoverQuality,
                             updates = if (complete) null else _uiState.mapNotNull { state ->
                                 if (state.requestToken == requestToken) evaluateAutoPlay(state = state) else null

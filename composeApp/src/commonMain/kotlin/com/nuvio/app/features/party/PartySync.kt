@@ -14,6 +14,19 @@ internal sealed interface OwnSeek {
     data object Blocked : OwnSeek
 }
 
+internal enum class GuestPlayback { Independent, Watching, Waiting, SwitchTitle, Close }
+
+internal fun ActiveParty?.guestPlayback(followingId: String?, key: String, ended: Boolean): GuestPlayback {
+    if (followingId == null) return GuestPlayback.Independent
+    if (this == null || id != followingId) return GuestPlayback.Close
+    if (isHost) return GuestPlayback.Independent
+    if (media.key != key) return GuestPlayback.SwitchTitle
+    val host = presence[hostMemberId]
+    return if (ended || host?.status == PartyMemberStatus.Browsing ||
+        (host?.mediaKey != null && host.mediaKey != key)
+    ) GuestPlayback.Waiting else GuestPlayback.Watching
+}
+
 internal object PartySync {
     fun shouldPublishTitle(party: ActiveParty, key: String, loaded: Boolean): Boolean =
         loaded && party.isHost && key.isNotBlank() && key != party.media.key

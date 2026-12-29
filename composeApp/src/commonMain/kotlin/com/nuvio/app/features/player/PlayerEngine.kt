@@ -150,6 +150,7 @@ data class PlayerTvEndScreen(
     val backLabel: String,
     val countdownActive: Boolean,
     val creditsPreviewLabel: String = "",
+    val waitingForHost: Boolean = false,
 )
 
 data class PlayerControlsState(

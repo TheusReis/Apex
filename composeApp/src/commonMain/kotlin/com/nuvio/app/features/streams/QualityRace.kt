@@ -1,6 +1,8 @@
 package com.nuvio.app.features.streams
 
 import com.nuvio.app.core.network.createApiHttpClient
+import com.nuvio.app.features.party.PartySource
+import com.nuvio.app.features.party.matchesForAutoPlay
 import com.nuvio.app.features.debrid.DirectDebridPlayableResult
 import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
 import com.nuvio.app.features.player.sanitizePlaybackHeaders
@@ -193,6 +195,7 @@ internal suspend fun StreamAutoPlayEvaluation.raceQuality(
     episode: Int?,
     discover: (suspend () -> StreamAutoPlayEvaluation)? = null,
     updates: Flow<StreamAutoPlayEvaluation>? = null,
+    partySource: PartySource? = null,
 ): StreamAutoPlayEvaluation = coroutineScope {
     val start = kotlin.time.TimeSource.Monotonic.markNow()
     val id = raceIds.updateAndGet { it + 1 }
@@ -201,7 +204,7 @@ internal suspend fun StreamAutoPlayEvaluation.raceQuality(
     }
     trace("begin budgetMs=$QUALITY_WAIT_MS season=$season episode=$episode")
     // Start reading the first direct link while other providers are still searching.
-    val first = stream?.takeIf { discover != null && it.playableDirectUrl?.isWebLink() == true }
+    val first = stream?.takeIf { partySource == null && discover != null && it.playableDirectUrl?.isWebLink() == true }
     val early = first?.let { async { checkLink(it, season, episode, trace) } }
     try {
         var evaluation = discover?.invoke()?.takeIf { it.stream != null } ?: this@raceQuality
@@ -233,7 +236,7 @@ internal suspend fun StreamAutoPlayEvaluation.raceQuality(
         val remainingMs = (QUALITY_WAIT_MS - start.elapsedNow().inWholeMilliseconds).coerceAtLeast(1)
         trace("eligible=" + eligible.size + " remainingMs=$remainingMs reuseEarly=$reuse")
         val winner = try {
-            raceRankedLinks(eligible, remainingMs, trace, incoming) { item ->
+            raceRankedLinks(eligible, remainingMs, trace, incoming, partySource) { item ->
                 if (reuse && item == first && early != null && !early.isCancelled) {
                     try { early.await() } finally { early.cancel() }
                 } else checkLink(item, season, episode, trace)
@@ -268,10 +271,13 @@ internal suspend fun raceRankedLinks(
     budgetMs: Long = QUALITY_WAIT_MS,
     trace: (String) -> Unit = {},
     updates: ReceiveChannel<List<StreamItem>>? = null,
+    partySource: PartySource? = null,
     probe: suspend (StreamItem) -> StreamItem?,
 ): Pair<StreamItem, StreamItem>? {
     var best: Pair<StreamItem, StreamItem>? = null
     val completed = withTimeoutOrNull(budgetMs) {
+        fun priority(item: StreamItem) = if (partySource?.matchesForAutoPlay(item) == true) Int.MAX_VALUE
+            else SmartStreamRanking.tier(item)
         val pending = candidates.toMutableList()
         val seen = candidates.mapTo(mutableSetOf<Any>()) { it.playableDirectUrl ?: it }
         var rowNumber = 0
@@ -279,7 +285,7 @@ internal suspend fun raceRankedLinks(
             val row = qualityRounds(pending).first()
             pending.removeAll(row.toSet())
             trace("row=" + (++rowNumber) + " candidates=" + row.size)
-            raceRow(row, probe, trace, updates, seen, pending) { best = it }
+            raceRow(row, probe, trace, updates, seen, pending, ::priority) { best = it }
             if (best != null) break
         }
         true
@@ -309,10 +315,12 @@ private suspend fun raceRow(
     updates: ReceiveChannel<List<StreamItem>>?,
     seen: MutableSet<Any>,
     pending: MutableList<StreamItem>,
+    priority: (StreamItem) -> Int,
     onReady: (Pair<StreamItem, StreamItem>) -> Unit,
 ) = coroutineScope {
     val providers = ranked.mapTo(mutableSetOf()) { it.providerKey() }
-    val queue = probeOrder(ranked.map { SmartStreamRanking.tier(it) }).mapTo(mutableListOf()) { ranked[it] }
+    val ordered = ranked.sortedByDescending(priority)
+    val queue = probeOrder(ordered.map(priority)).mapTo(mutableListOf()) { ordered[it] }
     val active = linkedMapOf<StreamItem, Deferred<StreamItem?>>()
     var bestTier = Int.MIN_VALUE
     var arrivals = updates
@@ -324,15 +332,15 @@ private suspend fun raceRow(
                 pending.add(item)
                 continue
             }
-            val tier = SmartStreamRanking.tier(item)
+            val tier = priority(item)
             trace("late_candidate=" + item.probeLabel())
             if (tier <= bestTier) continue
-            val position = queue.indexOfFirst { SmartStreamRanking.tier(it) < tier }
+            val position = queue.indexOfFirst { priority(it) < tier }
             queue.add(if (position < 0) queue.size else position, item)
             if (active.size < MAX_PROBES) continue
-            val lowest = active.keys.minBy { SmartStreamRanking.tier(it) }
+            val lowest = active.keys.minBy { priority(it) }
             val job = active.getValue(lowest)
-            if (!job.isCompleted && tier > SmartStreamRanking.tier(lowest)) {
+            if (!job.isCompleted && tier > priority(lowest)) {
                 trace("yield_slot=" + lowest.probeLabel())
                 active.remove(lowest)
                 job.cancelAndJoin()
@@ -346,7 +354,7 @@ private suspend fun raceRow(
             arrivals?.tryReceive()?.getOrNull()?.let { accept(it) }
             while (active.size < MAX_PROBES && queue.isNotEmpty()) {
                 val item = queue.removeAt(0)
-                if (SmartStreamRanking.tier(item) <= bestTier) continue
+                if (priority(item) <= bestTier) continue
                 active[item] = async {
                     try {
                         probe(item)
@@ -356,7 +364,7 @@ private suspend fun raceRow(
                     }
                 }
             }
-            val better = active.keys.filter { SmartStreamRanking.tier(it) > bestTier }
+            val better = active.keys.filter { priority(it) > bestTier }
             if (better.isEmpty()) break
             val reason = if (bestTier == Int.MIN_VALUE) "first_ready" else "higher_quality"
             trace("wait=$reason pending=" + better.joinToString(" | ") { it.probeLabel() })
@@ -368,7 +376,7 @@ private suspend fun raceRow(
                 for ((item, job) in active) {
                     job.onAwait { result ->
                         active.remove(item)
-                        val tier = SmartStreamRanking.tier(item)
+                        val tier = priority(item)
                         if (result != null && tier > bestTier) {
                             bestTier = tier
                             trace("best_candidate=" + item.probeLabel())

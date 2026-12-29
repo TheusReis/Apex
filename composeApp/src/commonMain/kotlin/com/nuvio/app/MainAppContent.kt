@@ -1067,12 +1067,13 @@ internal fun MainAppContent(
             resumeProgressFraction: Float?,
             manualSelection: Boolean,
             startFromBeginning: Boolean,
+            partySource: com.nuvio.app.features.party.PartySource? = null,
             clicked: kotlin.time.TimeMark = kotlin.time.TimeSource.Monotonic.markNow(),
         ) {
             val targetResumePositionMs = if (startFromBeginning) 0L else (resumePositionMs ?: 0L)
             val targetResumeProgressFraction = if (startFromBeginning) null else resumeProgressFraction
 
-            if (!manualSelection && AppFeaturePolicy.downloadsEnabled) {
+            if (!manualSelection && partySource == null && AppFeaturePolicy.downloadsEnabled) {
                 val downloadedItem = DownloadsRepository.findPlayableDownload(
                     parentMetaId = parentMetaId,
                     seasonNumber = seasonNumber,
@@ -1125,6 +1126,8 @@ internal fun MainAppContent(
             val streamLaunchId = StreamLaunchStore.put(
                 StreamLaunch(
                     clicked = clicked.takeUnless { manualSelection },
+                    followingPartyId = partySource?.let { PartyRepository.state.value.party?.id },
+                    partySource = partySource,
                     profileId = activePlaybackProfileId,
                     type = type,
                     videoId = videoId,
@@ -1152,6 +1155,7 @@ internal fun MainAppContent(
 
         fun launchConfirmedMedia(media: PartyMedia, groupPosition: Long? = null) {
             if (navController.currentRoute is PlayerRoute) navController.popBackStack()
+            val follow = isDesktop && PartyRepository.state.value.party?.isHost == false
             val resumePositionMs = groupPosition ?: PartyRepository.playback.value
                 ?.takeIf { it.mediaKey == null || it.mediaKey == media.key }
                 ?.let { PartySync.expectedPositionMs(it, PartyRepository.nowMs()) }
@@ -1171,7 +1175,8 @@ internal fun MainAppContent(
                 pauseDescription = null,
                 resumePositionMs = resumePositionMs,
                 resumeProgressFraction = null,
-                manualSelection = true,
+                manualSelection = !follow || playerSettingsUiState.streamAutoPlayMode == com.nuvio.app.features.streams.StreamAutoPlayMode.MANUAL,
+                partySource = if (follow) media.source ?: com.nuvio.app.features.party.PartySource() else null,
                 startFromBeginning = resumePositionMs == null,
             )
         }
@@ -2028,6 +2033,24 @@ internal fun MainAppContent(
                         emptyMap()
                     },
                 ) { route ->
+                    val session = StreamLaunchStore.get(route.launchId)
+                    if (session?.followingPartyId != null && currentRoute == route) {
+                        val state by PartyRepository.state.collectAsStateWithLifecycle()
+                        val current = state.party
+                        val expectedKey = com.nuvio.app.features.party.partyMediaKey(
+                            session.parentMetaType ?: session.type, session.parentMetaId ?: session.videoId,
+                            session.seasonNumber, session.episodeNumber,
+                        )
+                        if (current == null || current.id != session.followingPartyId || current.media.key != expectedKey) {
+                            LaunchedEffect(route, current?.id, current?.media?.key) {
+                                if (navController.currentRoute == route) {
+                                    navController.popBackStack()
+                                    if (current != null && current.id == session.followingPartyId) launchConfirmedMedia(current.media)
+                                }
+                            }
+                            return@entry
+                        }
+                    }
                     StreamDestination(
                         route = route,
                         isRouteActive = currentRoute == route,
@@ -2083,7 +2106,14 @@ internal fun MainAppContent(
                                 registeredPlayerSystemBack = playerRoute to handler
                             }
                         },
-                        onOpenPartyMedia = ::openPartyMedia,
+                        onOpenPartyMedia = { media ->
+                            // A new title received by the active player is already authoritative.
+                            // The host presence can lag behind this update by one heartbeat.
+                            val currentParty = PartyRepository.state.value.party
+                            if (isDesktop && currentParty?.isHost == false && currentParty.media.key == media.key &&
+                                navController.currentRoute == route
+                            ) launchConfirmedMedia(currentParty.media) else openPartyMedia(media)
+                        },
                     )
                 }
                 entry<CatalogRoute> { route ->

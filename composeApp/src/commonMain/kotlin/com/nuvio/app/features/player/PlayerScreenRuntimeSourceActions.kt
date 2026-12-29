@@ -1,5 +1,7 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.isDesktop
+
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.debrid.DirectDebridPlayableResult
 import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
@@ -563,7 +565,7 @@ internal fun PlayerScreenRuntime.switchToDownloadedEpisode(
 }
 
 internal fun PlayerScreenRuntime.playNextEpisode(automatic: Boolean = false) {
-    if (useTvControls && tvEndGuest()) return
+    if ((isDesktop || useTvControls) && tvEndGuest()) return
     if (hasFinishedTvEpisode || tvCreditsPreviewActive) {
         cancelTvEndAutoplay()
         tvEndTransitionEpisode = nextEpisodeInfo
@@ -577,7 +579,7 @@ internal fun PlayerScreenRuntime.playNextEpisode(automatic: Boolean = false) {
     fun isCurrentRequest(): Boolean = generation == nextEpisodeRequestGeneration &&
         playbackKey == activePlaybackKey &&
         nextEpisodeInfo?.videoId == nextVideoId &&
-        (!useTvControls || !tvEndGuest()) &&
+        (!(isDesktop || useTvControls) || !tvEndGuest()) &&
         (!automatic || (
             playerSettingsUiState.streamAutoPlayNextEpisodeEnabled &&
                 (hasFinishedTvEpisode || tvCreditsPreviewActive || (!nextEpisodeCardDismissed && isAtNextEpisodeThreshold()))
@@ -665,6 +667,7 @@ internal fun PlayerScreenRuntime.openSourcesPanel() {
 }
 
 internal fun PlayerScreenRuntime.openEpisodesPanel() {
+    if (isDesktop && tvEndGuest()) return
     if (playerMetaVideos.isEmpty()) {
         scope.launch {
             playerMetaVideos = MetaDetailsRepository.fetch(parentMetaType, parentMetaId)?.videos ?: emptyList()

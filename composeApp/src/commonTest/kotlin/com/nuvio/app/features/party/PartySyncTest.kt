@@ -9,6 +9,29 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 
 class PartySyncTest {
+    @Test fun guestWaitsAtEndOrWhileHostBrowsesThenFollowsNewTitle() {
+        val active = party("b", "a", listOf("a", "b"))
+        val browsing = active.copy(presence = mapOf("a" to PartyPresence("a", PartyMemberStatus.Browsing)))
+        val key = active.media.key
+        assertEquals(GuestPlayback.Watching, active.guestPlayback("p", key, false))
+        assertEquals(GuestPlayback.Waiting, active.guestPlayback("p", key, true))
+        assertEquals(GuestPlayback.Waiting, browsing.guestPlayback("p", key, false))
+        val episode = PartyMedia("series", "tt2", "series", season = 1, episode = 2)
+        assertEquals(GuestPlayback.SwitchTitle, active.copy(media = episode).guestPlayback("p", key, true))
+        assertEquals(GuestPlayback.SwitchTitle, active.copy(media = episode.copy(episode = 3))
+            .guestPlayback("p", episode.key, true))
+    }
+
+    @Test fun onlyFollowingGuestClosesWhenStreamEnds() {
+        val active = party("b", "a", listOf("a", "b"))
+        val key = active.media.key
+        assertEquals(GuestPlayback.Independent, active.guestPlayback(null, key, true))
+        assertEquals(GuestPlayback.Independent, active.copy(memberId = "a").guestPlayback("p", key, true))
+        assertEquals(GuestPlayback.Watching, active.copy(connected = false).guestPlayback("p", key, false))
+        assertEquals(GuestPlayback.Close, active.guestPlayback("old", key, false))
+        assertEquals(GuestPlayback.Close, (null as ActiveParty?).guestPlayback("p", key, true))
+    }
+
     private fun playback(
         seq: Long = 1,
         paused: Boolean = false,

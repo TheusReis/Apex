@@ -2910,7 +2910,7 @@ const syncTvCreditsBounds = () => {
 };
 
 const renderTvEndScreen = (covered) => {
-  const info = state.tvLayout && !state.isInPip && !covered ? state.tvEndScreen : null;
+  const info = (state.tvLayout || state.tvEndScreen?.waitingForHost) && !state.isInPip && !covered ? state.tvEndScreen : null;
   const wasHidden = tvEndScreen.hidden;
   tvEndScreen.hidden = !info;
   playerContent.inert = Boolean(info);
@@ -2932,6 +2932,7 @@ const renderTvEndScreen = (covered) => {
   tvEndArtwork.hidden = !setImageSource(tvEndArtwork, episodeArtwork || info.fallbackArtwork);
   tvEndScreen.classList.toggle("blur-artwork", Boolean(episodeArtwork && info.blurArtwork));
   tvEndPlay.hidden = !info.playLabel;
+  tvEndPlay.firstElementChild.style.display = info.waitingForHost ? 'none' : '';
   setTextContent(tvEndPlay.lastElementChild, info.playLabel || "");
   const backHint = info.countdownActive ? state.cancelLabel : tvCreditsPreview.hidden ? info.backLabel : info.creditsPreviewLabel;
   tvEndBack.hidden = !info.countdownActive && tvCreditsPreview.hidden;
@@ -4544,7 +4545,7 @@ window.nuvioTvPlaybackInput = command => {
 
 tvEndPlay.addEventListener("click", event => {
   event.stopPropagation();
-  if (!tvEndScreen.hidden && !tvEndPlay.hidden) send("playNextEpisode", 0);
+  if (!tvEndScreen.hidden && !tvEndPlay.hidden) send(state.tvEndScreen?.waitingForHost ? "backFromTvEnd" : "playNextEpisode", 0);
 });
 tvCreditsPreview.addEventListener("click", event => {
   event.stopPropagation();

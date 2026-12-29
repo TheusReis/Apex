@@ -162,6 +162,18 @@ object PartyRepository {
         Unit
     }
 
+    // Closing a guest player must never end a broadcast or leave a newly joined stream.
+    internal fun stopWatching(id: String) {
+        scope.launch {
+            mutex.withLock {
+                val party = _state.value.party ?: return@withLock
+                if (party.id != id || party.isHost) return@withLock
+                stopSession()
+                runRemote { PartyApi.leave(id, deviceId()) }
+            }
+        }
+    }
+
     fun leave() = leaveSession(null)
 
     internal fun leaveRemovedParty(partyId: String) = leaveSession(partyId)

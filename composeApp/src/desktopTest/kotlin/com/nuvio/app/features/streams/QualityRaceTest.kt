@@ -1,5 +1,7 @@
 package com.nuvio.app.features.streams
 
+import com.nuvio.app.features.party.PartySource
+import com.nuvio.app.features.party.preferPartySource
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 import kotlinx.coroutines.*
@@ -13,6 +15,75 @@ class QualityRaceTest {
     private val hdr = link("2160p HDR")
     private val second = link("4K HDR")
     private val full = link("1080p")
+
+    @Test fun partyMatchInSecondRowRespectsResolutionAndRecoversFromHttpFailure() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            if (exchange.requestURI.path == "/failed") {
+                exchange.sendResponseHeaders(403, -1)
+            } else {
+                val bytes = ByteArray(16384)
+                exchange.sendResponseHeaders(206, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
+            }
+            exchange.close()
+        }
+        server.start()
+        try {
+            val base = "http://127.0.0.1:" + server.address.port
+            val top = hdr.copy(url = "$base/top")
+            val match = full.copy(addonId = top.addonId, name = "Dub", url = "$base/match")
+            val source = PartySource(addonId = top.addonId, name = "Dub")
+            fun select(item: StreamItem, cap: Int = 2160) = StreamAutoPlaySelector.evaluateAutoPlayStream(
+                listOf(top, item), StreamAutoPlayMode.SMART_QUALITY, "", StreamAutoPlaySource.ALL_SOURCES,
+                setOf("Test"), emptySet(), emptySet(), debridEnabled = false, maxAutoResolution = cap,
+            ).preferPartySource(source)
+            assertEquals(match, select(match).raceQuality(2, 3, partySource = source).stream)
+            assertEquals(top, select(match.copy(url = "$base/failed")).raceQuality(2, 3, partySource = source).stream)
+            assertTrue(select(match, 720).readyStreams.isEmpty())
+            assertEquals(listOf(match), select(match, 1080).readyStreams)
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test fun sameFileFromAnotherAddonWinsEvenWhenHdrIsFaster() = runTest {
+        val source = PartySource(addonId = "host", filename = "S02E03.mkv")
+        val local = full.copy(behaviorHints = StreamBehaviorHints(filename = "s02e03.mkv"))
+        val candidates = StreamAutoPlayEvaluation(hdr, listOf(hdr, local)).preferPartySource(source)
+        assertEquals(local, candidates.stream)
+        val winner = raceRankedLinks(candidates.readyStreams, partySource = source) {
+            delay(if (it == local) 500 else 10)
+            it
+        }
+        assertEquals(local, winner?.first)
+        assertEquals(500L, currentTime)
+    }
+
+    @Test fun failedOrSlowPartyMatchUsesReadyLocalAlternative() = runTest {
+        val source = PartySource(addonId = full.addonId, name = "Full HD")
+        val local = full.copy(name = source.name)
+        val links = listOf(local, hdr)
+        assertEquals(hdr, raceRankedLinks(links, partySource = source) {
+            if (it == local) null else it
+        }?.first)
+        assertEquals(hdr, raceRankedLinks(links, partySource = source) {
+            if (it == local) delay(9_000)
+            it
+        }?.first)
+        assertEquals(7_000L, currentTime)
+    }
+
+    @Test fun partyPreferenceCannotRestoreFilteredOrUnrelatedLinks() {
+        val source = PartySource(addonId = "host", name = "Full HD", filename = "S02E03.mkv")
+        val unrelated = full.copy(addonId = "host", name = source.name,
+            behaviorHints = StreamBehaviorHints(filename = "S02E04.mkv"))
+        val candidates = StreamAutoPlayEvaluation(hdr, listOf(hdr, unrelated))
+        assertSame(candidates, candidates.preferPartySource(source))
+        assertSame(candidates, candidates.preferPartySource(PartySource(addonId = full.addonId)))
+        assertSame(candidates, candidates.preferPartySource(null))
+        assertNull(StreamAutoPlayEvaluation().preferPartySource(source).stream)
+    }
 
     @Test fun lateHdrCanWinWithoutRestartingTheFirstProbe() = runTest {
         val updates = Channel<List<StreamItem>>(Channel.CONFLATED)

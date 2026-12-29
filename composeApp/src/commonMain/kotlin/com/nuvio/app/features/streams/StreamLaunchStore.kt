@@ -19,6 +19,8 @@ data class StreamLaunch(
     val resumeProgressFraction: Float? = null,
     val manualSelection: Boolean = false,
     val startFromBeginning: Boolean = false,
+    val followingPartyId: String? = null,
+    val partySource: com.nuvio.app.features.party.PartySource? = null,
     val clicked: kotlin.time.TimeMark? = null,
 )
 

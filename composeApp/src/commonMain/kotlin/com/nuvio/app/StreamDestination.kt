@@ -88,15 +88,19 @@ internal fun StreamDestination(
     openExternalStreamUrl: (String) -> Boolean,
     onLandscapeLoadingChanged: (Boolean) -> Unit,
 ) {
-    val onBack = rememberGuardedPopBackStack(navController, route)
+    val popRoute = rememberGuardedPopBackStack(navController, route)
     val launch = remember(route.launchId) {
         StreamLaunchStore.get(route.launchId)
     }
     if (launch == null) {
         LaunchedEffect(route.launchId) {
-            onBack()
+            popRoute()
         }
         return
+    }
+    val onBack: () -> Unit = {
+        if (navController.currentRoute == route) launch.followingPartyId?.let(PartyRepository::stopWatching)
+        popRoute()
     }
     val pauseDescription = launch.pauseDescription
     val unableToPlayStream = stringResource(Res.string.player_error_unable_to_play_stream)
@@ -264,7 +268,7 @@ internal fun StreamDestination(
         val launchId = PlayerLaunchStore.put(playerLaunch)
         StreamsRepository.cancelLoading()
         navController.navigate(PlayerRoute(launchId = launchId, title = playerLaunch.title)) {
-            if (replaceStreamRoute) {
+            if (replaceStreamRoute || launch.followingPartyId != null) {
                 popUpTo<StreamRoute> { inclusive = true }
             }
         }
@@ -311,7 +315,7 @@ internal fun StreamDestination(
         if (!hasResolvedVideoId) return@LaunchedEffect
         if (reuseHandled) return@LaunchedEffect
         reuseHandled = true
-        if (launch.manualSelection) return@LaunchedEffect
+        if (launch.manualSelection || launch.partySource != null) return@LaunchedEffect
         if (!playerSettings.streamReuseLastLinkEnabled) return@LaunchedEffect
         val cacheKey = StreamLinkCacheRepository.contentKey(
             type = launch.type,
@@ -505,6 +509,7 @@ internal fun StreamDestination(
         season = launch.seasonNumber,
         episode = launch.episodeNumber,
         manualSelection = launch.manualSelection,
+        partySource = launch.partySource,
     )
     val showLoadingScreen = autoPlayNavigationStarted || resolvingDebridStream || resolvingYouTubeStream || preparingServerStream || streamsUiState.shouldShowAutoPlayLoading(
         expectedRequestToken = expectedStreamsRequestToken,
@@ -625,6 +630,7 @@ internal fun StreamDestination(
                             season = launch.seasonNumber,
                             episode = launch.episodeNumber,
                             manualSelection = launch.manualSelection,
+                            partySource = launch.partySource,
                         )
                     }
                     return@LaunchedEffect
@@ -877,6 +883,7 @@ internal fun StreamDestination(
                                 season = launch.seasonNumber,
                                 episode = launch.episodeNumber,
                                 manualSelection = launch.manualSelection,
+                                partySource = launch.partySource,
                             )
                         }
                     }
@@ -1012,7 +1019,9 @@ internal fun StreamDestination(
         StreamsRepository.cancelLoading()
         navController.navigate(
             PlayerRoute(launchId = launchId, title = playerLaunch.title)
-        )
+        ) {
+            if (launch.followingPartyId != null) popUpTo<StreamRoute> { inclusive = true }
+        }
     }
 
     LaunchedEffect(reuseNavigated) {
@@ -1066,6 +1075,7 @@ internal fun StreamDestination(
                 resumePositionMs = launch.resumePositionMs,
                 resumeProgressFraction = launch.resumeProgressFraction,
                 manualSelection = launch.manualSelection,
+                partySource = launch.partySource,
                 startFromBeginning = launch.startFromBeginning,
                 onStreamSelected = { stream, resolvedResumePositionMs, resolvedResumeProgressFraction ->
                     openSelectedStream(

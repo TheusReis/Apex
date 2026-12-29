@@ -149,6 +149,7 @@ fun StreamsScreen(
     episodeThumbnail: String? = null,
     resumePositionMs: Long? = null,
     resumeProgressFraction: Float? = null,
+    partySource: com.nuvio.app.features.party.PartySource? = null,
     manualSelection: Boolean = false,
     startFromBeginning: Boolean = false,
     showLoadingScreen: Boolean = false,
@@ -221,13 +222,14 @@ fun StreamsScreen(
     val effectiveResumePositionMs = resumeState.positionMs
     val effectiveResumeProgressFraction = resumeState.progressFraction
 
-    LaunchedEffect(type, videoId, seasonNumber, episodeNumber, manualSelection) {
+    LaunchedEffect(type, videoId, seasonNumber, episodeNumber, manualSelection, partySource) {
         StreamsRepository.load(
             type = type,
             videoId = videoId,
             parentMetaId = parentMetaId,
             season = seasonNumber,
             episode = episodeNumber,
+            partySource = partySource,
             manualSelection = manualSelection,
         )
     }
@@ -261,6 +263,7 @@ fun StreamsScreen(
             parentMetaId = parentMetaId,
             season = seasonNumber,
             episode = episodeNumber,
+            partySource = partySource,
             manualSelection = manualSelection,
         )
     }

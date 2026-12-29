@@ -47,6 +47,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.touchlab.kermit.Logger
 import com.nuvio.app.features.party.ActiveParty
+import com.nuvio.app.features.party.GuestPlayback
+import com.nuvio.app.features.party.guestPlayback
 import com.nuvio.app.features.party.PartyAction
 import com.nuvio.app.core.sync.AppForegroundMonitor
 import com.nuvio.app.core.sync.AppVisibility
@@ -246,7 +248,7 @@ internal fun PlayerScreenRuntime.publishPartyPlayback(
     positionMs: Long = currentPlaybackPositionMs(),
     rate: Float = partyBaseRate(),
 ) {
-    if (!isPartySynced) return
+    if (waitingForHost || !isPartySynced) return
     PartyRepository.publishPlayback(paused = !shouldPlay, positionMs = positionMs, rate = rate)
 }
 
@@ -299,6 +301,27 @@ internal fun PlayerScreenRuntime.BindPartyEffects() {
     val partyState by PartyRepository.state.collectAsState()
     val partyId = partyState.party?.id
     val key = partyKey
+    val guest = partyState.party?.takeIf { isDesktop && !it.isHost && it.media.key == key }
+    val following = followingPartyId ?: guest?.id
+    val guestAction = partyState.party.guestPlayback(following, key,
+        playbackSnapshotKey == activePlaybackKey && playbackSnapshot.isEnded)
+    LaunchedEffect(following, guestAction, partyState.party?.media?.key) {
+        if (!isDesktop) return@LaunchedEffect
+        followingPartyId = following.takeUnless { guestAction == GuestPlayback.Independent }
+        waitingForHost = guestAction == GuestPlayback.Waiting || guestAction == GuestPlayback.SwitchTitle
+        when (guestAction) {
+            GuestPlayback.Close -> requestBack()
+            GuestPlayback.SwitchTitle -> {
+                applyPartyPaused(true, true)
+                partyState.party?.media?.let { args.onOpenPartyMedia(it) }
+            }
+            GuestPlayback.Waiting -> {
+                if (!playbackSnapshot.isEnded) applyPartyPaused(true, true)
+                controlsVisible = true
+            }
+            else -> Unit
+        }
+    }
     val sharing = partyState.party?.let { it.isHost && it.sharing } == true
     val sharedStream = if (sharing) currentPartyStream() else null
 
@@ -375,7 +398,9 @@ internal fun PlayerScreenRuntime.BindPartyEffects() {
         PartyRepository.events.collect { event ->
             // The desktop overlay announces entry when the member is watching this media.
             if (isDesktop && event !is PartyEvent.MemberJoined) showPartyMessage(event.message())
-            if (event is PartyEvent.MediaChanged) handlePartyMediaChange(event.media)
+            if (event is PartyEvent.MediaChanged && (!isDesktop || followingPartyId == null)) {
+                handlePartyMediaChange(event.media)
+            }
         }
     }
 
@@ -438,6 +463,12 @@ internal fun PlayerScreenRuntime.BindPartyEffects() {
                 PartyRepository.setLocalStatus(status, partyKey, reportedStatus.third)
             }
 
+            if (waitingForHost && !party.isHost) {
+                if (shouldPlay || snapshot.isPlaying) applyPartyPaused(true, true)
+                clearPartyNudge()
+                lastSeq = null
+                continue
+            }
             val controller = playerController
             if (party.media.key != partyKey || controller == null || errorMessage != null || awayFromPlayback) {
                 clearPartyNudge()
@@ -564,7 +595,7 @@ internal fun PlayerScreenRuntime.BindPartyEffects() {
             val othersWatching = party.presence.values.any {
                 it.memberId != party.memberId && it.mediaKey == party.media.key && it.status != PartyMemberStatus.Browsing
             }
-            if ((!isDesktop || party.isHost && party.members.size == 1) && party.media.key == partyKey && playback != null && !playback.paused && !othersWatching) {
+            if ((if (isDesktop) party.isHost else !othersWatching) && party.media.key == partyKey && playback != null && !playback.paused) {
                 PartyRepository.publishPlayback(paused = true, positionMs = playbackSnapshot.positionMs, rate = playback.rate)
             }
             PartyRepository.setLocalStatus(PartyMemberStatus.Browsing, null)

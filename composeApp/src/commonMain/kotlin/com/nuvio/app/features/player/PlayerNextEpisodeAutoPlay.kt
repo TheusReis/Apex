@@ -101,6 +101,7 @@ internal fun PlayerScreenRuntime.restoreTvCreditsPlayer() {
 }
 
 internal fun PlayerScreenRuntime.tvEndGuest(): Boolean =
+    followingPartyId != null ||
     com.nuvio.app.features.party.PartyRepository.state.value.party
         ?.let { it.media.key == partyKey && !it.isHost } == true
 

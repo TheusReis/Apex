@@ -291,8 +291,16 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         else -> ""
     }
     val endParty by PartyRepository.state.collectAsStateWithLifecycle()
-    val endGuest = endParty.party?.let { it.media.key == partyKey && !it.isHost } == true
-    val tvEndScreen = if ((failedTvEpisode != null ||
+    val endGuest = followingPartyId != null || endParty.party?.let { it.media.key == partyKey && !it.isHost } == true
+    val tvEndScreen = if (waitingForHost && endGuest && !isInPip) {
+        PlayerTvEndScreen(
+            series = title, heading = "", episodeNumber = "",
+            episode = stringResource(Res.string.player_tv_wait_for_host),
+            overview = "", artwork = "", fallbackArtwork = firstNonBlankUrl(background, poster).orEmpty(),
+            blurArtwork = false, status = "", playLabel = stringResource(Res.string.compose_player_close),
+            backLabel = "", countdownActive = false, waitingForHost = true,
+        )
+    } else if (!endGuest && (failedTvEpisode != null ||
             (hasFinishedTvEpisode || tvCreditsPreviewActive) && episodeOpening == null) &&
         !isInPip && stillWatchingCountdown == null
     ) {
@@ -313,7 +321,6 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             fallbackArtwork = fallbackArtwork,
             blurArtwork = artwork != null && next?.isWatched == false && metaScreenSettingsUiState.blurUnwatchedEpisodes,
             status = when {
-                endGuest -> stringResource(Res.string.player_tv_wait_for_host)
                 failedTvEpisode != null -> stringResource(Res.string.player_error_unable_to_play_stream)
                 next?.hasAired == false -> next.released?.takeIf { it.isNotBlank() }?.let {
                     "$airsPrefix ${com.nuvio.app.core.format.formatReleaseDateForDisplay(it)}"
@@ -531,7 +538,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             !activeSubmitIntroImdbId().isNullOrBlank(),
         showVideoSettings = isIos,
         showSources = activeVideoId != null,
-        showEpisodes = isSeries,
+        showEpisodes = isSeries && !endGuest,
         showExternalPlayer = args.onOpenInExternalPlayer != null,
         durationMs = playbackSnapshot.durationMs,
         positionMs = displayedPositionMs,
@@ -605,7 +612,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         skipPromptEndMs = nativeSkipAction?.targetMs?.coerceAtLeast(0L) ?: 0L,
         skipPromptDismissed = skipIntervalDismissed,
         nextEpisodeVisible = pendingEpisode == null && nextEpisodeForControls != null &&
-            (!useTvControls || !endGuest) && (!playerControlsLocked || stillWatchingCountdown != null),
+            !endGuest && (!playerControlsLocked || stillWatchingCountdown != null),
         tvEndScreen = tvEndScreen,
         nextEpisodeHeaderLabel = if (stillWatchingCountdown != null) {
             stringResource(Res.string.player_still_watching_title)
@@ -628,7 +635,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         } else {
             stringResource(Res.string.player_next_episode_unaired)
         },
-        nextEpisodePlayable = pendingEpisode == null && nextEpisodeInfo?.hasAired == true && (!useTvControls || !endGuest),
+        nextEpisodePlayable = pendingEpisode == null && nextEpisodeInfo?.hasAired == true && !endGuest,
         nextEpisodeExitLabel = if (stillWatchingCountdown != null) {
             stringResource(Res.string.player_still_watching_exit)
         } else {
@@ -947,7 +954,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             releaseInfo = metaUiState.meta?.takeIf { it.id == parentMetaId }?.releaseInfo,
             badges = playerBadges,
             hideDetails = activeSkipInterval != null && !skipIntervalDismissed,
-            onNextEpisodeClick = if (nextEpisodeInfo?.hasAired == true && !nextEpisodeAutoPlaySearching && nextEpisodeAutoPlayCountdown == null) {
+            onNextEpisodeClick = if (!tvEndGuest() && nextEpisodeInfo?.hasAired == true && !nextEpisodeAutoPlaySearching && nextEpisodeAutoPlayCountdown == null) {
                 {
                     if (!partyBlocksControl()) playNextEpisode()
                 }
@@ -986,7 +993,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                 null
             },
             onSourcesClick = if (activeVideoId != null) { { openSourcesPanel() } } else null,
-            onEpisodesClick = if (isSeries) { { openEpisodesPanel() } } else null,
+            onEpisodesClick = if (isSeries && !tvEndGuest()) { { openEpisodesPanel() } } else null,
             chapters = chapters,
             onChaptersClick = if (chapters.isNotEmpty()) { { openChaptersPanel() } } else null,
             onOpenInExternalPlayer = args.onOpenInExternalPlayer
@@ -1111,6 +1118,7 @@ internal fun PlayerScreenRuntime.requestBack(toSeries: Boolean = false) {
             if (!playerReleaseSurfaceRetention.finish(releaseAttemptId)) return
             if (playerLifecycleController === exitingController) playerLifecycleController = null
             if (playerController === exitingController) playerController = null
+            if (isDesktop) followingPartyId?.let(PartyRepository::stopWatching)
             afterRelease()
         }
         try {
@@ -1205,6 +1213,15 @@ private fun PlayerScreenRuntime.handlePlayerControlsAction(action: PlayerControl
 }
 
 internal fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: Double): Boolean {
+    if (isDesktop && tvEndGuest()) {
+        when (type) {
+            "selectEpisode", "selectEpisodeStream", "reloadEpisodeStreams", "playNextEpisode" -> return true
+            "backFromTvEnd" -> {
+                requestBack()
+                return true
+            }
+        }
+    }
     if (type.shouldLogPlayerControlsEvent()) {
         playerControlsLog.d { "event type=$type value=$value ${playerControlLogContext()}" }
     }
@@ -1647,6 +1664,7 @@ private fun Float.toCssAlphaString(): String {
 }
 
 private fun PlayerScreenRuntime.prepareEpisodesForPlayerControls() {
+    if (isDesktop && tvEndGuest()) return
     if (!isSeries) return
     if (playerMetaVideos.isEmpty()) {
         scope.launch {

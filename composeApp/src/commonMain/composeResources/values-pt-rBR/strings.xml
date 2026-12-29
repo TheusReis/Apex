@@ -2596,7 +2596,7 @@
     <string name="tv_calendar_next">Próximo mês</string>
     <string name="tv_calendar_updating">Atualizando…</string>
     <string name="player_tv_episode_completed">Episódio concluído</string>
-    <string name="player_tv_wait_for_host">Aguardando o anfitrião continuar</string>
+    <string name="player_tv_wait_for_host">Aguardando o anfitrião escolher o próximo conteúdo…</string>
     <string name="player_tv_next_countdown">O próximo episódio começa em %1$ds</string>
     <string name="player_tv_play_next">Assistir próximo episódio</string>
     <string name="player_tv_back_to_series">Voltar à série</string>

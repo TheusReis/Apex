@@ -159,6 +159,7 @@ internal fun PlayerScreenRuntime.showVolumeFeedback(level: PlayerAudioLevel) {
 }
 
 internal fun PlayerScreenRuntime.togglePlayback(revealControls: Boolean = true) {
+    if (waitingForHost) return
     if (isPartyControlLocked) {
         toggleOwnPlayback(revealControls)
         return
@@ -196,6 +197,7 @@ internal fun PlayerScreenRuntime.toggleFromNativeControls(revealControls: Boolea
 }
 
 internal fun PlayerScreenRuntime.applyNativePlaybackState(play: Boolean) {
+    if (waitingForHost) return
     if (!isPartyControlLocked) {
         val restart = play && playbackSnapshot.isEnded
         shouldPlay = play
@@ -250,6 +252,7 @@ internal fun PlayerScreenRuntime.skipInterval(interval: SkipInterval) {
 }
 
 internal fun PlayerScreenRuntime.setPlaybackPlaying(playing: Boolean) {
+    if (waitingForHost) return
     if (playing == shouldPlay) return
     if (isPartyControlLocked) {
         toggleOwnPlayback()
@@ -267,6 +270,7 @@ internal fun PlayerScreenRuntime.setPlaybackPlaying(playing: Boolean) {
 }
 
 internal fun PlayerScreenRuntime.seekBy(offsetMs: Long, revealControls: Boolean = true) {
+    if (waitingForHost) return
     val fromMs = pendingSeekTarget
         ?.takeIf { (_, mark) -> mark.elapsedNow() < PendingSeekWindow }
         ?.first
