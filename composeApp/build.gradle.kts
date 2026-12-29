@@ -519,7 +519,8 @@ val desktopReleaseVersionCode = (
     ?.toIntOrNull()
     ?: 1
 val desktopReleasePackageVersion = jpackageCompatibleVersion(desktopReleaseVersionName)
-val windowsMsiUpgradeUuid = "395990ee-9b8a-3548-922c-e7a23a495b8d"
+// Separate the per-user upgrade family so jpackage never removes a shared install implicitly.
+val windowsMsiUpgradeUuid = "ec501a08-10a6-4a7d-9695-86b4f3a5ad51"
 val iosDistribution = (
     providers.gradleProperty("nuvio.ios.distribution").orNull
         ?: System.getenv("NUVIO_IOS_DISTRIBUTION")
