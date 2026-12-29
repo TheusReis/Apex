@@ -1250,7 +1250,9 @@ public:
     bool setVideoBrightness(int level) {
         std::lock_guard<std::mutex> lock(mpvMutex);
         if (!mpv) return false;
-        int64_t adjustment = std::max(-50, std::min(50, level));
+        // Negative levels dim the composited video via the transparent WebView.
+        // A negative mpv brightness offset would clip shadow detail.
+        int64_t adjustment = std::max(0, std::min(50, level));
         return mpvApi().setProperty(mpv, "brightness", MPV_FORMAT_INT64, &adjustment) >= 0;
     }
 

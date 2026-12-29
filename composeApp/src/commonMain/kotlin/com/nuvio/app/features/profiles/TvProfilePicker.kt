@@ -1,5 +1,7 @@
 package com.nuvio.app.features.profiles
 
+import com.nuvio.app.core.ui.tvFocusScroll
+
 import com.nuvio.app.core.ui.tvDirectionalFocus
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.ui.draw.drawBehind
@@ -9,7 +11,6 @@ import com.nuvio.app.controller.rememberIsControllerNavigationActive
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
@@ -146,7 +147,7 @@ internal fun TvProfilePicker(
                     color = ProfileWhite, style = if (frame < 650.dp) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineLarge,
                     fontWeight = FontWeight.Bold)
 
-                Row(Modifier.align(Alignment.CenterHorizontally).horizontalScroll(rememberScrollState()),
+                Row(Modifier.align(Alignment.CenterHorizontally).tvFocusScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(gap)) {
                     profiles.forEachIndexed { index, profile ->
                         key(profile.profileIndex) {

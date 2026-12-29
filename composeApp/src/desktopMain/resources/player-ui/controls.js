@@ -43,6 +43,7 @@ const episodesLabel = document.getElementById("episodesLabel");
 const submitIntroButton = document.getElementById("submitIntroButton");
 const videoSettingsButton = document.getElementById("videoSettingsButton");
 const tvExit = document.getElementById("tvExit");
+const tvAutoplay = document.getElementById("tvAutoplay");
 const backButton = document.getElementById("backButton");
 const openingOverlay = document.getElementById("openingOverlay");
 const openingArtwork = document.getElementById("openingArtwork");
@@ -2840,6 +2841,12 @@ const clearHiddenCursorTimer = () => {
 };
 
 const syncHiddenCursor = () => {
+  if (state.controllerCursorHidden) {
+    clearHiddenCursorTimer();
+    hiddenCursorTemporarilyVisible = false;
+    root.classList.add("cursor-hidden");
+    return;
+  }
   if (!shouldHideCursorForIdleChrome()) {
     clearHiddenCursorTimer();
     hiddenCursorTemporarilyVisible = false;
@@ -2969,7 +2976,8 @@ const renderTvEndScreen = (covered) => {
   tvEndPlay.firstElementChild.style.display = info.waitingForHost ? 'none' : '';
   setTextContent(tvEndPlay.lastElementChild, info.playLabel || "");
   const backHint = info.countdownActive ? state.cancelLabel : tvCreditsPreview.hidden ? info.backLabel : info.creditsPreviewLabel;
-  tvEndBack.hidden = !info.countdownActive && tvCreditsPreview.hidden;
+  tvEndBack.classList.toggle("can-exit", Boolean(state.nextEpisodeExitLabel));
+  tvEndBack.hidden = !state.nextEpisodeExitLabel && !info.countdownActive && tvCreditsPreview.hidden;
   setTextContent(tvEndBack, backHint || state.backLabel || "Back");
   if (wasHidden || !tvEndScreen.contains(document.activeElement) ||
       (tvEndPlay.hidden && document.activeElement === tvEndPlay) ||
@@ -3134,6 +3142,12 @@ const renderChrome = () => {
   const exitLabel = /^pt/i.test(state.localeTag) ? "Sair do player" : state.closeLabel || "Close player";
   setAttr(tvExit, "aria-label", exitLabel);
   setAttr(tvExit, "title", exitLabel + " (Esc)");
+  tvAutoplay.hidden = !state.tvLayout || !state.showEpisodes;
+  const autoplayLabel = /^pt/i.test(state.localeTag) ? "Reprodução automática nesta série" : "Autoplay this series";
+  setAttr(tvAutoplay, "aria-label", autoplayLabel);
+  setAttr(tvAutoplay, "aria-checked", String(Boolean(state.seriesAutoplay)));
+  setAttr(tvAutoplay, "title", autoplayLabel + (/^pt/i.test(state.localeTag)
+    ? (state.seriesAutoplay ? " · Ativada" : " · Desativada") : (state.seriesAutoplay ? " · On" : " · Off")));
   setAttr(submitIntroButton, "aria-label", state.submitIntroLabel || "Submit Intro");
   setAttr(videoSettingsButton, "aria-label", state.videoSettingsLabel || "Video settings");
   setProgress(positionMs, durationMs, bufferedPositionMs);
@@ -3630,17 +3644,17 @@ const fineSeek = (isForward, stepMsOverride, repeated = false) => {
   }, 800);
 };
 
-const sendKeyboardVolume = delta => {
+const sendKeyboardVolume = (delta, limit = standardMaxVolumeLevel) => {
   const currentLevel = typeof state.volumeLevel === "number" && Number.isFinite(state.volumeLevel)
     ? state.volumeLevel
     : 1;
-  if (delta > 0 && currentLevel >= standardMaxVolumeLevel) {
+  if (delta > 0 && currentLevel >= limit) {
     showPlayerToast(volumeToastLabel(delta));
     return;
   }
-  const adjustedLevel = currentLevel + (delta * volumeStepLevel);
+  const adjustedLevel = Math.round((currentLevel + delta * volumeStepLevel) * 100) / 100;
   const nextLevel = delta > 0
-    ? Math.min(standardMaxVolumeLevel, clampVolumeLevel(adjustedLevel))
+    ? Math.min(limit, clampVolumeLevel(adjustedLevel))
     : clampVolumeLevel(adjustedLevel);
   state.volumeLevel = nextLevel;
   if (nextLevel > 0) {
@@ -3692,7 +3706,7 @@ const clearPressedButton = () => {
 };
 
 document.addEventListener("pointerdown", event => {
-  if (event.pointerType === "mouse") noteCursorActivity();
+  if (event.pointerType === "mouse" && !state.controllerCursorHidden) noteCursorActivity();
   if (event.button === 3) {
     showCommandToast("seekBack");
     send("seekBack", 0);
@@ -3722,7 +3736,14 @@ document.addEventListener("pointerdown", event => {
 }, true);
 
 document.addEventListener("pointermove", event => {
-  if (event.movementX || event.movementY) noteCursorActivity();
+  if (event.pointerType === "mouse" && (event.movementX || event.movementY)) {
+    if (state.controllerCursorHidden) {
+      state.controllerCursorHidden = false;
+      send("pointerMotion", 0);
+    }
+    noteCursorActivity();
+  }
+  if (state.controllerCursorHidden) return;
   const inside = isChromeInteractionTarget(event.target);
   updateChromePointerInside(inside);
   if (inside) {
@@ -4450,6 +4471,9 @@ const tvActivate = element => {
 };
 
 const renderVideoBrightness = level => {
+  // The WebView sits above mpv. Attenuate all channels equally behind the controls.
+  const shade = Math.min(0.65, Math.max(0, -level / 50 * 0.65));
+  document.body.style.backgroundColor = shade ? `rgba(0, 0, 0, ${shade})` : "";
   brightnessRange.value = String(level);
   brightnessValue.value = level > 0 ? "+" + level : String(level);
 };
@@ -4469,6 +4493,10 @@ brightnessClose.addEventListener("click", () => {
 
 window.nuvioTvPlaybackInput = command => {
   if (!state.tvLayout) return;
+  if (command !== 22) {
+    state.controllerCursorHidden = true;
+    syncHiddenCursor();
+  }
   // Keep scene, menu and credits navigation intact. Only the gamepad hides the transport first.
   const escape = command === 22;
   if (escape) {
@@ -4509,7 +4537,7 @@ window.nuvioTvPlaybackInput = command => {
     return;
   }
   if (command === 12 || command === 13) {
-    if (!playbackErrorText()) sendKeyboardVolume(command === 12 ? 1 : -1);
+    if (!playbackErrorText()) sendKeyboardVolume(command === 12 ? 1 : -1, maxVolumeLevel);
     return;
   }
   if (command === 14 || command === 15) {
@@ -4620,7 +4648,8 @@ window.nuvioTvPlaybackInput = command => {
   const prompts = tvPromptButtons();
   const action = actions.includes(tvLastAction) ? tvLastAction : actions.includes(toggle) ? toggle : actions[0];
   if (command === 4) {
-    if (current === seek) requestPlaybackState("setPlaybackStateQuiet", false);
+    if (current === tvAutoplay && tvIsAvailable(tvAutoplay)) tvActivate(tvAutoplay);
+    else if (current === seek) requestPlaybackState("setPlaybackStateQuiet", false);
     else if (actions.includes(current) || prompts.includes(current)) {
       tvPanelOrigin = actions.includes(current) ? current : null;
       tvActivate(current);
@@ -4629,12 +4658,16 @@ window.nuvioTvPlaybackInput = command => {
     } else tvFocusPlayer(action);
   } else if (command === 2) {
     if (prompts.includes(current)) tvFocusPlayer(action);
-    else if (current !== seek && state.durationMs > 0) tvFocusPlayer(seek);
+    else if (current === seek && tvIsAvailable(tvAutoplay)) tvFocusPlayer(tvAutoplay);
+    else if (current !== seek && current !== tvAutoplay && state.durationMs > 0) tvFocusPlayer(seek);
   } else if (command === 3) {
-    if (current === seek || !actions.includes(current) && !prompts.includes(current)) tvFocusPlayer(action);
+    if (current === tvAutoplay) tvFocusPlayer(seek);
+    else if (current === seek || !actions.includes(current) && !prompts.includes(current)) tvFocusPlayer(action);
     else if (actions.includes(current) && prompts.length) tvFocusPlayer(prompts[0]);
   } else if (command === 0 || command === 1) {
-    if (current === seek) seekFromDpad(command, repeated);
+    if (current === tvAutoplay) {
+      if (!repeated && Boolean(state.seriesAutoplay) !== (command === 1)) tvActivate(tvAutoplay);
+    } else if (current === seek) seekFromDpad(command, repeated);
     else {
       const row = prompts.includes(current) ? prompts : actions;
       const index = row.indexOf(current);
@@ -4644,6 +4677,10 @@ window.nuvioTvPlaybackInput = command => {
   }
 };
 
+tvEndBack.addEventListener("click", event => {
+  event.stopPropagation();
+  if (state.nextEpisodeExitLabel && !tvEndScreen.hidden) send("exitStillWatching", 0);
+});
 tvEndPlay.addEventListener("click", event => {
   event.stopPropagation();
   if (!tvEndScreen.hidden && !tvEndPlay.hidden) send(state.tvEndScreen?.waitingForHost ? "backFromTvEnd" : "playNextEpisode", 0);
@@ -4713,7 +4750,7 @@ window.playerControls = nextState => {
   setTextContent(document.getElementById("brightnessTitle"), brightnessLabel);
   setTextContent(brightnessReset, state.resetLabel || "Reset");
   setTextContent(brightnessClose, state.panelCloseLabel || "Close");
-  if (!brightnessButton.hidden) renderVideoBrightness(state.videoBrightness);
+  renderVideoBrightness(brightnessButton.hidden ? 0 : state.videoBrightness);
 
   tvMoreActions.setAttribute("aria-label", state.tvMoreActionsLabel || "More controls");
   hasReceivedPlayerControls = true;

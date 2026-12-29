@@ -139,7 +139,7 @@ internal val blankCursor: java.awt.Cursor by lazy {
 
 /** Hides the pointer while the user navigates with a controller/keyboard; mouse input restores it. */
 internal fun applyNavigationCursor(hidden: Boolean) {
-    val windows = java.awt.Window.getWindows().filter { it.isShowing && it.isFocusableWindow }
+    val windows = java.awt.Window.getWindows().filter { it.isShowing && (it.isFocusableWindow || it.owner != null) }
     if (windows.isEmpty()) return
     val cursor = if (hidden) blankCursor else java.awt.Cursor.getDefaultCursor()
     windows.forEach { window ->
@@ -198,15 +198,18 @@ actual fun PlatformKeyboardNavigationHost() {
     DisposableEffect(Unit) {
         var lastPosition: java.awt.Point? = runCatching { java.awt.MouseInfo.getPointerInfo()?.location }.getOrNull()
         val listener = AWTEventListener { event: AWTEvent ->
+            if (event is java.awt.event.WindowEvent &&
+                (event.id == java.awt.event.WindowEvent.WINDOW_OPENED || event.id == java.awt.event.WindowEvent.WINDOW_GAINED_FOCUS) &&
+                ControllerManager.cursorHidden.value && !com.nuvio.app.controller.DesktopPadRouter.pointerActive
+            ) applyNavigationCursor(true)
             if (event is MouseEvent) {
                 // Re-layout can produce motion events at the exact same screen coordinates.
-                if (event.id == MouseEvent.MOUSE_MOVED) {
+                if (event.id == MouseEvent.MOUSE_MOVED || event.id == MouseEvent.MOUSE_DRAGGED) {
                     if (event.locationOnScreen == lastPosition) return@AWTEventListener
                     lastPosition = event.locationOnScreen
+                    if (!com.nuvio.app.controller.DesktopPadRouter.pointerActive) ControllerManager.notifyPointerMoved()
                 }
                 when (event.id) {
-                    MouseEvent.MOUSE_MOVED,
-                    MouseEvent.MOUSE_DRAGGED,
                     MouseEvent.MOUSE_PRESSED,
                     MouseEvent.MOUSE_WHEEL,
                     -> ControllerManager.notifyMouseOrKeyboardInput()
@@ -215,7 +218,8 @@ actual fun PlatformKeyboardNavigationHost() {
         }
         Toolkit.getDefaultToolkit().addAWTEventListener(
             listener,
-            AWTEvent.MOUSE_EVENT_MASK or AWTEvent.MOUSE_MOTION_EVENT_MASK or AWTEvent.MOUSE_WHEEL_EVENT_MASK,
+            AWTEvent.MOUSE_EVENT_MASK or AWTEvent.MOUSE_MOTION_EVENT_MASK or AWTEvent.MOUSE_WHEEL_EVENT_MASK or
+                AWTEvent.WINDOW_EVENT_MASK or AWTEvent.WINDOW_FOCUS_EVENT_MASK,
         )
         onDispose { Toolkit.getDefaultToolkit().removeAWTEventListener(listener) }
     }
@@ -237,7 +241,7 @@ actual fun PlatformKeyboardNavigationHost() {
     // Hide the mouse pointer while the user navigates with a controller or the keyboard; the first
     // real mouse movement switches navigation off again and restores it.
     LaunchedEffect(Unit) {
-        ControllerManager.isNavigationActive.collect { active ->
+        ControllerManager.cursorHidden.collect { active ->
             applyNavigationCursor(active && !com.nuvio.app.controller.DesktopPadRouter.pointerActive)
         }
     }

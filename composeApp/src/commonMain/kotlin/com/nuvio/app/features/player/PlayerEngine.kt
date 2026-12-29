@@ -156,6 +156,8 @@ data class PlayerTvEndScreen(
 
 data class PlayerControlsState(
     val tvLayout: Boolean = false,
+    val seriesAutoplay: Boolean = false,
+    val controllerCursorHidden: Boolean = false,
     val reduceMotion: Boolean = false,
     val localeTag: String = "en",
     val playStationHints: Boolean = true,

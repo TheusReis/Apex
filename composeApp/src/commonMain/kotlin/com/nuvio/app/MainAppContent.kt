@@ -580,8 +580,8 @@ internal fun MainAppContent(
         if (topRoute is PlayerRoute) return@LaunchedEffect
         val detailTitle = (topRoute as? DetailRoute)?.title
         AppPresenceState.publish(
-            if (!detailTitle.isNullOrBlank()) {
-                PresenceSnapshot.Details(detailTitle)
+            if (topRoute is DetailRoute && !detailTitle.isNullOrBlank()) {
+                PresenceSnapshot.Details(detailTitle, com.nuvio.app.core.ui.PresenceMedia(topRoute.id, topRoute.type))
             } else {
                 PresenceSnapshot.Tab(selectedTab)
             },

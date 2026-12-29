@@ -1,6 +1,7 @@
 package com.nuvio.app
 
-import androidx.compose.foundation.horizontalScroll
+import com.nuvio.app.core.ui.tvFocusScroll
+
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -108,7 +109,7 @@ internal fun genreLabel(key: String): Pair<String, ImageVector> = when (key) {
 internal fun ProfileGenres(times: List<GenreTime>) {
     if (times.isEmpty()) return
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        Row(Modifier.horizontalScroll(rememberScrollState()).widthIn(min = maxWidth),
+        Row(Modifier.tvFocusScroll(rememberScrollState()).widthIn(min = maxWidth),
             horizontalArrangement = if (times.size >= VISIBLE_GENRES) Arrangement.SpaceBetween else Arrangement.spacedBy(14.dp)) {
             for ((key, time) in times.take(VISIBLE_GENRES)) key(key) {
                 val (label, icon) = remember(key) { genreLabel(key) }

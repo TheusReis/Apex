@@ -1,5 +1,7 @@
 package com.nuvio.app
 
+import com.nuvio.app.core.ui.tvFocusScroll
+
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -173,7 +175,7 @@ internal fun GroupHeader(rooms: SocialRooms, group: JsonObject, open: (() -> Uni
                     Icon(if (live) Icons.Filled.PlayArrow else Icons.Outlined.ChevronRight, null, tint = ProfileWhite)
                 }
             }
-            if (open == null) Row(Modifier.horizontalScroll(rememberScrollState()),
+            if (open == null) Row(Modifier.tvFocusScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = actions)
         }
     }

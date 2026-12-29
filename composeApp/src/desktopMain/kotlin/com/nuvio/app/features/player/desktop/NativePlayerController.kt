@@ -668,6 +668,10 @@ internal class NativePlayerController(
             log.d { "event received handle=$handle type=$type value=$value" }
         }
         when (type) {
+            "pointerMotion" -> {
+                com.nuvio.app.controller.ControllerManager.notifyPointerMoved()
+                host.noteCursorActivity()
+            }
             "cursorActivity" -> host.noteCursorActivity()
             "scrubChange" -> {
                 val handled = onScrubChange(value.toLong())
@@ -1515,6 +1519,10 @@ internal fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageRe
     buildString {
         append('{')
         appendJsonField("tvLayout", tvLayout)
+        append(',')
+        appendJsonField("controllerCursorHidden", controllerCursorHidden)
+        append(',')
+        appendJsonField("seriesAutoplay", seriesAutoplay)
         append(',')
         appendJsonField("reduceMotion", reduceMotion)
         append(',')

@@ -76,7 +76,7 @@ internal fun SocialGroupsPage(rooms: SocialRooms, openSession: () -> Unit,
     }
     val scroll = key(id, mode) { rememberLazyListState() }
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = 28.dp),
+        LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (rooms.offline || (editing == null && rooms.problem.isNotBlank())) item {
                 RoomHint(if (rooms.offline) "Grupos indisponíveis. Tentando reconectar…" else rooms.problem, color = Color(0xFFFFB6AD))

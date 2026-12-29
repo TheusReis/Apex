@@ -704,7 +704,8 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
                 stillWatchingEnabled = playerSettingsUiState.stillWatchingEnabled,
                 autoPlayNextEpisodeEnabled = true,
                 nextEpisodeHasAired = true,
-                consecutiveAutoPlayCount = consecutiveAutoPlayCount,
+                // Count the episode the viewer started as well as automatic transitions.
+                consecutiveAutoPlayCount = consecutiveAutoPlayCount + 1,
                 threshold = playerSettingsUiState.stillWatchingEpisodeThreshold,
             )
         ) {

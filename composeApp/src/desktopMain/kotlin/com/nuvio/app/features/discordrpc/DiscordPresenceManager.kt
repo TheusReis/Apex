@@ -5,6 +5,9 @@ import com.nuvio.app.isWindows
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.ui.AppPresenceState
+import com.nuvio.app.core.ui.PresenceMedia
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.ensureActive
 import com.nuvio.app.core.ui.PresenceSnapshot
 import com.nuvio.app.features.settings.DiscordRichPresenceRepository
 import com.nuvio.app.features.settings.AppLanguage
@@ -25,10 +28,56 @@ import kotlinx.coroutines.runBlocking
 internal class DiscordDisconnected : Exception()
 
 // Publishes each distinct presence update. Throws DiscordDisconnected when the connection drops.
-internal fun localizedActivities(snapshots: Flow<PresenceSnapshot?>, languages: Flow<AppLanguage>) =
-    combine(snapshots, languages) { snapshot, language ->
-        val strings = presenceStrings(language)
-        snapshot?.toDiscordActivity(strings) ?: idleActivity(strings)
+internal data class PresenceTranslation(val title: String?, val episode: String? = null)
+
+private suspend fun translatePresence(media: PresenceMedia): PresenceTranslation {
+    val imdb = com.nuvio.app.features.details.MetaDetailsRepository.peek(media.type, media.id)?.imdbId
+    val service = com.nuvio.app.features.tmdb.TmdbMetadataService
+    val title = kotlinx.coroutines.withTimeoutOrNull(3000L) {
+        service.fetchPortugueseTitle(media.id, media.type, imdb)?.name
+    }
+    val episode = if (media.season == null || media.episode == null) null else
+        kotlinx.coroutines.withTimeoutOrNull(2000L) {
+            service.fetchPortugueseHomeTranslation(media.id, media.type, media.season, media.episode, imdb)?.title
+        }
+    return PresenceTranslation(title, episode)
+}
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+internal fun localizedActivities(
+    snapshots: Flow<PresenceSnapshot?>,
+    languages: Flow<AppLanguage>,
+    translate: suspend (PresenceMedia) -> PresenceTranslation = ::translatePresence,
+) = combine(snapshots, languages) { snapshot, language -> snapshot to presenceStrings(language) }
+    .mapLatest { (snapshot, strings) ->
+        val media = when (snapshot) {
+            is PresenceSnapshot.Details -> snapshot.media
+            is PresenceSnapshot.Player -> snapshot.media
+            else -> null
+        }
+        val portuguese = strings == presenceStrings(AppLanguage.PORTUGUESE_BRAZIL) ||
+            strings == presenceStrings(AppLanguage.PORTUGUESE)
+        val localized = if (portuguese && media != null && media.id.isNotBlank() &&
+            media.type in setOf("movie", "series", "tv")) {
+            try {
+                translate(media)
+            } catch (e: Exception) {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                null
+            }
+        } else null
+        val name = localized?.title?.takeIf { it.isNotBlank() }
+        val episode = localized?.episode?.takeIf { it.isNotBlank() }
+        val display = when (snapshot) {
+            is PresenceSnapshot.Details -> snapshot.copy(title = name ?: snapshot.title)
+            is PresenceSnapshot.Player -> snapshot.copy(
+                title = name ?: snapshot.title,
+                episodeLabel = if (episode != null && media?.season != null && media.episode != null)
+                    "S${media.season}E${media.episode} - $episode" else snapshot.episodeLabel,
+            )
+            else -> snapshot
+        }
+        display?.toDiscordActivity(strings) ?: idleActivity(strings)
     }
 
 internal suspend fun DiscordIpcClient.publishPresence(

@@ -100,7 +100,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
     val episodeTitle = display.episodeTitle
     val isEpisode = seasonNumber != null && episodeNumber != null
 
-    LaunchedEffect(title, runtime.poster, seasonNumber, episodeNumber, episodeTitle, playbackSnapshot.isPlaying) {
+    LaunchedEffect(parentMetaId, parentMetaType, title, runtime.poster, seasonNumber, episodeNumber, episodeTitle, playbackSnapshot.isPlaying) {
         val episodeLabel = if (isEpisode) {
             val base = "S${seasonNumber}E${episodeNumber}"
             if (!episodeTitle.isNullOrBlank()) "$base - $episodeTitle" else base
@@ -109,6 +109,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         }
         AppPresenceState.publish(
             PresenceSnapshot.Player(
+                media = com.nuvio.app.core.ui.PresenceMedia(parentMetaId, parentMetaType, seasonNumber, episodeNumber),
                 title = title,
                 episodeLabel = episodeLabel,
                 posterUrl = runtime.poster,
@@ -320,6 +321,14 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             blurArtwork = false, status = "", playLabel = stringResource(Res.string.compose_player_close),
             backLabel = "", countdownActive = false, waitingForHost = true,
         )
+    } else if (useTvControls && !endGuest && !isInPip && stillWatchingCountdown != null) {
+        PlayerTvEndScreen(
+            series = title, heading = "", episodeNumber = "",
+            episode = stringResource(Res.string.player_still_watching_title),
+            overview = "", artwork = "", fallbackArtwork = firstNonBlankUrl(background, poster).orEmpty(),
+            blurArtwork = false, status = nextEpisodeStatus, playLabel = stringResource(Res.string.action_continue),
+            backLabel = stringResource(Res.string.player_still_watching_exit), countdownActive = false,
+        )
     } else if (!endGuest && (failedTvEpisode != null ||
             (hasFinishedTvEpisode || tvCreditsPreviewActive) && episodeOpening == null) &&
         !isInPip && stillWatchingCountdown == null
@@ -398,6 +407,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
     val playerControlsState = PlayerControlsState(
         playStationHints = sonyPad || !controllerActive,
         tvLayout = LocalDesktopTvMode.current?.enabled == true,
+        seriesAutoplay = playerSettingsUiState.streamAutoPlayNextEpisodeEnabled,
+        controllerCursorHidden = com.nuvio.app.controller.ControllerManager.cursorHidden.collectAsState().value,
         reduceMotion = com.nuvio.app.LocalApexVisuals.current.reduceMotion,
         localeTag = androidx.compose.ui.text.intl.Locale.current.toLanguageTag(),
         tvMoreActionsLabel = stringResource(Res.string.compose_player_more_actions),
@@ -1347,9 +1358,21 @@ internal fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: 
         }
         "submitIntroCommit" -> submitIntroFromPlayerControls()
         "skipInterval" -> activeSkipInterval?.let { skipInterval(it) }
+        "toggleSeriesAutoplay" -> if (isDesktop && isSeries && !tvEndGuest() && !playerControlsLocked) {
+            val enabled = !playerSettingsUiState.streamAutoPlayNextEpisodeEnabled
+            val saved = com.nuvio.app.features.shuffle.EpisodeShuffleRepository.setAutoplay(
+                profileId, parentMetaId, enabled, PlayerSettingsRepository.uiState.value.streamAutoPlayNextEpisodeEnabled,
+            )
+            if (saved && !enabled) {
+                consecutiveAutoPlayCount = 0
+                if (nextEpisodeAutoPlayAutomatic) cancelNextEpisodeAutoPlay()
+            }
+        }
         "cancelTvEndAutoplay" -> if (hasFinishedTvEpisode || tvCreditsPreviewActive) cancelTvEndAutoplay()
         "restoreTvCredits" -> if (tvCreditsPreviewActive) restoreTvCreditsPlayer()
-        "backFromTvEnd" -> if (hasFinishedTvEpisode || tvCreditsPreviewActive || failedTvEndEpisode != null) {
+        "backFromTvEnd" -> if (stillWatchingCountdown != null) {
+            exitFromStillWatching()
+        } else if (hasFinishedTvEpisode || tvCreditsPreviewActive || failedTvEndEpisode != null) {
             cancelTvEndAutoplay()
             cancelNextEpisodeAutoPlay()
             requestBack(toSeries = true)

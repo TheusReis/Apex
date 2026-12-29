@@ -681,6 +681,8 @@ internal fun settingsSearchEntries(
         page = SettingsPage.PlaybackStreamSelection,
         rows = if (isDesktop) listOf(
             PlaybackSearchRow("smart-resume", stringResource(Res.string.apex_smart_resume), stringResource(Res.string.apex_smart_resume_description)),
+            PlaybackSearchRow("apex-still-watching", stringResource(Res.string.player_still_watching_title)),
+            PlaybackSearchRow("apex-auto-next", stringResource(Res.string.settings_playback_auto_play_next_episode)),
             PlaybackSearchRow("preload-episode", stringResource(Res.string.settings_playback_preload_next_episode)),
         ) else listOf(
             PlaybackSearchRow(

@@ -1,5 +1,7 @@
 package com.nuvio.app.features.cinema
 
+import com.nuvio.app.core.ui.tvFocusScroll
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
@@ -10,7 +12,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import com.nuvio.app.ProfileActionShape
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import com.nuvio.app.core.ui.nuvioDesktopDragScroll
 import androidx.compose.ui.graphics.graphicsLayer
@@ -254,13 +255,13 @@ private fun TrophyRoomBody(
             if (tv) {
                 val entries = groups[filter].orEmpty()
                 Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = inset)
-                    .verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    .verticalScroll(rememberScrollState()).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     val title = htpcText("Minha coleção", "My collection")
                     if (compact) Text(title, color = ProfileWhite, style = MaterialTheme.typography.titleLarge)
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         if (!compact) Text(title, Modifier.weight(1f), color = ProfileWhite,
                             style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.tvFocusScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             TrophyCategory.entries.forEach { category ->
                                 val count = groups[category].orEmpty().size
                                 val label = stringResource(category.label) + "  " + count

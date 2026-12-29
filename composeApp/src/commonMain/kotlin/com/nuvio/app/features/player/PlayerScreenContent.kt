@@ -63,10 +63,22 @@ import org.jetbrains.compose.resources.stringResource
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun PlayerScreenContent(args: PlayerScreenArgs) {
-    val playerSettingsUiState by remember {
+    val defaults by remember {
         PlayerSettingsRepository.ensureLoaded()
         PlayerSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
+    val playerSettingsUiState = if (isDesktop && args.parentMetaType == "series") {
+        val repository = com.nuvio.app.features.shuffle.EpisodeShuffleRepository
+        val profile by remember(args.profileId) { repository.ensureLoaded(); repository.uiState }.collectAsStateWithLifecycle()
+        val override = remember(profile, args.profileId, args.parentMetaId) {
+            val current = if (args.profileId == com.nuvio.app.features.profiles.ProfileRepository.activeProfileId)
+                profile else repository.readProfile(args.profileId)
+            current.autoplayOverrides[args.parentMetaId]
+        }
+        remember(defaults, override) {
+            if (override == null) defaults else defaults.copy(streamAutoPlayNextEpisodeEnabled = override)
+        }
+    } else defaults
     val p2pSettingsUiState by remember {
         P2pSettingsRepository.ensureLoaded()
         P2pSettingsRepository.uiState

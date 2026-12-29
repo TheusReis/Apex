@@ -5,13 +5,14 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.nuvio.app.LocalApexVisuals
@@ -33,14 +34,26 @@ internal fun Modifier.tvDirectionalFocus(shape: Shape, focused: Boolean, inside:
         scale(zoom, zoom) {
             this@drawWithContent.drawContent()
             if (focused) {
-                val inset = (if (inside) 3.dp else (-3).dp).toPx()
-                val area = Size(size.width - inset * 2, size.height - inset * 2)
-                val outline = shape.createOutline(area, layoutDirection, this)
-                translate(inset, inset) {
-                    drawOutline(outline, Color.Black.copy(alpha = .86f), style = Stroke(5.dp.toPx()))
-                    drawOutline(outline, Color.White, style = Stroke(2.dp.toPx()))
-                }
+                // Resolve percentages, asymmetric corners and RTL at the original size.
+                val outline = shape.createOutline(size, layoutDirection, this)
+                    .parallelFocusOutline((if (inside) (-3).dp else 3.dp).toPx())
+                drawOutline(outline, Color.Black.copy(alpha = .86f), style = Stroke(5.dp.toPx()))
+                drawOutline(outline, Color.White, style = Stroke(2.dp.toPx()))
             }
         }
+    }
+}
+
+// Offset the arc as well as the bounds so each corner keeps its original center.
+internal fun Outline.parallelFocusOutline(distance: Float): Outline {
+    fun CornerRadius.offset() = CornerRadius((x + distance).coerceAtLeast(0f), (y + distance).coerceAtLeast(0f))
+    return when (this) {
+        is Outline.Rounded -> with(roundRect) {
+            Outline.Rounded(RoundRect(left - distance, top - distance, right + distance, bottom + distance,
+                topLeftCornerRadius.offset(), topRightCornerRadius.offset(),
+                bottomRightCornerRadius.offset(), bottomLeftCornerRadius.offset()))
+        }
+        is Outline.Rectangle -> Outline.Rectangle(rect.inflate(distance))
+        is Outline.Generic -> this
     }
 }

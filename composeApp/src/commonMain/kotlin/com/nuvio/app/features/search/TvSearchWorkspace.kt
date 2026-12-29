@@ -1,5 +1,7 @@
 package com.nuvio.app.features.search
 
+import com.nuvio.app.core.ui.tvFocusScroll
+
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
@@ -100,7 +102,8 @@ internal fun TvSearchWorkspace(
         val typed = if (filter == null || filter !in types) titles else titles.filter { it.type == filter }
         if (refined) refine.applyTo(typed) else typed
     }
-    val busy = waiting || loadingSources || if (browsing) discover.isLoading else results.isLoading
+    val busy = waiting || (loadingSources && titles.isEmpty()) ||
+        (if (browsing) discover.isLoading else results.isLoading)
     val positionKey = listOf(query.trim(), filter, refine, discover.selectedCatalogKey, discover.selectedGenre)
     var previous by remember { mutableStateOf(positionKey) }
     LaunchedEffect(positionKey) {
@@ -138,7 +141,7 @@ internal fun TvSearchWorkspace(
             val targetRow = row + direction
             if (targetRow < 0) return false
             val start = targetRow * columns
-            if (start >= cards.size) return !(refined && discover.canLoadMore)
+            if (start >= cards.size) return !discover.canLoadMore
             val id = posterId(cards[minOf(start + column, cards.lastIndex)])
             val layout = list.layoutInfo
             val item = layout.visibleItemsInfo.firstOrNull { it.index == targetRow }
@@ -168,7 +171,7 @@ internal fun TvSearchWorkspace(
                         Text(if (browsing && fallback) htpcText("Da tela inicial", "From home") else if (browsing) stringResource(Res.string.compose_search_discover_title)
                             else stringResource(Res.string.collections_editor_tmdb_search_results),
                             color = ProfileWhite, style = heading)
-                        if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = ProfileWhite, strokeWidth = 2.dp)
+                        if (busy && titles.isEmpty()) CircularProgressIndicator(Modifier.size(18.dp), color = ProfileWhite, strokeWidth = 2.dp)
                     }
                     if (browsing) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -188,7 +191,7 @@ internal fun TvSearchWorkspace(
                             }
                         }
                     } else if (types.size > 1) {
-                        Row(Modifier.horizontalScroll(rememberScrollState()).padding(5.dp),
+                        Row(Modifier.tvFocusScroll(rememberScrollState()).padding(vertical = TvFocusGutter),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             (listOf<String?>(null) + types).forEach { type ->
                                 val label = type?.displayTypeLabel() ?: stringResource(Res.string.search_tv_all)
@@ -255,7 +258,7 @@ internal fun TvSearchWorkspace(
                         }
                     } }
                 }
-                if (refined && discover.canLoadMore && !busy) item {
+                if (browsing && discover.canLoadMore && !busy) item {
                     ProfileAction("discover_more", htpcText("Carregar mais", "Load more")) { SearchRepository.loadMoreDiscover() }
                 }
             }
@@ -269,13 +272,13 @@ private fun HintRow(
 ) {
     val scroll = rememberScrollState()
     LaunchedEffect(hints) { scroll.scrollTo(0) }
-    Row(Modifier.fillMaxWidth().padding(horizontal = padding).nuvioDesktopDragScroll(scroll).horizontalScroll(scroll)
-        .padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
+    Row(Modifier.fillMaxWidth().padding(horizontal = padding).nuvioDesktopDragScroll(scroll).tvFocusScroll(scroll)
+        .padding(vertical = TvFocusGutter), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(if (browsing) htpcText("Recentes", "Recent") else htpcText("Sugestões", "Suggestions"),
             color = ProfileMuted, style = MaterialTheme.typography.bodyMedium)
         hints.forEachIndexed { i, term ->
-            Row(Modifier.clip(ProfileActionShape), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 ProfileAction("search_hint_$i", term, Modifier.widthIn(max = 235.dp), groupKey = "search_hints") {
                     onQuery(term)
                 }

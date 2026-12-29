@@ -1,8 +1,9 @@
 package com.nuvio.app.features.details.components
 
+import com.nuvio.app.core.ui.tvFocusScroll
+
 import com.nuvio.app.LocalDesktopTvMode
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import com.nuvio.app.core.ui.nuvioFocusBorder
 import com.nuvio.app.features.details.MetaCompany
@@ -522,7 +523,7 @@ private fun DesktopHeroMetaRow(
         }
         val year = desktopYearLabel(meta)
         if (year != null || inlineCredits.isNotEmpty()) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Row(Modifier.tvFocusScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 val style = MaterialTheme.typography.labelLarge
                 val tint = Color.White.copy(alpha = .88f)

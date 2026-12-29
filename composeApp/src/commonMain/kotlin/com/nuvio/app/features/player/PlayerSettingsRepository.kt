@@ -172,12 +172,10 @@ internal fun PlayerSettingsUiState.apexPlayback() = copy(
     streamAutoPlayPreferBingeGroup = true,
     streamAutoPlayNextEpisodeFallbackEnabled = true,
     streamReuseLastLinkEnabled = false,
-    streamAutoPlayNextEpisodeEnabled = false,
     streamAutoPlayReuseBingeGroup = true,
     nextEpisodeThresholdMode = NextEpisodeThresholdMode.PERCENTAGE,
     nextEpisodeThresholdPercent = 99f,
     nextEpisodeThresholdMinutesBeforeEnd = 2f,
-    stillWatchingEnabled = false,
 )
 
 internal val seekStepOptions = listOf(5, 10, 15, 30)

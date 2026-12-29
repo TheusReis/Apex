@@ -1,11 +1,12 @@
 package com.nuvio.app.features.library
 
+import com.nuvio.app.core.ui.tvFocusScroll
+
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import com.nuvio.app.core.ui.nuvioDesktopDragScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -848,7 +849,7 @@ internal fun LibrarySourceSwitch(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier.fillMaxWidth().then(if (tv) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
+        modifier = modifier.fillMaxWidth().then(if (tv) Modifier.tvFocusScroll(rememberScrollState()) else Modifier),
         horizontalArrangement = Arrangement.spacedBy(if (tv) 16.dp else 8.dp),
     ) {
         if (tv) {
@@ -939,7 +940,7 @@ private fun CloudLibraryToolbar(
                 modifier = Modifier
                     .weight(1f)
                     .nuvioDesktopDragScroll(filterScrollState)
-                    .horizontalScroll(filterScrollState),
+                    .tvFocusScroll(filterScrollState),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 NuvioDropdownChip(

@@ -1,6 +1,7 @@
 package com.nuvio.app.features.search
 
-import androidx.compose.foundation.horizontalScroll
+import com.nuvio.app.core.ui.tvFocusScroll
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -148,7 +149,7 @@ internal fun DiscoverFilterRow(
     Row(
         modifier = modifier
             .nuvioDesktopDragScroll(filterScrollState)
-            .horizontalScroll(filterScrollState),
+            .tvFocusScroll(filterScrollState),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         NuvioDropdownChip(

@@ -1,7 +1,8 @@
 package com.nuvio.app.features.library
 
+import com.nuvio.app.core.ui.tvFocusScroll
+
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -76,7 +77,7 @@ internal fun LibrarySavedControls(
         Row(
             modifier = Modifier
                 .nuvioDesktopDragScroll(filterRowScrollState)
-                .horizontalScroll(filterRowScrollState),
+                .tvFocusScroll(filterRowScrollState),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (layoutMode == LibraryLayoutMode.VERTICAL && sourceMode.isRemoteTrackingSource) {
@@ -283,7 +284,7 @@ private fun LibraryFilterRow(
             content = content,
             modifier = Modifier
                 .nuvioDesktopDragScroll(filterScrollState)
-                .horizontalScroll(filterScrollState),
+                .tvFocusScroll(filterScrollState),
         ) { measurables, _ ->
             val count = measurables.size
             val spacing = 8.dp.roundToPx()

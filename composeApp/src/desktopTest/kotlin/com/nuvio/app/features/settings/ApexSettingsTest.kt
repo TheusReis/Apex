@@ -12,6 +12,8 @@ import com.nuvio.app.LocalDesktopTvMode
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.features.player.PlayerSettingsUiState
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.settings_playback_auto_play_next_episode
+import nuvio.composeapp.generated.resources.player_still_watching_title
 import nuvio.composeapp.generated.resources.apex_smart_resume
 import nuvio.composeapp.generated.resources.settings_playback_preload_next_episode
 import nuvio.composeapp.generated.resources.settings_playback_reuse_last_link
@@ -55,11 +57,15 @@ class ApexSettingsTest {
     @Test fun smartPlaybackOptionsAreVisibleOnDesktop() = runDesktopComposeUiTest(width = 1280, height = 720) {
         var resume = ""
         var preload = ""
+        var autoplay = ""
+        var prompt = ""
         var oldLink = ""
         setContent {
             NuvioTheme {
                 CompositionLocalProvider(LocalDesktopTvMode provides DesktopTvMode(true) {}) {
                     resume = stringResource(Res.string.apex_smart_resume)
+                    prompt = stringResource(Res.string.player_still_watching_title)
+                    autoplay = stringResource(Res.string.settings_playback_auto_play_next_episode)
                     preload = stringResource(Res.string.settings_playback_preload_next_episode)
                     oldLink = stringResource(Res.string.settings_playback_reuse_last_link)
                     PlaybackStreamSettings(true, PlayerSettingsUiState().apexPlayback())
@@ -69,7 +75,19 @@ class ApexSettingsTest {
         waitForIdle()
         onNodeWithText(resume).assertIsDisplayed()
         onNodeWithText(preload).assertIsDisplayed()
+        onNodeWithText(autoplay).assertIsDisplayed()
+        onNodeWithText(prompt).assertIsDisplayed()
         onNodeWithText(oldLink).assertDoesNotExist()
+    }
+
+    @Test fun seriesAutoplayPreservesGlobalDefaultsAndOtherShows() {
+        val profile = com.nuvio.app.features.shuffle.EpisodeShuffleProfile()
+        val updated = profile.withAutoplay("first", true, false)
+        assertEquals(true, updated.autoplayOverrides["first"])
+        assertTrue("second" !in updated.autoplayOverrides)
+        assertEquals(profile, updated.withAutoplay("first", false, false))
+        assertEquals(false, profile.withAutoplay("third", false, true).autoplayOverrides["third"])
+        assertTrue(PlayerSettingsUiState(stillWatchingEnabled = true).apexPlayback().stillWatchingEnabled)
     }
 
     @Test fun desktopNavigationOnlyOffersSupportedPlaybackPages() {
@@ -89,6 +107,7 @@ class ApexSettingsTest {
         val defaults = PlayerSettingsUiState().apexPlayback()
         assertTrue(defaults.preloadNextEpisodeSources)
         assertTrue(defaults.smartResume)
+        assertFalse(defaults.streamAutoPlayNextEpisodeEnabled)
         val disabled = defaults.copy(preloadNextEpisodeSources = false, smartResume = false).apexPlayback()
         assertFalse(disabled.preloadNextEpisodeSources)
         assertFalse(disabled.smartResume)
@@ -99,7 +118,7 @@ class ApexSettingsTest {
             nextEpisodeThresholdPercent = 70f, skipIntroEnabled = false, preferredAudioLanguage = "pt",
             preferredSubtitleLanguage = "es", nvidiaRtxHdrEnabled = true)
         val effective = saved.apexPlayback()
-        assertEquals(saved.copy(externalPlayerEnabled = false, streamAutoPlayNextEpisodeEnabled = false,
+        assertEquals(saved.copy(externalPlayerEnabled = false,
             nextEpisodeThresholdPercent = 99f, streamAutoPlayReuseBingeGroup = true), effective)
         assertEquals(effective, effective.apexPlayback())
     }

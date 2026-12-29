@@ -79,7 +79,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.map
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_retry
 import nuvio.composeapp.generated.resources.compose_nav_search
@@ -195,16 +194,20 @@ internal fun SearchScreen(
         mutableStateOf(DiscoveryFilters())
     }
     // A narrow filter may yield zero rows for several pages. Don't drain the entire provider automatically.
-    ScreenActivityEffect(listState, query, discoverUiState.nextSkip, discoverUiState.isLoading, refinement) { screenActive ->
+    ScreenActivityEffect(listState, query, discoverUiState.selectedCatalogKey, discoverUiState.selectedGenre, refinement) { screenActive ->
         if (!screenActive || query.isNotBlank() || refinement != DiscoveryFilters()) return@ScreenActivityEffect
 
-        snapshotFlow { listState.layoutInfo }
-            .map { layoutInfo ->
-                val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-                lastVisible >= 0 && lastVisible >= layoutInfo.totalItemsCount - 4
-            }
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            val last = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
+            val nearEnd = last >= 0 && last >= layout.totalItemsCount - 3
+            // Recomposition, skeletons and a new page must not trigger another request at rest.
+            if (nearEnd && (dockSearch == null || listState.canScrollBackward)) {
+                listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+            } else null
+        }
             .distinctUntilChanged()
-            .filter { it && discoverUiState.canLoadMore && !discoverUiState.isLoading }
+            .filter { it != null && discoverUiState.canLoadMore && !discoverUiState.isLoading }
             .collect {
                 SearchRepository.loadMoreDiscover()
             }

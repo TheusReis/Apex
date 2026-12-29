@@ -92,6 +92,28 @@ internal fun PlaybackStreamSettings(
                         isTablet = isTablet,
                         onCheckedChange = PlayerSettingsRepository::setPreloadNextEpisodeSources,
                     )
+                    SettingsGroupDivider(isTablet = isTablet)
+                    SettingsSwitchRow(
+                        title = stringResource(Res.string.settings_playback_auto_play_next_episode),
+                        description = com.nuvio.app.htpcText(
+                            "Avançar após uma contagem de 3 segundos se o próximo episódio estiver disponível.",
+                            "Continue after a 3-second countdown if the next episode is available.",
+                        ),
+                        checked = settings.streamAutoPlayNextEpisodeEnabled,
+                        isTablet = isTablet,
+                        onCheckedChange = PlayerSettingsRepository::setStreamAutoPlayNextEpisodeEnabled,
+                    )
+                    SettingsGroupDivider(isTablet = isTablet)
+                    SettingsSwitchRow(
+                        title = stringResource(Res.string.player_still_watching_title),
+                        description = com.nuvio.app.htpcText(
+                            "Na reprodução automática, perguntar após ${settings.stillWatchingEpisodeThreshold} episódios. Sem resposta em 60 segundos, sair do player.",
+                            "During autoplay, ask after ${settings.stillWatchingEpisodeThreshold} episodes. Exit the player after 60 seconds without a response.",
+                        ),
+                        checked = settings.stillWatchingEnabled,
+                        isTablet = isTablet,
+                        onCheckedChange = PlayerSettingsRepository::setStillWatchingEnabled,
+                    )
                 } else SettingsSwitchRow(
                     title = stringResource(Res.string.settings_playback_reuse_last_link),
                     description = stringResource(Res.string.settings_playback_reuse_last_link_description),

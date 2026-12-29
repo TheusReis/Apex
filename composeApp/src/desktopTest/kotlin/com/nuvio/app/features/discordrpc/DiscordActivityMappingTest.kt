@@ -18,6 +18,25 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DiscordActivityMappingTest {
+    @Test fun portugueseMediaUsesTranslatedDetailsSeriesAndEpisode() = runBlocking {
+        val language = kotlinx.coroutines.flow.flowOf(AppLanguage.PORTUGUESE_BRAZIL)
+        val film = PresenceSnapshot.Details("The Movie", com.nuvio.app.core.ui.PresenceMedia("tt1", "movie"))
+        val episode = PresenceSnapshot.Player("Family", "S1E2 - The Trip", null, false, 0L, 0L,
+            com.nuvio.app.core.ui.PresenceMedia("tt2", "series", 1, 2))
+        suspend fun activity(snapshot: PresenceSnapshot) =
+            localizedActivities(kotlinx.coroutines.flow.flowOf(snapshot), language) {
+                if (it.type == "movie") PresenceTranslation("O Filme") else PresenceTranslation("Família", "A viagem")
+            }.toList().single()
+        assertEquals("Visualizando O Filme", activity(film).details)
+        assertEquals("Família", activity(episode).details)
+        assertEquals("T1 • E2: A viagem • Pausado", activity(episode).state)
+        val offline = localizedActivities(kotlinx.coroutines.flow.flowOf(episode), language) {
+            error("offline")
+        }.toList().single()
+        assertEquals("Family", offline.details)
+        assertEquals("T1 • E2: The Trip • Pausado", offline.state)
+    }
+
     @Test
     fun changesLanguageWithoutNavigating() = runBlocking {
         val language = MutableStateFlow(AppLanguage.PORTUGUESE_BRAZIL)

@@ -79,7 +79,7 @@ internal fun MiddleClickAutoscroll(content: @Composable () -> Unit) {
     }
     var active by remember { mutableStateOf<Autoscroll?>(null) }
     val windowInfo = LocalWindowInfo.current
-    val navigating by ControllerManager.isNavigationActive.collectAsState()
+    val navigating by ControllerManager.cursorHidden.collectAsState()
     val hidePointer = navigating && !DesktopPadRouter.pointerActive
     val icon = if (hidePointer) remember { PointerIcon(blankCursor) } else active?.icon ?: PointerIcon.Default
 

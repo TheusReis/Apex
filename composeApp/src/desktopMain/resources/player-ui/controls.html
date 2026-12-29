@@ -159,6 +159,13 @@
         <path d="M20 12H4m7-7-7 7 7 7"/>
       </svg>
     </button>
+    <button type="button" class="tv-autoplay" id="tvAutoplay" role="switch" aria-checked="false"
+      data-command="toggleSeriesAutoplay" aria-label="Reprodução automática nesta série" hidden>
+      <span aria-hidden="true"><svg viewBox="0 0 24 24">
+        <path class="autoplay-off" d="M6 5h4.5v14H6zm7.5 0H18v14h-4.5z"/>
+        <path class="autoplay-on" d="M7 5.4a1 1 0 0 1 1.5-.87l11 6.6a1 1 0 0 1 0 1.74l-11 6.6A1 1 0 0 1 7 18.6Z"/>
+      </svg></span>
+    </button>
     <section class="tv-end-screen" id="tvEndScreen" aria-labelledby="tvEndEpisode" role="dialog" aria-modal="true" tabindex="-1" hidden>
       <div class="tv-end-backdrop">
         <img class="tv-end-artwork" id="tvEndArtwork" alt="">
@@ -176,7 +183,7 @@
           <button class="tv-end-primary" id="tvEndPlay" type="button" hidden><svg aria-hidden="true"><use href="#icon-play"></use></svg><span></span></button>
         </div>
       </div>
-      <span class="tv-back-hint" id="tvEndBack"></span>
+      <button type="button" class="tv-back-hint" id="tvEndBack" tabindex="-1"></button>
       <button class="tv-credits-preview" id="tvCreditsPreview" type="button" hidden>
         <span class="tv-credits-picture" id="tvCreditsPicture" aria-hidden="true"></span>
         <span class="tv-credits-label" id="tvCreditsLabel"></span>

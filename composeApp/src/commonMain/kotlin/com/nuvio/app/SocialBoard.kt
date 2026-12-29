@@ -1,5 +1,7 @@
 package com.nuvio.app
 
+import com.nuvio.app.core.ui.tvFocusScroll
+
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.party_title
 import org.jetbrains.compose.resources.stringResource
@@ -9,7 +11,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
@@ -113,7 +114,7 @@ internal fun SocialTabsFrame(
     LaunchedEffect(partyContent != null) { if (partyContent == null) inParty = false }
     SocialFrame(topChromePadding) { wide ->
         Text("Social", color = ProfileWhite, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
+        Row(Modifier.fillMaxWidth().tvFocusScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             SocialTab("Feed", !selected && !groupsSelected && feedSelected) { inGroups = false; inParty = false; onTab(true) }
             SocialTab("Amigos", !selected && !groupsSelected && !feedSelected) { inGroups = false; inParty = false; onTab(false) }

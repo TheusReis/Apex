@@ -1,5 +1,7 @@
 package com.nuvio.app
 
+import com.nuvio.app.core.ui.tvFocusScroll
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
@@ -673,7 +675,7 @@ private fun ColumnScope.GroupStreams(
             RoomAction("Cancelar") { switching = "" }
             RoomAction("Trocar", true, enabled) { rooms.selectStream(switching, watch); switching = "" }
         }
-    } else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    } else Row(Modifier.fillMaxWidth().tvFocusScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         RoomAction("Sair da sessão", enabled = enabled) { rooms.act("leave") }
         if (state.party != null) RoomAction(if (rooms.ownStream.isEmpty()) "Parar de assistir" else "Parar transmissão",
             enabled = enabled) { rooms.selectStream("", watch) }

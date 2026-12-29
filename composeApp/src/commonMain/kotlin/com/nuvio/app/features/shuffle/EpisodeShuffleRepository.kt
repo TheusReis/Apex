@@ -10,7 +10,12 @@ import kotlinx.serialization.json.Json
 internal data class EpisodeShuffleProfile(
     val available: Boolean = false,
     val shows: Map<String, EpisodeShuffleSettings> = emptyMap(),
+    val autoplayOverrides: Map<String, Boolean> = emptyMap(),
 ) {
+    fun withAutoplay(id: String, enabled: Boolean, default: Boolean) = copy(
+        autoplayOverrides = if (enabled == default) autoplayOverrides - id else autoplayOverrides + (id to enabled),
+    )
+
     fun settings(contentId: String, contentType: String): EpisodeShuffleSettings {
         val saved = shows[contentId] ?: EpisodeShuffleSettings()
         return saved.copy(enabled = saved.enabled && available &&
@@ -38,6 +43,12 @@ internal object EpisodeShuffleRepository {
     fun readProfile(profileId: Int): EpisodeShuffleProfile = runCatching {
         EpisodeShuffleStorage.load(profileId)?.let { json.decodeFromString<EpisodeShuffleProfile>(it) }
     }.getOrNull() ?: EpisodeShuffleProfile()
+
+    fun setAutoplay(profileId: Int, id: String, enabled: Boolean, default: Boolean): Boolean {
+        if (id.isBlank()) return false
+        val profile = if (loadedProfileId == profileId) state.value else readProfile(profileId)
+        return persist(profile.withAutoplay(id, enabled, default), profileId)
+    }
 
     fun setAvailable(available: Boolean): Boolean {
         ensureLoaded()

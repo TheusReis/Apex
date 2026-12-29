@@ -27,6 +27,8 @@ import com.nuvio.app.features.home.filterReleasedItems
 import com.nuvio.app.core.poster.withCustomPosterUrls
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -284,7 +286,7 @@ object SearchRepository {
         val requestKey = DiscoverRequestKey(
             sources = sources,
             hideUnreleasedContent = hideUnreleasedContent,
-            hasPendingAddonManifests = hasPendingAddonManifests,
+            hasPendingAddonManifests = sources.isEmpty() && hasPendingAddonManifests,
         )
         if (canReuseRequestState(forceRefresh, requestKey, lastDiscoverRequestKey)) {
             log.d {
@@ -548,21 +550,25 @@ object SearchRepository {
 
         activeDiscoverJob = scope.launch {
             runCatching {
-                val server = selectedCatalog.server
-                if (server != null) {
-                    ServerCatalog.page(server, skip = requestedSkip)
-                } else {
-                    fetchCatalogPage(
-                        manifestUrl = selectedCatalog.manifestUrl,
-                        type = selectedCatalog.type,
-                        catalogId = selectedCatalog.catalogId,
-                        genre = current.selectedGenre,
-                        skip = requestedSkip.takeIf { it > 0 },
-                        forceRefresh = forceRefresh,
-                    )
-                }.withUnreleasedFilter()
+                val page = withTimeoutOrNull(30_000L) {
+                    val server = selectedCatalog.server
+                    if (server != null) {
+                        ServerCatalog.page(server, skip = requestedSkip)
+                    } else {
+                        fetchCatalogPage(
+                            manifestUrl = selectedCatalog.manifestUrl,
+                            type = selectedCatalog.type,
+                            catalogId = selectedCatalog.catalogId,
+                            genre = current.selectedGenre,
+                            skip = requestedSkip.takeIf { it > 0 },
+                            forceRefresh = forceRefresh,
+                        )
+                    }
+                } ?: error(getString(Res.string.discover_empty_load_failed_message))
+                page.withUnreleasedFilter()
             }.fold(
                 onSuccess = { page ->
+                    if (!isActive) return@fold
                     val latest = _discoverUiState.value
                     if (latest.selectedCatalogKey != selectedCatalog.key || latest.selectedGenre != current.selectedGenre) {
                         return@fold
@@ -602,7 +608,7 @@ object SearchRepository {
                     )
                 },
                 onFailure = { error ->
-                    if (error is CancellationException) {
+                    if (error is CancellationException && !isActive) {
                         log.d {
                             "Discover request cancelled catalogKey=${selectedCatalog.key} addon=${selectedCatalog.addonName} " +
                                 "type=${selectedCatalog.type} catalogId=${selectedCatalog.catalogId} " +

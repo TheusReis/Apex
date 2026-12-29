@@ -397,6 +397,9 @@ object ControllerFocusEngine {
 
         val current = _focusedNodeId.value?.let { nodes[it] }?.takeIf { it.isVisibleAndValid } ?: return
         if (current.zone != ControllerFocusZone.Content) return
+        // The fixed search header and tabs live outside the scrollable results.
+        if (current.groupKey in setOf("search_hints", "search_types", "discover_filters", "social_tabs", "library_modes") ||
+            current.id == "search_input_field" || current.id == "discover_pick" || current.id == "discover_expand") return
 
         // Only act when the focused item is completely outside the viewport. A card that merely
         // peeks in at the bottom (the next row) must keep the focus, otherwise the ring jumps to
@@ -2855,11 +2858,15 @@ fun Modifier.controllerFocusable(
     val focusBottomInsetPx = with(androidx.compose.ui.platform.LocalDensity.current) {
         maxOf(focusBottomInset, libraryInset).toPx()
     }
-    LaunchedEffect(isFocused, focusBottomInsetPx) {
+    val focusMarginPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+        com.nuvio.app.core.ui.TvFocusGutter.toPx()
+    }
+    LaunchedEffect(isFocused, focusBottomInsetPx, focusMarginPx) {
         if (isFocused && !ControllerFocusEngine.alignsFocusedItemToStart(node)) {
             val size = node.layoutCoordinates?.size
-            val bounds = if (size != null && focusBottomInsetPx > 0f) {
-                Rect(0f, 0f, size.width.toFloat(), size.height + focusBottomInsetPx)
+            val margin = if (htpc && !focusInside) focusMarginPx else 0f
+            val bounds = if (size != null && (focusBottomInsetPx > 0f || margin > 0f)) {
+                Rect(-margin, -margin, size.width + margin, size.height + maxOf(margin, focusBottomInsetPx))
             } else null
             runCatching { bringIntoViewRequester.bringIntoView(bounds) }
         }

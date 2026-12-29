@@ -124,6 +124,15 @@ object ControllerManager {
      * drives controller-only chrome such as the Xbox hint toolbar. Keeping them separate lets
      * keyboard users see the same spatial selection without seeing controller button hints.
      */
+    // Focus can be cleared by a shortcut, popup or route change while the mouse stays still.
+    private val _cursorHidden = MutableStateFlow(false)
+    val cursorHidden = _cursorHidden.asStateFlow()
+
+    fun notifyPointerMoved() {
+        _cursorHidden.value = false
+        forceDeactivateController()
+    }
+
     private val _isNavigationActive = MutableStateFlow(false)
     val isNavigationActive: StateFlow<Boolean> = _isNavigationActive.asStateFlow()
 
@@ -165,6 +174,7 @@ object ControllerManager {
 
     /** Marks spatial navigation as active without enabling controller-only hint UI. */
     fun notifyNavigationInput(): Boolean {
+        _cursorHidden.value = true
         lastControllerInputEpochMs = System.currentTimeMillis()
         val transitioned = !_isNavigationActive.value
         if (transitioned) {

@@ -92,6 +92,7 @@ internal class NativePlayerHost : Canvas() {
     }
 
     fun noteCursorActivity() {
+        if (com.nuvio.app.controller.ControllerManager.cursorHidden.value) return
         setCursorVisible(true)
         cursorIdleTimer.restart()
         onCursorActivity?.invoke()
@@ -99,7 +100,7 @@ internal class NativePlayerHost : Canvas() {
 
     fun resetCursorVisibility() {
         cursorIdleTimer.stop()
-        setCursorVisible(!com.nuvio.app.controller.ControllerManager.isNavigationActive.value)
+        setCursorVisible(!com.nuvio.app.controller.ControllerManager.cursorHidden.value)
     }
 
     private fun setCursorVisible(visible: Boolean) {

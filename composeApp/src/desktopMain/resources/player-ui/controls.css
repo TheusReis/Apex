@@ -3938,7 +3938,46 @@ svg {
 /* NuvioTV PlayerControlsOverlay layout, adapted for the native Windows video surface. */
 .action.tv-more, .action.tv-party { display: none; }
 
-.tv-exit { display: none; }
+.tv-autoplay, .tv-exit { display: none; }
+.player.tv-layout:not(.chrome-hidden, .opening-active, .pip-mode, .modal-open, .tv-episode-ended, .error-active) .tv-autoplay:not([hidden]) {
+  --diameter: clamp(40px, 4.6vh, 60px);
+  display: flex;
+  align-items: center;
+  position: absolute;
+  z-index: 24;
+  top: clamp(14px, 3vh, 36px);
+  right: clamp(18px, 3vw, 54px);
+  height: var(--diameter);
+  width: calc(1.76 * var(--diameter));
+  box-sizing: border-box;
+  padding: 0 calc(.1 * var(--diameter));
+  border: 0;
+  border-radius: 100vw;
+  background: #101115c9;
+  box-shadow: inset 0 0 0 1px #ffffff30, var(--rim);
+  cursor: pointer;
+}
+.tv-autoplay span {
+  width: calc(.8 * var(--diameter));
+  aspect-ratio: 1;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #d4d4d6;
+  color: #101115;
+  transition: transform 165ms ease-out, background 165ms ease-out;
+}
+.tv-autoplay[aria-checked="true"] span {
+  transform: translateX(95%);
+  background: #fff;
+}
+.tv-autoplay svg { width: 70%; height: 70%; fill: currentColor; }
+.tv-autoplay[aria-checked="false"] .autoplay-on, .tv-autoplay[aria-checked="true"] .autoplay-off { display: none; }
+.tv-autoplay:hover span { background: white; }
+.tv-autoplay:focus { outline: 2px solid white; outline-offset: 3px; }
+#tvEndBack { border: 0; }
+#tvEndBack.can-exit { pointer-events: auto; cursor: pointer; }
+
 .player.tv-layout:not(.pip-mode, .modal-open, .tv-episode-ended) .tv-exit {
   position: absolute;
   z-index: 24;

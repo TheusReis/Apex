@@ -14,10 +14,12 @@ internal object AppPresenceState {
     }
 }
 
+internal data class PresenceMedia(val id: String, val type: String, val season: Int? = null, val episode: Int? = null)
+
 internal sealed interface PresenceSnapshot {
     data class Tab(val tab: AppScreenTab) : PresenceSnapshot
 
-    data class Details(val title: String) : PresenceSnapshot
+    data class Details(val title: String, val media: PresenceMedia? = null) : PresenceSnapshot
 
     data class Player(
         val title: String,
@@ -26,5 +28,6 @@ internal sealed interface PresenceSnapshot {
         val isPlaying: Boolean,
         val positionMs: Long,
         val durationMs: Long,
+        val media: PresenceMedia? = null,
     ) : PresenceSnapshot
 }

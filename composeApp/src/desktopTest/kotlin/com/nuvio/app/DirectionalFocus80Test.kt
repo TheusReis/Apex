@@ -20,6 +20,12 @@ import androidx.compose.ui.unit.dp
 import com.nuvio.app.controller.*
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.core.ui.TvPad
+import com.nuvio.app.core.ui.parallelFocusOutline
+import com.nuvio.app.features.search.*
+import com.nuvio.app.features.cinema.CinemaState
+import com.nuvio.app.features.cinema.TrophyRoomContent
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import com.nuvio.app.features.details.*
 import com.nuvio.app.features.details.components.*
 import com.nuvio.app.features.watchprogress.WatchProgressEntry
@@ -109,6 +115,88 @@ class DirectionalFocus80Test {
         ui.onNode(isFocused() and hasText("Season", substring = true)).assertIsDisplayed()
         move(FocusDirection.Up)
         menu.assertIsFocused()
+    }
+
+    private fun checkEdges(id: String, label: String) {
+        ui.runOnIdle { assertTrue(ControllerFocusEngine.requestFocus(id), id) }
+        ui.waitForIdle()
+        capture(id)
+        val box = ui.onNodeWithText(label).fetchSemanticsNode().boundsInRoot
+        val image = ui.onNodeWithTag("screen").captureToImage().toPixelMap()
+        val x = box.center.x.toInt()
+        val y = box.center.y.toInt()
+        fun bright(x: Int, y: Int) = image[x,y].red > .8f
+        assertTrue((1..7).any { bright(box.left.toInt() - it, y) }, "left $id $box")
+        assertTrue((0..7).any { bright(box.right.toInt() + it, y) }, "right $id $box")
+        assertTrue((1..7).any { bright(x, box.top.toInt() - it) }, "top $id $box")
+        assertTrue((0..7).any { bright(x, box.bottom.toInt() + it) }, "bottom $id $box")
+    }
+
+    @Test fun recentTermsAndRemovalHaveIndependentRingsDuringSourceRefresh() {
+        val term = "Harry Potter e as Relíquias da Morte – Parte 2"
+        val movie = com.nuvio.app.features.home.MetaPreview("1", "movie", "Duna")
+        surface {
+            TvSearchWorkspace("", rememberLazyListState(), SearchUiState(),
+                DiscoverUiState(items = listOf(movie)), false, true,
+                com.nuvio.app.core.network.NetworkCondition.Unknown, emptySet(), emptySet(),
+                null, {}, {}, {}, null, recent = listOf(term, "Duna"))
+        }
+        checkEdges("search_hint_0", term)
+        ui.onAllNodes(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.ProgressBarRangeInfo))
+            .assertCountEquals(0)
+    }
+
+    @Test fun socialTabsAndGroupActionsKeepAllEdges() {
+        val sample = Json.parseToJsonElement("""{"groups":[{"id":"1","accepted":true,"name":"Cinema de sexta",
+            "progress":{"name":"Dark","media":"demo","kind":"series","season":2,"episode":5,"position":"1934000","duration":"3300000"}}]}""").jsonObject
+        surface {
+            val scope = rememberCoroutineScope()
+            val rooms = remember { SocialRooms(-1, "demo", scope, sample).apply { selectedGroup = "1" } }
+            CompositionLocalProvider(LocalSocialRooms provides rooms) {
+                SocialTabsFrame(0.dp, true, {}, partyContent = { SocialRoomPage(it, {}, {}) },
+                    groupContent = { SocialGroupsPage(rooms, it, emptyMap()) }) {}
+            }
+        }
+        checkEdges("social_tab_Feed", "Feed")
+        ui.onNodeWithText("Grupos").performClick()
+        checkEdges("group_back", "Meus grupos")
+        checkEdges("group_play", "Assistir juntos")
+        checkEdges("group_resume", "Retomar")
+    }
+
+    @Test fun trophyFiltersHaveTopAndLeftClearance() {
+        surface { TrophyRoomContent(CinemaState(), {}, {}, {}, showBack = false) }
+        val label = ui.onNode(hasText("Movies  0") and hasClickAction())
+            .fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].first().text
+        checkEdges("trophy_filter_Films", label)
+    }
+
+    @Test fun cursorRemainsHiddenAcrossFocusAndRouteChangesUntilMotion() {
+        ControllerManager.notifyControllerInput()
+        try {
+            assertTrue(ControllerManager.cursorHidden.value)
+            ControllerFocusEngine.onRouteOrTabChanged(null)
+            ControllerManager.forceDeactivateController()
+            assertTrue(ControllerManager.cursorHidden.value)
+            ControllerManager.notifyControllerInput()
+            ControllerManager.notifyPointerMoved()
+            assertFalse(ControllerManager.cursorHidden.value)
+            assertFalse(ControllerManager.isNavigationActive.value)
+        } finally {
+            ControllerManager.notifyPointerMoved()
+        }
+    }
+
+    @Test fun outlineKeepsCornerCentersAtEveryOffset() {
+        val rect = androidx.compose.ui.geometry.RoundRect(0f, 0f, 130f, 32f,
+            androidx.compose.ui.geometry.CornerRadius(16f))
+        val base = androidx.compose.ui.graphics.Outline.Rounded(rect)
+        for (offset in listOf(3f, -3f, 6.75f)) {
+            val result = (base.parallelFocusOutline(offset) as androidx.compose.ui.graphics.Outline.Rounded).roundRect
+            assertEquals(16f, result.left + result.topLeftCornerRadius.x)
+            assertEquals(114f, result.right - result.bottomRightCornerRadius.x)
+            assertEquals(16f, result.bottom - result.bottomRightCornerRadius.y)
+        }
     }
 
     @Test fun lastLibraryRowScrollsClearOfHints() {

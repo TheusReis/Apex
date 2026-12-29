@@ -45,7 +45,7 @@ private fun SocialInbox(rooms: SocialRooms, close: () -> Unit) {
     LaunchedEffect(rooms, followers) { rooms.loadFollowStates(followers) }
     val unread = rooms.inbox.filterNot { it.str("read").toBoolean() }
     LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(bottom = 28.dp)) {
+        contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp)) {
         item {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
