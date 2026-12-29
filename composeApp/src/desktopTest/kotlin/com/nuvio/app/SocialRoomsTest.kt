@@ -248,8 +248,15 @@ class SocialRoomsTest {
         compose.onNodeWithText("Seguir de volta").assertIsDisplayed()
         compose.onNodeWithText("3 notificações não lidas").assertIsDisplayed()
         compose.onAllNodesWithContentDescription("Marcar como lida").assertCountEquals(3)
+        val bell = compose.onNodeWithTag("htpc_inbox_button", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val inbox = compose.onNodeWithTag("inbox_popover", useUnmergedTree = true)
+        val panel = inbox.fetchSemanticsNode().boundsInRoot
+        assertTrue(panel.top > bell.bottom)
+        assertEquals(bell.right, panel.right, 1f)
         capture("inbox")
         compose.onNodeWithContentDescription("Fechar caixa de entrada").performClick()
+        inbox.assertDoesNotExist()
+        compose.onNodeWithContentDescription("Não lida", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("Grupos").performClick()
         compose.onNodeWithText("Cinema de sexta").assertIsDisplayed()
         capture("groups")
@@ -269,6 +276,8 @@ class SocialRoomsTest {
         compose.onNodeWithContentDescription("Caixa de entrada").performClick()
         capture("followers")
         compose.onNodeWithContentDescription("Fechar caixa de entrada").performClick()
+        inbox.assertDoesNotExist()
+        compose.onNodeWithContentDescription("Não lida", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("social_group_card_1").performClick()
         compose.onNodeWithText("Retomar").assertIsDisplayed()
         capture("group-detail")
@@ -326,11 +335,62 @@ class SocialRoomsTest {
         compose.onNodeWithText("Criar sala").assertIsDisplayed()
     }
 
+    @Test fun compactRoomKeepsCodeVisibleAndOpensPeopleSeparately() {
+        val initial = Json.parseToJsonElement("""{"room":"demo","code":"0123456789",
+            "members":[{"name":"Ana","host":true},{"name":"Bia"}]}""").jsonObject
+        compose.setContent {
+            val scope = rememberCoroutineScope()
+            val rooms = remember { SocialRooms(-1, "demo", scope, initial) }
+            NuvioTheme {
+                CompositionLocalProvider(LocalSocialRooms provides rooms) {
+                    Box(Modifier.size(360.dp, 520.dp)) { SocialRoomPage({}, {}, {}) }
+                }
+            }
+        }
+        compose.onNodeWithText("0123456789").assertIsDisplayed()
+        compose.onNodeWithText("Sair").assertIsDisplayed()
+        compose.onNodeWithText("Amigos e participantes").performClick()
+        compose.onNodeWithText("Participantes · 2").assertIsDisplayed()
+        compose.onNodeWithText("Voltar à sala").performClick()
+        compose.onNodeWithText("Chat da sala").assertIsDisplayed()
+    }
+
+    @Test fun roomPopoverFollowsCapsule() {
+        val initial = Json.parseToJsonElement("""{"room":"demo","host":true,"code":"0123456789",
+            "members":[{"name":"Ana","host":true}]}""").jsonObject
+        compose.setContent {
+            val scope = rememberCoroutineScope()
+            val rooms = remember { SocialRooms(-1, "demo", scope, initial) }
+            NuvioTheme {
+                CompositionLocalProvider(LocalSocialRooms provides rooms) {
+                    Box(Modifier.size(900.dp, 520.dp).testTag("popover_preview")) {
+                        Box(Modifier.align(androidx.compose.ui.Alignment.TopCenter).padding(top = 10.dp)) {
+                            RoomCapsule(1f, false) { rooms.expanded = true }
+                        }
+                        RoomOverlay {}
+                    }
+                }
+            }
+        }
+        val button = compose.onNodeWithTag("room_capsule")
+        val bounds = button.fetchSemanticsNode().boundsInRoot
+        button.performClick()
+        val panel = compose.onNodeWithTag("room_popover", useUnmergedTree = true)
+        val popup = panel.fetchSemanticsNode().boundsInRoot
+        assertTrue(popup.top > bounds.bottom)
+        assertEquals(bounds.right, popup.right, 1f)
+        val leave = compose.onNodeWithText("Encerrar sala").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(leave.top > compose.onNodeWithText("Participantes · 1", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.bottom)
+        javax.imageio.ImageIO.write(compose.onNodeWithTag("popover_preview").captureToImage().toAwtImage(),
+            "png", java.io.File("build/social-popover.png"))
+        compose.onNodeWithText("Fechar").performClick()
+        panel.assertDoesNotExist()
+    }
+
     @Test fun hostCanBrowseAndInspectRoom() {
         val initial = Json.parseToJsonElement("""{"room":"demo","host":true,"code":"0123456789",
             "members":[{"name":"Ana","host":true},{"name":"Bia"}],
             "messages":[{"name":"Bia","body":"Vamos assistir?"}]}""").jsonObject
-        var chose = false
         compose.setContent {
             val scope = rememberCoroutineScope()
             val rooms = remember { SocialRooms(-1, "demo", scope, initial) }
@@ -339,7 +399,7 @@ class SocialRoomsTest {
                     Box(Modifier.size(900.dp, 520.dp).testTag("waiting")) {
                         Column {
                             RoomCapsule(1f, false) { rooms.expanded = true }
-                            SocialRoomPage({}, {}, { chose = true })
+                            SocialRoomPage({}, {}, {})
                         }
                         RoomOverlay {}
                     }
@@ -350,9 +410,8 @@ class SocialRoomsTest {
         compose.onNodeWithText("Bia   Vamos assistir?").assertIsDisplayed()
         javax.imageio.ImageIO.write(compose.onNodeWithTag("waiting").captureToImage().toAwtImage(),
             "png", java.io.File("build/social-room.png"))
-        compose.onNodeWithText("Escolher título").performClick()
-        compose.runOnIdle { assertTrue(chose) }
-        compose.onNodeWithText("Cancelar início automático").assertIsDisplayed()
+        compose.onNodeWithText("Escolher título").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Copiar código").assertIsDisplayed()
         compose.onNodeWithTag("room_capsule").performClick()
         compose.onNodeWithText("Fechar").assertIsDisplayed().performClick()
     }

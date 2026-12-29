@@ -20,6 +20,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
@@ -98,6 +101,7 @@ fun main() = application {
 
 @Stable
 private class UiPreviewState {
+    var notifications by mutableStateOf(System.getenv("NUVIO_INBOX_PREVIEW") == "1")
     var friendship by mutableStateOf(true)
     var showComponents by mutableStateOf(false)
     var dock by mutableStateOf(TvDockPreferences(idleBehavior = TvDockIdleBehavior.AlwaysVisible))
@@ -112,11 +116,13 @@ private fun UiPreview(state: UiPreviewState, search: DockSearchState) {
     val scrollState = rememberScrollState()
     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip("Amizades", state.friendship, { state.friendship = true })
-            Chip("Menu e busca", !state.friendship && !state.showComponents, { state.friendship = false; state.showComponents = false })
-            Chip("Componentes", !state.friendship && state.showComponents, { state.friendship = false; state.showComponents = true })
+            Chip("Notificações", state.notifications, { state.notifications = true })
+            Chip("Amizades", !state.notifications && state.friendship, { state.notifications = false; state.friendship = true })
+            Chip("Menu e busca", !state.notifications && !state.friendship && !state.showComponents, { state.notifications = false; state.friendship = false; state.showComponents = false })
+            Chip("Componentes", !state.notifications && !state.friendship && state.showComponents, { state.notifications = false; state.friendship = false; state.showComponents = true })
         }
-        if (state.friendship) FriendshipDemo() else if (state.showComponents) {
+        if (state.notifications) PreviewNotifications(search)
+        else if (state.friendship) FriendshipDemo() else if (state.showComponents) {
             PreviewComponents(state)
         } else {
             Column(
@@ -125,6 +131,31 @@ private fun UiPreview(state: UiPreviewState, search: DockSearchState) {
             ) {
                 PreviewDock(state, search)
             }
+        }
+    }
+}
+
+@Composable
+private fun PreviewNotifications(search: DockSearchState) {
+    val scope = rememberCoroutineScope()
+    val rooms = remember {
+        val sample = Json.parseToJsonElement("""{
+            "room":"demo","host":true,"code":"0123456789",
+            "members":[{"name":"Ana","host":true},{"name":"Bia"}],
+            "messages":[{"name":"Bia","body":"Vamos assistir?"}],
+            "unread":true,"inbox":[
+                {"id":"1","kind":"follow","actor":"Marina","slug":"marina","minutes":1},
+                {"id":"2","kind":"session","title":"Cinema de sexta","actor":"Bia","minutes":2,"active":true},
+                {"id":"3","kind":"group","title":"Clube do terror","actor":"João","minutes":48,"active":true}
+            ]}""").jsonObject
+        SocialRooms(-1, "demo", scope, sample).apply { inboxVisible = true }
+    }
+    CompositionLocalProvider(LocalSocialRooms provides rooms) {
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().padding(top = HtpcChromeHeight)) { SocialRoomPage({}, {}, {}) }
+            TvModernSidebar(HtpcTab.Social, {}, collapseAfterMillis = 120_000, dockSearch = search)
+            RoomOverlay {}
+            InboxOverlay(rooms)
         }
     }
 }

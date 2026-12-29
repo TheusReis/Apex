@@ -346,8 +346,15 @@ internal fun PlayerScreenRuntime.BindPartyEffects() {
             }
         }
     }
+    // Only a new player opened by the waiting host can start a quick session.
+    var waitingRoom by remember(rooms, key) {
+        mutableStateOf(rooms?.takeIf { it.waiting && it.host && it.activeGroup.isEmpty() }?.room)
+    }
     LaunchedEffect(rooms, partyId, key, initialLoadCompleted, rooms?.chooseFor, partyState.busy) {
-        rooms?.startSelectedTitle(initialLoadCompleted, partyState) { startParty(rooms.activeGroup.takeIf { it.isNotEmpty() }) }
+        rooms?.startSelectedTitle(initialLoadCompleted, partyState, waitingRoom) {
+            waitingRoom = null
+            startParty(rooms.activeGroup.takeIf { it.isNotEmpty() })
+        }
     }
 
     DisposableEffect(playerController) {

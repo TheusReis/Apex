@@ -173,6 +173,8 @@ internal class SocialRooms(
     var problem by mutableStateOf("")
     var offline by mutableStateOf(false)
         private set
+    var inboxBounds by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
+    var capsuleBounds by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
     var expanded by mutableStateOf(false)
     var showOnNextVisit by mutableStateOf(false)
     var inboxVisible by mutableStateOf(false)
@@ -490,8 +492,9 @@ internal class SocialRooms(
         }
     }
 
-    fun startSelectedTitle(loaded: Boolean, state: PartyUiState, start: () -> Unit) {
-        if (loaded && room.isNotEmpty() && ((waiting && host) || activeGroup.isNotEmpty()) && chooseFor == room && state.party == null && !state.busy) {
+    fun startSelectedTitle(loaded: Boolean, state: PartyUiState, waitingRoom: String?, start: () -> Unit) {
+        val selected = if (activeGroup.isEmpty()) waiting && host && waitingRoom == room else chooseFor == room
+        if (loaded && room.isNotEmpty() && selected && state.party == null && !state.busy) {
             chooseFor = ""
             publishing = activeGroup.isNotEmpty()
             start()

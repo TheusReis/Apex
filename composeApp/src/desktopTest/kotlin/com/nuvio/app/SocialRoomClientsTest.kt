@@ -160,7 +160,7 @@ class SocialRoomClientsTest {
         compose.runOnIdle { b.directory(true) }
         waitFor { !b.refreshingFriends && b.friends.singleOrNull()?.slug == "ana-canonical" }
         compose.runOnIdle { b.directory(false) }
-        compose.onNodeWithContentDescription("Atualizar amigos").performClick()
+        compose.runOnIdle { a.refreshFriends() }
         waitFor { !a.refreshingFriends && a.friends.singleOrNull()?.slug == "bia-canonical" }
         compose.runOnIdle { b.act("group_create", "name", "Cinema") }
         waitFor { !b.busy && b.selectedGroup.isNotEmpty() }
@@ -223,6 +223,8 @@ class SocialRoomClientsTest {
         compose.onNodeWithText("Código da sessão").assertDoesNotExist()
         compose.onNodeWithText("Para criar uma sessão, abra o player.").assertDoesNotExist()
         compose.onNode(hasSetTextAction()).assertDoesNotExist()
+        compose.onNodeWithText("Amigos mútuos").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Atualizar amigos").assertDoesNotExist()
         capture("entry")
         compose.onNodeWithText("Entrar na sala").performClick()
         compose.onNodeWithText("Criar sala").assertDoesNotExist()
@@ -233,11 +235,13 @@ class SocialRoomClientsTest {
         capture("code")
         compose.onNodeWithText("Voltar").performClick()
         ana.mutual(false)
-        compose.onNodeWithContentDescription("Atualizar amigos").performClick()
+        compose.runOnIdle { a.refreshFriends() }
         waitFor { !a.refreshingFriends && a.friends.isEmpty() }
         ana.mutual(true)
         compose.onNodeWithText("Criar sala").performClick()
         waitFor { a.waiting && !a.busy && !a.refreshingFriends && a.friends.size == 1 }
+        compose.onNodeWithContentDescription("Atualizar amigos").performClick()
+        waitFor { !a.refreshingFriends }
         compose.onNodeWithText("Convidar").performClick()
         waitFor { !a.busy && a.snapshot["sent"] is JsonArray }
         compose.runOnIdle { active = bia; home = true }
@@ -256,16 +260,18 @@ class SocialRoomClientsTest {
         compose.runOnIdle { active = ana }
         compose.onNodeWithText("Participantes · 2").assertIsDisplayed()
         capture("together")
-        compose.onNodeWithText("Escolher título").performClick()
+        compose.onNodeWithText("Escolher título").assertDoesNotExist()
         val media = PartyMedia("movie", "tmdb:1", "movie", title = "Filme de teste")
         var starts = 0
         compose.runOnIdle {
-            assertTrue(home)
+            home = true
             assertTrue(ana.joined.isEmpty() && bia.joined.isEmpty())
-            a.startSelectedTitle(false, ana.state.value) { fail("Started before loading") }
-            b.startSelectedTitle(true, bia.state.value) { fail("Guest started playback") }
+            a.startSelectedTitle(true, ana.state.value, null) { fail("Started an existing player") }
+            a.startSelectedTitle(true, ana.state.value, "previous") { fail("Started a different room") }
+            a.startSelectedTitle(false, ana.state.value, a.room) { fail("Started before loading") }
+            b.startSelectedTitle(true, bia.state.value, b.room) { fail("Guest started playback") }
             repeat(2) {
-                a.startSelectedTitle(true, ana.state.value) {
+                a.startSelectedTitle(true, ana.state.value, a.room) {
                     starts++
                     ana.state.value = PartyUiState(ActiveParty("local", "XYZ789", "ana", "ana",
                         listOf(PartyMember("ana", "ana")), emptyMap(), media, 8, true))

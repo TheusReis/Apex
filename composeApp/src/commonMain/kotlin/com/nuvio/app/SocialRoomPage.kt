@@ -1,7 +1,19 @@
 package com.nuvio.app
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.People
@@ -98,7 +110,12 @@ internal fun RoomCapsule(scale: Float, compact: Boolean, onOpen: () -> Unit) {
     val limit = if (compact) 1 else 2
     val unit = scale.coerceIn(.85f, 1.12f)
     val label = "Sessão em grupo · " + people.joinToString { it.person.displayName }
-    Row(Modifier.testTag("room_capsule").padding(start = 9.dp).controllerFocusable(id = "tv_sidebar_room",
+    DisposableEffect(rooms) {
+        onDispose { rooms?.capsuleBounds = null }
+    }
+    Row(Modifier.padding(start = 9.dp).testTag("room_capsule")
+        .onGloballyPositioned { rooms?.capsuleBounds = it.boundsInRoot() }
+        .controllerFocusable(id = "tv_sidebar_room",
             zone = com.nuvio.app.controller.ControllerFocusZone.Navigation, groupKey = "top_nav",
             shape = CircleShape, actionLabel = label, onSelect = onOpen)
         .clip(CircleShape).background(ProfilePanelBrush).border(1.dp, ProfileControlFill, CircleShape)
@@ -120,6 +137,7 @@ private fun People(rooms: SocialRooms?, party: ActiveParty?) {
     if (people.isEmpty()) return
     RoomHeading("Participantes · ${people.size}")
     people.forEach { seat ->
+        Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SocialAvatar(seat.person, 33.dp)
             Text(seat.person.displayName, Modifier.weight(1f), color = ProfileWhite, maxLines = 1,
@@ -140,7 +158,7 @@ internal fun InviteDirectoryHeading(rooms: SocialRooms, label: String, id: Strin
 }
 
 @Composable
-private fun Friends(rooms: SocialRooms, party: ActiveParty?, modifier: Modifier, showPeople: Boolean, drawer: Boolean = false) {
+private fun Friends(rooms: SocialRooms, party: ActiveParty?, modifier: Modifier, showPeople: Boolean, drawer: Boolean = false, showCode: Boolean = false) {
     DisposableEffect(rooms) {
         rooms.directory(true)
         onDispose { rooms.directory(false) }
@@ -149,8 +167,19 @@ private fun Friends(rooms: SocialRooms, party: ActiveParty?, modifier: Modifier,
     val statuses = rooms.directorySnapshot
     val sent = (rooms.snapshot["sent"] as? JsonArray)?.map { it.jsonPrimitive.content }.orEmpty()
     val canInvite = party?.isHost ?: rooms.host
+    val available = rooms.friends.filterNot { showPeople && statuses.obj(it.slug.lowercase()).str("status") == "here" }
     LazyColumn(modifier.roomPanel(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (showPeople) item { People(rooms, party) }
+        if (showPeople) item {
+            People(rooms, party)
+            HorizontalDivider(Modifier.padding(top = 16.dp), color = ProfileControlFill)
+        }
+        if (showCode) item {
+            RoomCode(rooms.snapshot.str("code"))
+        }
+        if (available.isEmpty() && rooms.friends.isNotEmpty() && !rooms.offline && rooms.problem.isBlank()) {
+            item { InviteDirectoryHeading(rooms, "Todos já estão na sala", if (drawer) "refresh_drawer" else "refresh_session") }
+            return@LazyColumn
+        }
         item { InviteDirectoryHeading(rooms, if (canInvite) "Convidar amigos" else "Amigos mútuos",
             if (drawer) "refresh_drawer" else "refresh_session") }
         if (rooms.offline) item { RoomHint("Social indisponível. Tentando reconectar…") }
@@ -158,7 +187,7 @@ private fun Friends(rooms: SocialRooms, party: ActiveParty?, modifier: Modifier,
         if (rooms.friends.isEmpty() && !rooms.offline && !rooms.refreshingFriends) item {
             RoomHint(if (rooms.snapshot.isEmpty()) "Carregando amigos…" else "Nenhum amigo mútuo no Trakt.")
         }
-        items(rooms.friends, key = { it.slug }) { friend ->
+        items(available, key = { it.slug }) { friend ->
             val slug = friend.slug.lowercase()
             val info = statuses.obj(slug)
             val status = info.str("status")
@@ -211,10 +240,51 @@ private fun Invite(rooms: SocialRooms, invite: JsonObject, dismiss: Boolean) {
 }
 
 @Composable
-private fun Waiting(rooms: SocialRooms, choose: () -> Unit) {
+private fun RoomCode(code: String) {
+    if (code.isBlank()) return
     val clipboard = LocalClipboardManager.current
+    var copied by remember(code) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            kotlinx.coroutines.delay(2000)
+            copied = false
+        }
+    }
+    val label = if (copied) "Código copiado" else "Copiar código"
+    val copy = {
+        clipboard.setText(AnnotatedString(code))
+        copied = true
+    }
+    Row(Modifier.controllerFocusable(shape = CircleShape, actionLabel = label, onSelect = copy)
+        .clip(CircleShape).clickable(role = Role.Button, onClick = copy).heightIn(min = 36.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        RoomHint(if (copied) "Copiado" else "Código")
+        Text(code, color = ProfileWhite, style = MaterialTheme.typography.labelMedium)
+        Icon(if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy, label, Modifier.size(18.dp), tint = ProfileWhite)
+    }
+}
+
+@Composable
+private fun LeaveRoomAction(rooms: SocialRooms, inPopover: Boolean = false) {
+    val label = when {
+        rooms.host -> "Encerrar sala"
+        inPopover -> "Sair da sala"
+        else -> "Sair"
+    }
+    val danger = rooms.host && !rooms.busy
+    val leave = { rooms.act("leave") { if (inPopover) rooms.expanded = false } }
+    Text(label, Modifier.controllerFocusable(enabled = !rooms.busy, shape = CircleShape, actionLabel = label,
+        onSelect = leave).clip(CircleShape)
+        .background(if (danger) Color(0x1AFF6969) else Color.Transparent)
+        .clickable(enabled = !rooms.busy, role = Role.Button, onClick = leave)
+        .padding(horizontal = 14.dp, vertical = 10.dp),
+        color = if (danger) Color(0xFFFF9999) else ProfileMuted,
+        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+}
+
+@Composable
+private fun Waiting(rooms: SocialRooms, narrow: Boolean) {
     var body by remember(rooms.room) { mutableStateOf("") }
-    var copied by remember(rooms.room) { mutableStateOf(false) }
     val messages = rooms.snapshot.roomRows("messages")
     val scroll = rememberLazyListState()
     LaunchedEffect(messages) { if (messages.isNotEmpty()) scroll.scrollToItem(messages.lastIndex) }
@@ -224,18 +294,13 @@ private fun Waiting(rooms: SocialRooms, choose: () -> Unit) {
     }
     Column(Modifier.fillMaxSize().roomPanel(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            RoomHeading("Sala de espera")
-            RoomAction(if (rooms.host) "Encerrar" else "Sair", enabled = !rooms.busy) { rooms.act("leave") }
+            Box(Modifier.weight(1f)) { RoomHeading("Sala de espera") }
+            LeaveRoomAction(rooms)
         }
-        val code = rooms.snapshot.str("code")
-        RoomAction(if (copied) "Copiado · $code" else "Copiar código · $code") {
-            clipboard.setText(AnnotatedString(code)); copied = true
-        }
-        if (rooms.host) {
-            RoomHint("Escolha um título para iniciar a reprodução em grupo.")
-            if (rooms.chooseFor == rooms.room) RoomAction("Cancelar início automático") { rooms.chooseFor = "" }
-            else RoomAction("Escolher título", true) { rooms.chooseFor = rooms.room; choose() }
-        } else RoomHint("Aguardando o anfitrião escolher um título…")
+        if (narrow) RoomCode(rooms.snapshot.str("code"))
+        RoomHint(if (rooms.host) "O próximo filme ou episódio que você abrir será compartilhado com a sala."
+            else "Aguardando o anfitrião iniciar a reprodução…")
+        HorizontalDivider(Modifier.padding(vertical = 5.dp), color = ProfileControlFill)
         RoomHeading("Chat da sala")
         LazyColumn(Modifier.weight(1f), state = scroll, verticalArrangement = Arrangement.spacedBy(7.dp)) {
             if (messages.isEmpty()) item { RoomHint("Conversem aqui enquanto escolhem o que assistir.") }
@@ -243,7 +308,7 @@ private fun Waiting(rooms: SocialRooms, choose: () -> Unit) {
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.weight(1f)) { RoomInput(body, "Escreva uma mensagem", { body = it.take(300) }, ::send) }
-            RoomAction("Enviar", enabled = body.isNotBlank() && !rooms.busy, run = ::send)
+            RoomAction("Enviar", enabled = body.isNotBlank() && !rooms.busy, modifier = Modifier.heightIn(min = 42.dp), run = ::send)
         }
     }
 }
@@ -328,16 +393,20 @@ internal fun SocialRoomPage(back: () -> Unit, watch: (PartyMedia) -> Unit, choos
     val scope = rememberCoroutineScope()
     val open by rememberUpdatedState(watch)
     val entry: @Composable () -> Unit = {
-        RoomEntry(rooms, state) { code ->
-            scope.launch {
-                val services = rooms?.services
-                val failure = if (services != null) services.join(code) else PartyRepository.join(code)
-                val joined = (services?.state ?: PartyRepository.state).value.party
-                if (failure == null && joined?.code == code) open(joined.media)
-                else {
-                    val message = getString((failure ?: PartyError.Network).messageRes)
-                    if (rooms != null) rooms.problem = message
-                    else com.nuvio.app.core.ui.NuvioToastController.show(message)
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Box(Modifier.widthIn(max = 560.dp)) {
+                RoomEntry(rooms, state) { code ->
+                    scope.launch {
+                        val services = rooms?.services
+                        val failure = if (services != null) services.join(code) else PartyRepository.join(code)
+                        val joined = (services?.state ?: PartyRepository.state).value.party
+                        if (failure == null && joined?.code == code) open(joined.media)
+                        else {
+                            val message = getString((failure ?: PartyError.Network).messageRes)
+                            if (rooms != null) rooms.problem = message
+                            else com.nuvio.app.core.ui.NuvioToastController.show(message)
+                        }
+                    }
                 }
             }
         }
@@ -353,18 +422,74 @@ internal fun SocialRoomPage(back: () -> Unit, watch: (PartyMedia) -> Unit, choos
         return
     }
     BoxWithConstraints(Modifier.fillMaxSize().padding(bottom = 12.dp)) {
+        if (rooms.room.isEmpty() && state.party == null) {
+            PartyScreen("", back, watch, entry)
+            return@BoxWithConstraints
+        }
         val narrow = maxWidth < 680.dp
-        var directory by remember { mutableStateOf(false) }
+        var directory by remember(rooms.room, narrow) { mutableStateOf(false) }
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (narrow) RoomAction(if (directory) "Voltar à sala" else "Amigos e participantes") { directory = !directory }
                 when {
                     narrow && directory -> Friends(rooms, state.party, Modifier.fillMaxSize(), true)
-                    rooms.room.isNotEmpty() && state.party == null -> Waiting(rooms, choose)
+                    rooms.room.isNotEmpty() && state.party == null -> Waiting(rooms, narrow)
                     else -> PartyScreen("", back, watch, entry)
                 }
             }
-            if (!narrow) Friends(rooms, state.party, Modifier.fillMaxHeight().width((this@BoxWithConstraints.maxWidth * .38f).coerceIn(270.dp, 410.dp)), state.party == null)
+            if (!narrow) Friends(rooms, state.party, Modifier.fillMaxHeight().width((this@BoxWithConstraints.maxWidth * .38f).coerceIn(270.dp, 410.dp)), state.party == null, showCode = state.party == null)
+        }
+    }
+}
+
+@Composable
+internal fun SocialPopover(
+    visible: Boolean,
+    anchor: androidx.compose.ui.geometry.Rect?,
+    panelWidth: androidx.compose.ui.unit.Dp,
+    tag: String,
+    layer: Float,
+    close: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val progress by animateFloatAsState(
+        if (visible) 1f else 0f, tween(if (visible) 240 else 150), label = tag
+    )
+    if (visible || progress > 0f) {
+        PlatformBackHandler(visible) { close() }
+        var origin by remember { mutableStateOf(Offset.Zero) }
+        BoxWithConstraints(Modifier.fillMaxSize().zIndex(layer)
+            .onGloballyPositioned { origin = it.positionInRoot() }
+            .graphicsLayer { alpha = progress }
+            .background(Color.Black.copy(alpha = .28f))
+            .clickable(interactionSource = null, indication = null) { close() }) {
+            val density = LocalDensity.current
+            val width = minOf(panelWidth, (maxWidth - 24.dp).coerceAtLeast(0.dp))
+            val left = with(density) {
+                val right = anchor?.let { (it.right - origin.x).toDp() } ?: (maxWidth + width) / 2
+                (right - width).coerceIn(12.dp, (maxWidth - width - 12.dp).coerceAtLeast(12.dp))
+            }
+            val top = with(density) {
+                val below = anchor?.let { (it.bottom - origin.y).toDp() + 10.dp } ?: 62.dp
+                below.coerceIn(12.dp, (maxHeight - 260.dp).coerceAtLeast(12.dp))
+            }
+            val pivot = with(density) {
+                if (anchor == null || width.value == 0f) .5f
+                else ((anchor.center.x - origin.x - left.toPx()) / width.toPx()).coerceIn(0f, 1f)
+            }
+            Column(Modifier.absolutePadding(left = left, top = top, bottom = 12.dp)
+                .width(width).testTag(tag)
+                .graphicsLayer {
+                    transformOrigin = TransformOrigin(pivot, 0f)
+                    scaleX = .91f + .09f * progress
+                    scaleY = scaleX
+                    translationY = -8.dp.toPx() * (1f - progress)
+                }
+                .clip(ProfileDrawerShape).background(ProfileDrawerSurface)
+                .clickable(interactionSource = null, indication = null) {}.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                content()
+            }
         }
     }
 }
@@ -376,46 +501,37 @@ internal fun BoxScope.RoomOverlay(watch: (PartyMedia) -> Unit) {
     val invite = rooms.incoming.firstOrNull { !rooms.inboxVisible && !it.str("read").toBoolean() && it.str("id") !in rooms.dismissed }
     val ready = rooms.readyMedia?.let { state.party?.media }
     val playback by PartyRepository.playback.collectAsState()
-    if (rooms.expanded) {
-        PlatformBackHandler(true) { rooms.expanded = false }
-        Box(Modifier.fillMaxSize().zIndex(20f).background(Color.Black.copy(alpha = .42f))
-            .clickable(interactionSource = null, indication = null) { rooms.expanded = false }) {
-            Column(Modifier.align(Alignment.TopEnd).padding(top = 62.dp, end = 24.dp, bottom = 24.dp)
-                .widthIn(max = 380.dp).clip(ProfileDrawerShape).background(ProfileDrawerSurface)
-                .clickable(interactionSource = null, indication = null) {}.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    RoomHeading("Sessão em grupo")
-                    RoomAction("Fechar") { rooms.expanded = false }
+    SocialPopover(rooms.expanded, rooms.capsuleBounds, 380.dp, "room_popover", 20f, { rooms.expanded = false }) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            RoomHeading("Sessão em grupo")
+            RoomAction("Fechar") { rooms.expanded = false }
+        }
+        if (rooms.activeGroup.isNotBlank()) {
+            GroupStreams(rooms, state, watch)
+            return@SocialPopover
+        }
+        state.party?.let { party ->
+            val live = PartySync.playingElsewhere(party, playback)
+            Column(Modifier.fillMaxWidth().roomPanel(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                RoomHint(if (live) "Assistindo agora" else "Título da sessão", color = Color(0xFFFF914F))
+                RoomHeading(party.media.displayTitle())
+                RoomAction(if (live) "Entrar na reprodução" else "Assistir com a sessão",
+                    primary = true, modifier = Modifier.fillMaxWidth()) {
+                    rooms.expanded = false
+                    rooms.readyMedia = null
+                    watch(party.media)
                 }
-                if (rooms.activeGroup.isNotBlank()) {
-                    GroupStreams(rooms, state, watch)
-                    return@Column
-                }
-                state.party?.let { party ->
-                    val live = PartySync.playingElsewhere(party, playback)
-                    Column(Modifier.fillMaxWidth().roomPanel(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        RoomHint(if (live) "Assistindo agora" else "Título da sessão", color = Color(0xFFFF914F))
-                        RoomHeading(party.media.displayTitle())
-                        RoomAction(if (live) "Entrar na reprodução" else "Assistir com a sessão",
-                            primary = true, modifier = Modifier.fillMaxWidth()) {
-                            rooms.expanded = false
-                            rooms.readyMedia = null
-                            watch(party.media)
-                        }
-                    }
-                }
-                if (rooms.waiting) {
-                    RoomHint("Sala de espera · " + rooms.snapshot.str("code"))
-                    if (rooms.chooseFor.isNotBlank()) RoomAction("Cancelar início automático") { rooms.chooseFor = "" }
-                    RoomAction(if (rooms.host) "Encerrar sala" else "Sair da sala") {
-                        rooms.act("leave") { rooms.expanded = false }
-                    }
-                }
-                Friends(rooms, state.party, Modifier.fillMaxWidth().weight(1f, fill = false), true, drawer = true)
             }
         }
-    } else if (ready != null || (invite != null && rooms.room.isBlank() && state.party == null)) {
+        if (rooms.waiting) RoomCode(rooms.snapshot.str("code"))
+        Friends(rooms, state.party, Modifier.fillMaxWidth().weight(1f, fill = false), true, drawer = true)
+        if (rooms.waiting) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                LeaveRoomAction(rooms, inPopover = true)
+            }
+        }
+    }
+    if (!rooms.expanded && (ready != null || (invite != null && rooms.room.isBlank() && state.party == null))) {
         Box(Modifier.align(Alignment.TopEnd).zIndex(19f).padding(top = 66.dp, end = 20.dp).widthIn(max = 365.dp)) {
             if (ready != null) Column(Modifier.roomPanel()) {
                 RoomHeading(ready.title)

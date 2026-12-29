@@ -1,10 +1,6 @@
 package com.nuvio.app
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.zIndex
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -19,7 +15,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.nuvio.app.core.ui.PlatformBackHandler
 import kotlinx.serialization.json.JsonObject
 
 @Composable
@@ -31,21 +26,14 @@ internal fun SocialUnreadDot(modifier: Modifier = Modifier) {
 @Composable
 internal fun InboxOverlay(rooms: SocialRooms) {
     DisposableEffect(rooms) { onDispose { rooms.inboxVisible = false } }
-    if (!rooms.inboxVisible) return
     val close = { rooms.inboxVisible = false }
-    PlatformBackHandler(true, close)
-    Box(Modifier.fillMaxSize().zIndex(22f).background(Color.Black.copy(alpha = .42f))
-        .clickable(interactionSource = null, indication = null, onClick = close)) {
-        Column(Modifier.align(Alignment.TopEnd).padding(top = HtpcChromeHeight, end = 16.dp, start = 16.dp, bottom = 16.dp)
-            .widthIn(max = 440.dp).clip(ProfileDrawerShape).background(ProfileDrawerSurface)
-            .clickable(interactionSource = null, indication = null) {}.padding(14.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { RoomHeading("Caixa de entrada") }
-                ProfileAction("close_inbox", "Fechar caixa de entrada", icon = Icons.Outlined.Close,
-                    iconOnly = true, background = ProfileActionBackground.Subtle, action = close)
-            }
-            SocialInbox(rooms, close)
+    SocialPopover(rooms.inboxVisible, rooms.inboxBounds, 440.dp, "inbox_popover", 22f, close) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { RoomHeading("Caixa de entrada") }
+            ProfileAction("close_inbox", "Fechar caixa de entrada", icon = Icons.Outlined.Close,
+                iconOnly = true, background = ProfileActionBackground.Subtle, action = close)
         }
+        SocialInbox(rooms, close)
     }
 }
 

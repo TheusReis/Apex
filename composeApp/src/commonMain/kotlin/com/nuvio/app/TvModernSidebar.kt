@@ -29,6 +29,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
@@ -201,7 +203,8 @@ internal fun TvModernSidebar(
     val shape = RoundedCornerShape(dockRadius)
     var dockOpen by remember { mutableStateOf(true) }
     var openRequests by remember { mutableIntStateOf(0) }
-    val keepOpen = activeSearch != null || (!usingController && hovered) || expanded ||
+    val rooms = LocalSocialRooms.current
+    val keepOpen = rooms?.inboxVisible == true || rooms?.expanded == true || activeSearch != null || (!usingController && hovered) || expanded ||
         (navigating && (focusInDock || (!usingController && focusedTab != null)))
     val topInset by animateDpAsState(if (dockOpen) 9.dp else 2.dp,
         tween(270, easing = FastOutSlowInEasing), label = "dock_top_inset")
@@ -230,7 +233,6 @@ internal fun TvModernSidebar(
         val tabWidth = if (glass) 41 else 37
         val iconWidth = tabWidth.dp * scale
         val tabSpacing = 3.dp * scale
-        val rooms = LocalSocialRooms.current
         val bell = rooms != null && !preview
         val sideSize = 39.dp * scale
         val dockGap = 9.dp * scale
@@ -380,6 +382,7 @@ internal fun TvModernSidebar(
                         }
                     }
                     if (bell && rooms != null) {
+                        DisposableEffect(rooms) { onDispose { rooms.inboxBounds = null } }
                         val openInbox = {
                             ControllerFocusEngine.setNavigationZoneExpanded(false)
                             rooms.expanded = false
@@ -387,6 +390,7 @@ internal fun TvModernSidebar(
                         }
                         val label = "Caixa de entrada"
                         Box(Modifier.testTag("htpc_inbox_button").size(sideSize)
+                            .onGloballyPositioned { rooms.inboxBounds = it.boundsInRoot() }
                             .controllerFocusable(id = "tv_sidebar_inbox", zone = ControllerFocusZone.Navigation,
                                 groupKey = "top_nav", shape = CircleShape, actionLabel = label, onSelect = openInbox)
                             .then(dockSurface).clickable(role = Role.Button, onClick = openInbox)
