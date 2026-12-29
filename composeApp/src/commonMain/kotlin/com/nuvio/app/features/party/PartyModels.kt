@@ -134,6 +134,7 @@ data class PartyPresence(
     @SerialName("media_key") val mediaKey: String? = null,
     @SerialName("behind_ms") val behindMs: Long? = null,
     @SerialName("apex_avatar") val avatarRef: String? = null,
+    @SerialName("ready_seq") val readySeq: Long? = null,
 )
 
 @Serializable
@@ -216,6 +217,7 @@ data class ActiveParty(
     val connected: Boolean,
     val hostOnly: Boolean = false,
     val sharing: Boolean = false,
+    val syncViewers: Set<String> = emptySet(),
 ) {
     val isHost: Boolean
         get() = memberId == hostMemberId

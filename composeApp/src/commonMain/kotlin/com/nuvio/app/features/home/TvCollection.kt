@@ -179,7 +179,7 @@ internal fun PrefetchTvHomeHeroes(
                         coroutineScope {
                             launch {
                                 val title = tmdbId?.let { TmdbMetadataService.fetchPortugueseTitle(it, item.type, null) }
-                                val logo = if (portuguese) title?.localizedLogo(item.logo) ?: item.logo else item.logo
+                                val logo = if (portuguese && title != null) title.localizedLogo(item.logo) else item.logo
                                 if (logo != null) loader.execute(ImageRequest.Builder(context).data(logo).build())
                             }
                             if (tmdbId != null && portuguese) launch {

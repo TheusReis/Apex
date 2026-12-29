@@ -91,10 +91,16 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
     val displayedPositionMs = scrubbingPositionMs ?: playbackSnapshot.positionMs
     val seasonNumber = activeSeasonNumber
     val episodeNumber = activeEpisodeNumber
-    val episodeTitle = activeEpisodeTitle
+    val display = com.nuvio.app.features.tmdb.rememberPlaybackText(
+        parentMetaId, parentMetaType, seasonNumber, episodeNumber,
+        com.nuvio.app.features.tmdb.PlaybackText(runtime.title, runtime.logo, activeEpisodeTitle, activePauseDescription),
+    ).value
+    val title = display.title
+    val logo = display.logo
+    val episodeTitle = display.episodeTitle
     val isEpisode = seasonNumber != null && episodeNumber != null
 
-    LaunchedEffect(runtime.title, runtime.poster, seasonNumber, episodeNumber, episodeTitle, playbackSnapshot.isPlaying) {
+    LaunchedEffect(title, runtime.poster, seasonNumber, episodeNumber, episodeTitle, playbackSnapshot.isPlaying) {
         val episodeLabel = if (isEpisode) {
             val base = "S${seasonNumber}E${episodeNumber}"
             if (!episodeTitle.isNullOrBlank()) "$base - $episodeTitle" else base
@@ -103,7 +109,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         }
         AppPresenceState.publish(
             PresenceSnapshot.Player(
-                title = runtime.title,
+                title = title,
                 episodeLabel = episodeLabel,
                 posterUrl = runtime.poster,
                 isPlaying = playbackSnapshot.isPlaying,
@@ -401,8 +407,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         } else {
             activeProviderName
         },
-        pauseOverlayEpisodeTitle = activeEpisodeTitle.orEmpty(),
-        pauseOverlayDescription = (activePauseDescription ?: activeStreamSubtitle).orEmpty(),
+        pauseOverlayEpisodeTitle = episodeTitle.orEmpty(),
+        pauseOverlayDescription = (display.description ?: activeStreamSubtitle).orEmpty(),
         resizeModeLabel = stringResource(resizeMode.labelRes),
         playbackSpeedLabel = formatPlaybackSpeedLabel(playbackSnapshot.playbackSpeed),
         holdToSpeedEnabled = playerSettingsUiState.holdToSpeedEnabled && !partyControls.synced,
@@ -589,7 +595,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         searchingNextEpisode = pendingEpisode != null,
         openingArtwork = episodeOpening?.thumbnail ?: activeEpisodeThumbnail ?: background ?: poster,
         openingLogo = logo,
-        openingTitle = episodeOpening?.title ?: activeEpisodeTitle ?: title,
+        openingTitle = if (isDesktop && logo == null) title else episodeOpening?.title ?: episodeTitle ?: title,
         openingMessage = if (pendingEpisode != null) {
             stringResource(Res.string.player_next_episode_finding_source)
         } else if (playerSettingsUiState.showPlayerLoadingStatus) {
@@ -840,8 +846,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 isEpisode = isEpisode,
                 seasonNumber = activeSeasonNumber,
                 episodeNumber = activeEpisodeNumber,
-                episodeTitle = activeEpisodeTitle,
-                pauseDescription = activePauseDescription ?: activeStreamSubtitle,
+                episodeTitle = episodeTitle,
+                pauseDescription = display.description ?: activeStreamSubtitle,
                 providerName = activeProviderName,
                 metrics = metrics,
                 horizontalSafePadding = horizontalSafePadding,

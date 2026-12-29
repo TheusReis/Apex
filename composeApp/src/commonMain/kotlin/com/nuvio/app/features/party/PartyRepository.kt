@@ -236,9 +236,20 @@ object PartyRepository {
         }
     }
 
-    fun publishPlayback(paused: Boolean, positionMs: Long, rate: Float) {
+    fun publishPlayback(paused: Boolean, positionMs: Long, rate: Float, seek: Boolean = false) {
         val at = clock.nowMs()
-        scope.launch { publish(paused = paused, positionMs = positionMs, rate = rate, waiting = false, at = at) }
+        val source = _state.value.party ?: return
+        sessionScope?.launch {
+            val party = _state.value.party ?: return@launch
+            if (party.id != source.id || party.media.key != source.media.key) return@launch
+            val sync = com.nuvio.app.isDesktop && party.isHost && seek && (!paused || _playback.value?.waiting == true)
+            val viewers = if (sync) PartySync.viewers(party, changingTitle = false) else emptySet()
+            if (viewers.isNotEmpty()) {
+                updateParty { it.copy(syncViewers = viewers) }
+                waitStartedAt = clock.mark()
+                publish(paused = true, positionMs = positionMs, rate = rate, waiting = true, at = at)
+            } else publish(paused = paused && !sync, positionMs = positionMs, rate = rate, waiting = false, at = at)
+        }
     }
 
     internal suspend fun confirmedMedia(id: String): PartyMedia? = withContext(dispatcher) {
@@ -260,10 +271,12 @@ object PartyRepository {
                 val party = _state.value.party?.takeIf { it.id == id } ?: return@launch
                 if (media == party.media || !party.isHost) return@launch
                 val sameContent = media.key == party.media.key
+                val viewers = if (com.nuvio.app.isDesktop && !paused && !sameContent)
+                    PartySync.viewers(party, changingTitle = true) else emptySet()
                 val next = if (sameContent) {
                     _playback.value
                 } else {
-                    nextPlayback(party, paused = paused, positionMs = positionMs, rate = 1f, waiting = false, mediaKey = media.key, at = clock.nowMs())
+                    nextPlayback(party, paused = paused || viewers.isNotEmpty(), positionMs = positionMs, rate = 1f, waiting = viewers.isNotEmpty(), mediaKey = media.key, at = clock.nowMs())
                 }
                 persistJob?.cancel()
                 repeat(2) { attempt ->
@@ -280,10 +293,10 @@ object PartyRepository {
         }
     }
 
-    fun setLocalStatus(status: PartyMemberStatus, mediaKey: String?, behindMs: Long? = null) {
+    fun setLocalStatus(status: PartyMemberStatus, mediaKey: String?, behindMs: Long? = null, readySeq: Long? = null) {
         scope.launch {
             val party = _state.value.party ?: return@launch
-            val next = PartyPresence(memberId = party.memberId, status = status, mediaKey = mediaKey, behindMs = behindMs)
+            val next = PartyPresence(memberId = party.memberId, status = status, mediaKey = mediaKey, behindMs = behindMs, readySeq = readySeq)
             if (next == localPresence) return@launch
             localPresence = next
             if (status == PartyMemberStatus.Ready) ignoredWaiting.remove(party.memberId)
@@ -354,8 +367,7 @@ object PartyRepository {
         }
         session.launch { heartbeatLoop() }
         session.launch { refineClock() }
-        // Desktop participants catch up locally after buffering or joining late.
-        if (!com.nuvio.app.isDesktop) session.launch { coordinatorLoop() }
+        session.launch { coordinatorLoop() }
         PartyChat.start(PartyChatRoom(party.id, party.memberId, party.members))
     }
 
@@ -549,7 +561,9 @@ object PartyRepository {
         val party = _state.value.party ?: return
         val changed = media.key != party.media.key
         if (changed && playback != null && playback.seq < (_playback.value?.seq ?: 0L)) return
-        updateParty { it.copy(media = media) }
+        val viewers = if (changed && playback?.waiting == true && com.nuvio.app.isDesktop)
+            PartySync.viewers(party, changingTitle = true) else emptySet()
+        updateParty { it.copy(media = media, syncViewers = if (changed) viewers else it.syncViewers) }
         if (changed) {
             friendshipProofs.value = emptyMap()
             _playback.value = playback?.takeIf { it.mediaKey == null || it.mediaKey == media.key }
@@ -594,7 +608,10 @@ object PartyRepository {
             resumedAt = clock.mark()
             if (current.waiting && !waiting) ignoredWaiting += PartySync.waitingMemberIds(party, emptySet())
         }
-        if (!waiting) waitStartedAt = null
+        if (!waiting) {
+            waitStartedAt = null
+            if (party.syncViewers.isNotEmpty()) updateParty { it.copy(syncViewers = emptySet()) }
+        }
         _playback.value = next
         runCatching { channel?.send("state", encodePlayback(next)) }
         schedulePersist()
@@ -664,6 +681,14 @@ object PartyRepository {
             }
             val playback = _playback.value ?: continue
             if (playback.mediaKey != null && playback.mediaKey != party.media.key) continue
+            if (com.nuvio.app.isDesktop) {
+                if (!party.isHost || !playback.waiting || !playback.paused) continue
+                val started = waitStartedAt ?: clock.mark().also { waitStartedAt = it }
+                if (PartySync.pendingViewers(party, playback).isEmpty() || started.elapsedNow() > 60.seconds) {
+                    publish(paused = false, positionMs = playback.positionMs, rate = playback.rate, waiting = false)
+                }
+                continue
+            }
             val waiting = PartySync.waitingMemberIds(party, ignoredWaiting)
             if (!playback.paused) {
                 val graceOver = resumedAt?.let { it.elapsedNow() > RESUME_GRACE } ?: true

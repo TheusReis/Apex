@@ -1244,7 +1244,8 @@ public:
         bool idle = flagProperty("core-idle", true);
         bool bufferingCache = flagProperty("paused-for-cache", false);
         bool fileReady = doubleProperty("duration", 0.0) > 0.0 || int64Property("track-list/count", 0) > 0;
-        return !fileReady || (idle && !paused && !eofReached) || bufferingCache;
+        return !fileReady || (idle && !paused && !eofReached) || bufferingCache ||
+            (paused && !eofReached && flagProperty("seeking", false));
     }
 
     bool isEnded() {

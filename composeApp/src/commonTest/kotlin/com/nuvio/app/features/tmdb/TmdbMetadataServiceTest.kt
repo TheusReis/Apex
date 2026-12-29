@@ -11,6 +11,19 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class TmdbMetadataServiceTest {
+    @Test fun portuguesePlaybackUsesSeriesArtworkAndEpisodeTextSeparately() {
+        val original = PlaybackText("My Wife and Kids", "english-logo", "Pilot", "Original synopsis")
+        val show = TmdbPortugueseTitle("Eu, a Patroa e as Crianças", "pt-logo", "en-logo",
+            "Sinopse da série", null, null, emptyList())
+        val episode = TmdbHomeTranslation("Piloto", "Sinopse do episódio")
+        assertEquals(PlaybackText(show.name!!, "pt-logo", "Piloto", "Sinopse do episódio"),
+            original.localized(show, episode, true))
+        assertNull(original.localized(show.copy(logo = null), episode, true).logo)
+        assertEquals(original.description, original.localized(show, null, true).description)
+        assertEquals(show.overview, original.localized(show, null, false).description)
+        assertEquals(original, original.localized(null, null, true))
+    }
+
     @Test
     fun `buildStandaloneMeta maps tmdb enrichment without addon meta`() {
         val enrichment = TmdbEnrichment(

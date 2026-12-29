@@ -30,10 +30,14 @@ internal class SharedPlaybackOpening {
     @Composable
     fun Render(openingPlayer: Boolean, showStatus: Boolean) {
         val media = launch ?: return
+        val display by com.nuvio.app.features.tmdb.rememberPlaybackText(
+            media.parentMetaId, media.parentMetaType ?: media.type, media.seasonNumber, media.episodeNumber,
+            com.nuvio.app.features.tmdb.PlaybackText(media.title, media.logo, media.episodeTitle, media.pauseDescription),
+        )
         OpeningOverlay(
             artwork = media.episodeThumbnail ?: media.background ?: media.poster,
-            logo = media.logo,
-            title = media.title,
+            logo = display.logo,
+            title = display.title,
             onBack = {}, // Back and Esc are owned by the current navigation entry.
             horizontalSafePadding = 0.dp,
             modifier = Modifier.zIndex(18f),

@@ -125,6 +125,37 @@ internal object PartySync {
     fun reportedGapMs(gapMs: Long): Long =
         ((gapMs.coerceAtLeast(0L) + BEHIND_STEP_MS / 2) / BEHIND_STEP_MS * BEHIND_STEP_MS).coerceAtLeast(BEHIND_STEP_MS)
 
+    // Freeze the viewers at the time of the seek or title change. Late arrivals catch up locally.
+    fun viewers(party: ActiveParty, changingTitle: Boolean): Set<String> {
+        if (!party.isHost || !party.connected) return emptySet()
+        return party.members.mapNotNull { member ->
+            val peer = party.presence[member.id] ?: return@mapNotNull null
+            if (member.id == party.memberId || peer.mediaKey != party.media.key) return@mapNotNull null
+            when (peer.status) {
+                PartyMemberStatus.Behind -> null
+                PartyMemberStatus.Browsing -> member.id.takeIf { changingTitle }
+                else -> member.id
+            }
+        }.toSet()
+    }
+
+    fun readySequence(playback: PartyPlayback?, key: String, positionMs: Long, playing: Boolean, loading: Boolean): Long? =
+        playback?.takeIf {
+            it.waiting && it.paused && it.mediaKey == key && !playing && !loading &&
+                abs(positionMs - it.positionMs) <= PAUSED_TOLERANCE_MS
+        }?.seq
+
+    fun pendingViewers(party: ActiveParty, playback: PartyPlayback): List<String> =
+        (party.syncViewers + party.memberId).filter { id ->
+            val peer = party.presence[id]
+            when {
+                id != party.memberId && (peer == null || party.member(id) == null) -> false
+                peer?.status == PartyMemberStatus.Behind -> false
+                else -> peer?.mediaKey != party.media.key || peer.status != PartyMemberStatus.Ready ||
+                    peer.readySeq != playback.seq
+            }
+        }
+
     fun waitingMemberIds(party: ActiveParty, ignored: Set<String>): List<String> =
         party.presence.values
             .filter { it.mediaKey == party.media.key }

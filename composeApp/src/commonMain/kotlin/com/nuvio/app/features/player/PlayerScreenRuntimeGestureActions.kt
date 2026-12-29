@@ -237,7 +237,7 @@ internal fun PlayerScreenRuntime.finishTimelineSeek(positionMs: Long) {
     finishTimelineScrub(targetMs)
     playerController?.seekTo(targetMs)
     scheduleProgressSyncAfterSeek()
-    publishPartyPlayback(positionMs = targetMs)
+    publishPartyPlayback(positionMs = targetMs, seek = true)
 }
 
 internal fun PlayerScreenRuntime.skipInterval(interval: SkipInterval) {
@@ -247,7 +247,7 @@ internal fun PlayerScreenRuntime.skipInterval(interval: SkipInterval) {
     val seekMs = if (isPartyControlLocked) ownSeekTarget(requestedMs) ?: return else requestedMs
     playerController?.seekTo(seekMs)
     scheduleProgressSyncAfterSeek()
-    publishPartyPlayback(positionMs = seekMs)
+    publishPartyPlayback(positionMs = seekMs, seek = true)
     skipIntervalDismissed = true
 }
 
@@ -297,7 +297,7 @@ private fun PlayerScreenRuntime.applySeekByControlFeedback(
     partyPositionMs: Long? = null,
 ) {
     scheduleProgressSyncAfterSeek()
-    partyPositionMs?.let { publishPartyPlayback(positionMs = it) }
+    partyPositionMs?.let { publishPartyPlayback(positionMs = it, seek = true) }
     if (revealControls) {
         controlsVisible = true
     }
@@ -347,7 +347,7 @@ private fun PlayerScreenRuntime.handleDoubleTapSeek(
         playerController?.seekTo(targetPositionMs)
     }
     scheduleProgressSyncAfterSeek()
-    publishPartyPlayback(positionMs = targetPositionMs)
+    publishPartyPlayback(positionMs = targetPositionMs, seek = true)
     showSeekFeedback(direction, nextState.amountMs)
 
     accumulatedSeekResetJob?.cancel()
@@ -480,7 +480,7 @@ internal fun PlayerScreenRuntime.rememberSurfaceGestureCallbacks(): PlayerSurfac
             lastManualSkipSeekPositions = playbackSnapshot.positionMs to targetPositionMs
             playerController?.seekTo(targetPositionMs)
             scheduleProgressSyncAfterSeek()
-            publishPartyPlayback(positionMs = targetPositionMs)
+            publishPartyPlayback(positionMs = targetPositionMs, seek = true)
         },
     )
 }

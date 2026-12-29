@@ -46,6 +46,8 @@ import com.nuvio.app.features.usenet.UsenetPlayback
 import com.nuvio.app.features.streams.StreamBehaviorHints
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamLaunchStore
+import com.nuvio.app.features.tmdb.PlaybackText
+import com.nuvio.app.features.tmdb.rememberPlaybackText
 import com.nuvio.app.features.streams.StreamLinkCacheRepository
 import com.nuvio.app.features.streams.StreamsRepository
 import com.nuvio.app.features.streams.StreamsScreen
@@ -102,7 +104,12 @@ internal fun StreamDestination(
         if (navController.currentRoute == route) launch.followingPartyId?.let(PartyRepository::stopWatching)
         popRoute()
     }
-    val pauseDescription = launch.pauseDescription
+    val display by rememberPlaybackText(
+        launch.parentMetaId, launch.parentMetaType ?: launch.type, launch.seasonNumber, launch.episodeNumber,
+        PlaybackText(launch.title, launch.logo, launch.episodeTitle, launch.pauseDescription),
+    )
+    val displayLaunch = launch.copy(title = display.title, logo = display.logo,
+        episodeTitle = display.episodeTitle, pauseDescription = display.description)
     val unableToPlayStream = stringResource(Res.string.player_error_unable_to_play_stream)
     val streamRouteScope = rememberCoroutineScope()
     var autoPlayNavigationStarted by remember(route.launchId) { mutableStateOf(false) }
@@ -230,22 +237,22 @@ internal fun StreamDestination(
         }
         val playerLaunch = PlayerLaunch(
             profileId = launch.profileId,
-            title = launch.title,
+            title = display.title,
             sourceUrl = sentinelUrl,
             sourceHeaders = emptyMap(),
             sourceResponseHeaders = emptyMap(),
             streamType = stream.streamType,
-            logo = launch.logo,
+            logo = display.logo,
             poster = launch.poster,
             background = launch.background,
             seasonNumber = launch.seasonNumber,
             episodeNumber = launch.episodeNumber,
-            episodeTitle = launch.episodeTitle,
+            episodeTitle = display.episodeTitle,
             episodeThumbnail = launch.episodeThumbnail,
             streamTitle = stream.streamLabel,
             streamSubtitle = stream.streamSubtitle,
             bingeGroup = stream.behaviorHints.bingeGroup,
-            pauseDescription = pauseDescription,
+            pauseDescription = display.description,
             providerName = stream.addonName,
             providerAddonId = stream.addonId,
             contentType = launch.type,
@@ -356,23 +363,23 @@ internal fun StreamDestination(
                 UsenetPlayback.rememberForReuse(cacheKey, restored, resolveLaunchContentLanguage(cached.contentLanguage))
                 val playerLaunch = PlayerLaunch(
                     profileId = launch.profileId,
-                    title = launch.title,
+                    title = display.title,
                     sourceUrl = sourceUrl,
                     sourceHeaders = emptyMap(),
                     sourceResponseHeaders = emptyMap(),
                     externalSubtitles = prepared.externalSubtitles,
                     streamType = prepared.streamType,
-                    logo = launch.logo,
+                    logo = display.logo,
                     poster = launch.poster,
                     background = launch.background,
                     seasonNumber = launch.seasonNumber,
                     episodeNumber = launch.episodeNumber,
-                    episodeTitle = launch.episodeTitle,
+                    episodeTitle = display.episodeTitle,
                     episodeThumbnail = launch.episodeThumbnail,
                     streamTitle = prepared.streamLabel,
                     streamSubtitle = prepared.streamSubtitle,
                     bingeGroup = prepared.behaviorHints.bingeGroup,
-                    pauseDescription = pauseDescription,
+                    pauseDescription = display.description,
                     providerName = prepared.addonName,
                     providerAddonId = prepared.addonId,
                     contentType = launch.type,
@@ -434,23 +441,23 @@ internal fun StreamDestination(
             }
             val playerLaunch = PlayerLaunch(
                 profileId = launch.profileId,
-                title = launch.title,
+                title = display.title,
                 sourceUrl = cached.url,
                 sourceHeaders = sanitizePlaybackHeaders(cached.requestHeaders),
                 sourceResponseHeaders = sanitizePlaybackResponseHeaders(cached.responseHeaders),
                 externalSubtitles = emptyList(),
                 streamType = cached.streamType,
-                logo = launch.logo,
+                logo = display.logo,
                 poster = launch.poster,
                 background = launch.background,
                 seasonNumber = launch.seasonNumber,
                 episodeNumber = launch.episodeNumber,
-                episodeTitle = launch.episodeTitle,
+                episodeTitle = display.episodeTitle,
                 episodeThumbnail = launch.episodeThumbnail,
                 streamTitle = cached.streamName,
                 streamSubtitle = cached.streamDescription,
                 bingeGroup = cached.bingeGroup,
-                pauseDescription = pauseDescription,
+                pauseDescription = display.description,
                 providerName = cached.addonName,
                 providerAddonId = cached.addonId,
                 contentType = launch.type,
@@ -525,7 +532,7 @@ internal fun StreamDestination(
     SideEffect {
         onLandscapeLoadingChanged(useLandscapeLoading)
         if (isRouteActive && sharedOpening != null) {
-            sharedOpening.launch = launch.takeIf { showLoadingScreen && !launch.manualSelection }
+            sharedOpening.launch = displayLaunch.takeIf { showLoadingScreen && !launch.manualSelection }
         }
     }
     val renderLocalLoading = sharedOpening == null || launch.manualSelection
@@ -702,23 +709,23 @@ internal fun StreamDestination(
         }
         val playerLaunch = PlayerLaunch(
             profileId = launch.profileId,
-            title = launch.title,
+            title = display.title,
             sourceUrl = sourceUrl,
             sourceHeaders = sanitizePlaybackHeaders(stream.behaviorHints.proxyHeaders?.request),
             sourceResponseHeaders = sanitizePlaybackResponseHeaders(stream.behaviorHints.proxyHeaders?.response),
             externalSubtitles = stream.externalSubtitles,
             streamType = stream.streamType,
-            logo = launch.logo,
+            logo = display.logo,
             poster = launch.poster,
             background = launch.background,
             seasonNumber = launch.seasonNumber,
             episodeNumber = launch.episodeNumber,
-            episodeTitle = launch.episodeTitle,
+            episodeTitle = display.episodeTitle,
             episodeThumbnail = launch.episodeThumbnail,
             streamTitle = stream.streamLabel,
             streamSubtitle = stream.streamSubtitle,
             bingeGroup = stream.behaviorHints.bingeGroup,
-            pauseDescription = pauseDescription,
+            pauseDescription = display.description,
             providerName = stream.addonName,
             providerAddonId = stream.addonId,
             contentType = launch.type,
@@ -754,7 +761,7 @@ internal fun StreamDestination(
         if (showLoadingScreen && !renderLocalLoading) return
         if (showLoadingScreen) {
             StreamLoadingScreen(
-                launch = launch,
+                launch = displayLaunch,
                 state = StreamsUiState(),
                 showStatus = playerSettings.showPlayerLoadingStatus,
                 resolvingDebridStream = false,
@@ -975,23 +982,23 @@ internal fun StreamDestination(
         }
         val playerLaunch = PlayerLaunch(
             profileId = launch.profileId,
-            title = launch.title,
+            title = display.title,
             sourceUrl = sourceUrl,
             sourceHeaders = sanitizePlaybackHeaders(stream.behaviorHints.proxyHeaders?.request),
             sourceResponseHeaders = sanitizePlaybackResponseHeaders(stream.behaviorHints.proxyHeaders?.response),
             externalSubtitles = stream.externalSubtitles,
             streamType = stream.streamType,
-            logo = launch.logo,
+            logo = display.logo,
             poster = launch.poster,
             background = launch.background,
             seasonNumber = launch.seasonNumber,
             episodeNumber = launch.episodeNumber,
-            episodeTitle = launch.episodeTitle,
+            episodeTitle = display.episodeTitle,
             episodeThumbnail = launch.episodeThumbnail,
             streamTitle = stream.streamLabel,
             streamSubtitle = stream.streamSubtitle,
             bingeGroup = stream.behaviorHints.bingeGroup,
-            pauseDescription = pauseDescription,
+            pauseDescription = display.description,
             providerName = stream.addonName,
             providerAddonId = stream.addonId,
             contentType = launch.type,
@@ -1064,13 +1071,13 @@ internal fun StreamDestination(
                 videoId = effectiveVideoId,
                 parentMetaId = launch.parentMetaId ?: effectiveVideoId,
                 parentMetaType = launch.parentMetaType ?: launch.type,
-                title = launch.title,
-                logo = launch.logo,
+                title = display.title,
+                logo = display.logo,
                 poster = launch.poster,
                 background = launch.background,
                 seasonNumber = launch.seasonNumber,
                 episodeNumber = launch.episodeNumber,
-                episodeTitle = launch.episodeTitle,
+                episodeTitle = display.episodeTitle,
                 episodeThumbnail = launch.episodeThumbnail,
                 resumePositionMs = launch.resumePositionMs,
                 resumeProgressFraction = launch.resumeProgressFraction,
@@ -1123,7 +1130,7 @@ internal fun StreamDestination(
         }
         if (showLoadingScreen && renderLocalLoading) {
             StreamLoadingScreen(
-                launch = launch,
+                launch = displayLaunch,
                 state = streamsUiState.takeIf { it.requestToken == expectedStreamsRequestToken } ?: StreamsUiState(),
                 showStatus = playerSettings.showPlayerLoadingStatus,
                 resolvingDebridStream = resolvingDebridStream,

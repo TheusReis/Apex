@@ -22,6 +22,9 @@ private data class ContinueWatchingTitleKey(val type: String, val id: String, va
 
 private val continueWatchingTitles = linkedMapOf<ContinueWatchingTitleKey, String>()
 
+internal fun cachedContinueWatchingTitle(type: String, id: String): String? =
+    continueWatchingTitles[ContinueWatchingTitleKey(type, id)]
+
 private fun cacheContinueWatchingTitle(key: ContinueWatchingTitleKey, title: String) {
     continueWatchingTitles[key] = title
     if (continueWatchingTitles.size > 96) continueWatchingTitles.remove(continueWatchingTitles.keys.first())

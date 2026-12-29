@@ -9,6 +9,44 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 
 class PartySyncTest {
+    @Test fun seekWaitsForTheCurrentPositionAndNotLateJoiners() {
+        val host = party("a", "a", listOf("a", "b"))
+        val key = host.media.key
+        val ready = PartyPresence("a", PartyMemberStatus.Ready, key, readySeq = 9)
+        val other = ready.copy(memberId = "b", readySeq = 8)
+        val before = host.copy(presence = mapOf("a" to ready, "b" to other))
+        val members = PartySync.viewers(before, changingTitle = false)
+        assertEquals(setOf("b"), members)
+        val wait = playback(seq = 9, waiting = true, paused = true).copy(mediaKey = key)
+        val during = before.copy(syncViewers = members, presence = before.presence +
+            ("c" to PartyPresence("c", PartyMemberStatus.Loading, key)))
+        assertEquals(listOf("b"), PartySync.pendingViewers(during, wait))
+        assertEquals(null, PartySync.readySequence(wait, key, 10_000, false, true))
+        assertEquals(null, PartySync.readySequence(wait, key, 40_000, false, false))
+        assertEquals(null, PartySync.readySequence(wait, key, 10_000, true, false))
+        assertEquals(null, PartySync.readySequence(wait, "wrong", 10_000, false, false))
+        val ack = PartySync.readySequence(wait, key, 10_000, false, false)
+        assertEquals(9L, ack)
+        assertTrue(PartySync.pendingViewers(during.copy(presence = during.presence +
+            ("b" to other.copy(readySeq = ack))), wait).isEmpty())
+        assertTrue(PartySync.pendingViewers(during.copy(presence = during.presence - "b"), wait).isEmpty())
+    }
+
+    @Test fun newTitleWaitsForViewerAtEndButNotSomeoneInTheCatalog() {
+        val host = party("a", "a", listOf("a", "b", "c"))
+        val finished = host.copy(presence = mapOf(
+            "b" to PartyPresence("b", PartyMemberStatus.Browsing, host.media.key),
+            "c" to PartyPresence("c", PartyMemberStatus.Browsing, null)))
+        assertTrue(PartySync.viewers(finished, changingTitle = false).isEmpty())
+        assertEquals(setOf("b"), PartySync.viewers(finished, changingTitle = true))
+        assertTrue(PartySync.viewers(finished.copy(memberId = "c"), changingTitle = true).isEmpty())
+        val next = finished.copy(media = PartyMedia("series", "tt2", "series", season = 1, episode = 2),
+            syncViewers = setOf("b"), presence = finished.presence +
+                ("a" to PartyPresence("a", PartyMemberStatus.Ready, "old", readySeq = 3)))
+        val wait = playback(seq = 3, waiting = true, paused = true).copy(mediaKey = next.media.key)
+        assertEquals(setOf("a", "b"), PartySync.pendingViewers(next, wait).toSet())
+    }
+
     @Test fun guestWaitsAtEndOrWhileHostBrowsesThenFollowsNewTitle() {
         val active = party("b", "a", listOf("a", "b"))
         val browsing = active.copy(presence = mapOf("a" to PartyPresence("a", PartyMemberStatus.Browsing)))

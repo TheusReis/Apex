@@ -1202,7 +1202,7 @@ object TmdbMetadataService {
         val regionData = if (mediaType == "tv") "content_ratings" else "release_dates"
         val details = fetch<TmdbDetailsResponse>(path, mapOf(
             "language" to "pt-BR",
-            "append_to_response" to "$regionData,images",
+            "append_to_response" to "$regionData,images,translations",
             "include_image_language" to tmdbImageLanguages("pt-BR"),
         )) ?: return null
         val certification = if (mediaType == "tv") {
@@ -1212,13 +1212,17 @@ object TmdbMetadataService {
                 ?.releaseDates.orEmpty().firstNotNullOfOrNull { it.certification.brazilianRating() }
         }
         val logos = details.images?.logos.orEmpty()
+        val translations = details.translations?.translations.orEmpty().filter { it.language == "pt" }
+            .sortedByDescending { it.country == "BR" }
         val portugueseLogo = logos.filter { it.iso6391 == "pt" }.selectBestLocalizedImagePath("pt-BR")
         val fallbackLogo = logos.selectBestLocalizedImagePath("pt-BR")
         return TmdbPortugueseTitle(
-            name = (details.title ?: details.name)?.trim()?.takeIf(String::isNotBlank),
+            name = translations.firstNotNullOfOrNull { it.data.displayTitle() }
+                ?: (details.title ?: details.name)?.trim()?.takeIf(String::isNotBlank),
             logo = buildImageUrl(portugueseLogo, "w500"),
             fallbackLogo = buildImageUrl(fallbackLogo, "w500"),
-            overview = details.overview?.trim()?.takeIf(String::isNotBlank),
+            overview = translations.firstNotNullOfOrNull { it.data.overview?.trim()?.takeIf(String::isNotEmpty) }
+                ?: details.overview?.trim()?.takeIf(String::isNotBlank),
             certification = certification,
             runtimeMinutes = details.runtime?.takeIf { it > 0 } ?: details.episodeRunTime.firstOrNull { it > 0 },
             genres = details.genres.mapNotNull { it.name?.trim()?.takeIf(String::isNotBlank)?.let(::portugueseGenre) },
@@ -1972,6 +1976,7 @@ private data class Quadruple<A, B, C, D>(
 
 @Serializable
 private data class TmdbDetailsResponse(
+    val translations: TmdbHomeTranslationsResponse? = null,
     @SerialName("original_title") val originalTitle: String? = null,
     @SerialName("original_name") val originalName: String? = null,
     val title: String? = null,
@@ -2243,7 +2248,8 @@ internal data class TmdbPortugueseTitle(
     val runtimeMinutes: Int?,
     val genres: List<String>,
 ) {
-    fun localizedLogo(originalLogo: String?): String? = logo ?: originalLogo?.takeIf(String::isNotBlank) ?: fallbackLogo
+    fun localizedLogo(originalLogo: String?): String? =
+        logo ?: if (!name.isNullOrBlank()) null else originalLogo?.takeIf(String::isNotBlank) ?: fallbackLogo
 }
 
 private fun String?.brazilianRating(): String? = when (val label = this?.trim()?.uppercase()?.removeSuffix("+")) {

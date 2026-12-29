@@ -247,9 +247,10 @@ internal fun PlayerScreenRuntime.currentPlaybackPositionMs(): Long {
 internal fun PlayerScreenRuntime.publishPartyPlayback(
     positionMs: Long = currentPlaybackPositionMs(),
     rate: Float = partyBaseRate(),
+    seek: Boolean = false,
 ) {
     if (waitingForHost || !isPartySynced) return
-    PartyRepository.publishPlayback(paused = !shouldPlay, positionMs = positionMs, rate = rate)
+    PartyRepository.publishPlayback(paused = !shouldPlay, positionMs = positionMs, rate = rate, seek = seek)
 }
 
 internal fun PlayerScreenRuntime.startParty(groupId: String? = null) {
@@ -373,7 +374,7 @@ internal fun PlayerScreenRuntime.BindPartyEffects() {
                 if (targetMs != null) {
                     playerController?.seekTo(targetMs)
                     scheduleProgressSyncAfterSeek()
-                    publishPartyPlayback(positionMs = targetMs)
+                    publishPartyPlayback(positionMs = targetMs, seek = true)
                 }
                 return true
             }
@@ -430,6 +431,7 @@ internal fun PlayerScreenRuntime.BindPartyEffects() {
         var lastCorrection: TimeMark? = null
         var lastSeq: Pair<Long, String?>? = null
         var lastStatus: Triple<PartyMemberStatus, String, Long?>? = null
+        var lastReadySeq: Long? = null
         var wasInBackground = false
         var publishedInitial = false
         var seekLeadMs = 0L
@@ -465,9 +467,14 @@ internal fun PlayerScreenRuntime.BindPartyEffects() {
                 partyKey,
                 behindGap?.takeIf { status == PartyMemberStatus.Behind }?.let(PartySync::reportedGapMs),
             )
-            if (reportedStatus != lastStatus) {
+            val sync = PartyRepository.playback.value
+            val readySeq = if (isDesktop && status == PartyMemberStatus.Ready && sync != null &&
+                lastSeq == (sync.seq to sync.memberId) && playerController != null && !isScrubbingTimeline
+            ) PartySync.readySequence(sync, partyKey, snapshot.positionMs, snapshot.isPlaying, snapshot.isLoading) else null
+            if (reportedStatus != lastStatus || readySeq != lastReadySeq) {
                 lastStatus = reportedStatus
-                PartyRepository.setLocalStatus(status, partyKey, reportedStatus.third)
+                lastReadySeq = readySeq
+                PartyRepository.setLocalStatus(status, partyKey, reportedStatus.third, readySeq)
             }
 
             if (waitingForHost && !party.isHost) {
@@ -682,7 +689,7 @@ internal fun rememberPartyNotice(): PartyNotice? {
 }
 
 internal fun PlayerScreenRuntime.partyPillPinned(party: ActiveParty, playback: PartyPlayback?, notice: PartyNotice?): Boolean =
-    party.waitingNames(playback).isNotEmpty() || !party.connected || notice != null || (partyBehind && !shouldPlay)
+    playback?.waiting == true || !party.connected || notice != null || (partyBehind && !shouldPlay)
 
 @Composable
 internal fun PlayerScreenRuntime.partyPillMessage(party: ActiveParty, playback: PartyPlayback?, notice: PartyNotice?): String? {
@@ -708,7 +715,9 @@ private fun PartyNotice.text(): String = when (action) {
 
 private fun ActiveParty.waitingNames(playback: PartyPlayback?): List<String> {
     if (playback?.paused != true || !playback.waiting) return emptyList()
-    return PartySync.waitingMemberIds(this, emptySet())
+    val pending = if (isDesktop && isHost) PartySync.pendingViewers(this, playback)
+        else PartySync.waitingMemberIds(this, emptySet())
+    return pending
         .filter { it != memberId }
         .mapNotNull { id -> member(id)?.displayName }
 }
