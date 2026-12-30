@@ -672,6 +672,7 @@ fun NuvioPosterCard(
                 // Compose focus is used on Compose-driven routes (details rails), where the spatial
                 // engine defers navigation. The border must be applied *before* the clickable so it
                 // can observe the focus target that clickable creates.
+                .tvFocusAboveHints(com.nuvio.app.controller.TvFullHintInset)
                 .nuvioFocusBorder(cardShape)
                 // The engine's focus ring is drawn by posterCardClickable and must sit outside the
                 // clip so the rounded card clip cannot cut it away.

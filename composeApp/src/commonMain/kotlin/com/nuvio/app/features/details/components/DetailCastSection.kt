@@ -201,6 +201,7 @@ private fun CastItem(
             modifier = Modifier
                 .then(avatarSharedElementModifier)
                 .size(sizing.avatarSize)
+                .nuvioFocusBorder(CircleShape, focused)
                 .clip(CircleShape)
                 .background(
                     color = MaterialTheme.colorScheme.surfaceVariant,
@@ -209,8 +210,7 @@ private fun CastItem(
                 .nuvioCardDepth(
                     shape = CircleShape,
                     surface = NuvioCardDepthSurface.Cast,
-                )
-                .nuvioFocusBorder(CircleShape, focused),
+                ),
             contentAlignment = Alignment.Center,
         ) {
             if (person.photo != null) {

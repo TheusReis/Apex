@@ -61,7 +61,7 @@ private val KeyFill = Color(0xFFE0E1E4)
 private val KeyInk = Color(0xFF292B31)
 internal val TvControllerHintSafeArea = 12.dp
 // One row of hints, its bottom offset and clearance for the poster outline.
-internal val TvLibraryHintInset = 56.dp
+internal val TvFullHintInset = 56.dp
 
 /**
  * Contextual controls for the active gamepad, anchored to the bottom right.

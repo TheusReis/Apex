@@ -15,6 +15,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import com.nuvio.app.core.ui.nuvioFocusBorder
+import com.nuvio.app.core.ui.tvFocusAboveHints
+import com.nuvio.app.core.ui.tvFocusGroup
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
@@ -61,6 +64,9 @@ fun DetailCommentsSection(
     horizontalScrollPadding: Dp = 0.dp,
 ) {
     val listState = rememberLazyListState()
+    val edge = if (com.nuvio.app.LocalDesktopTvMode.current?.enabled == true) {
+        maxOf(horizontalScrollPadding, com.nuvio.app.core.ui.TvFocusGutter)
+    } else horizontalScrollPadding
 
     LaunchedEffect(listState, comments.size, canLoadMore, isLoadingMore, isLoading, error) {
         if (isLoading || !error.isNullOrBlank()) return@LaunchedEffect
@@ -130,10 +136,11 @@ fun DetailCommentsSection(
                 LazyRow(
                     state = listState,
                     modifier = Modifier
-                        .nuvioHorizontalScrollBleed(horizontalScrollPadding)
+                        .tvFocusGroup(horizontal = true)
+                        .nuvioHorizontalScrollBleed(edge)
                         .fillMaxWidth()
                         .nuvioDesktopDragScroll(listState),
-                    contentPadding = PaddingValues(horizontal = horizontalScrollPadding),
+                    contentPadding = PaddingValues(horizontal = edge),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(
@@ -197,6 +204,8 @@ private fun CommentCard(
             modifier = modifier
                 .width(cardWidth)
                 .height(cardHeight)
+                .tvFocusAboveHints(com.nuvio.app.controller.TvFullHintInset)
+                .nuvioFocusBorder(RoundedCornerShape(16.dp))
                 .clickable(onClick = onClick),
             shape = RoundedCornerShape(16.dp),
             color = if (isAmoled) Color(0xFF121212) else colorScheme.surfaceVariant.copy(alpha = 0.9f),

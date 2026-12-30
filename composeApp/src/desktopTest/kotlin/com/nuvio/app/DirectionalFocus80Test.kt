@@ -22,7 +22,7 @@ import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.core.ui.TvPad
 import com.nuvio.app.core.ui.parallelFocusOutline
 import com.nuvio.app.features.search.*
-import com.nuvio.app.features.cinema.CinemaState
+import com.nuvio.app.features.cinema.*
 import com.nuvio.app.features.cinema.TrophyRoomContent
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -164,6 +164,137 @@ class DirectionalFocus80Test {
         checkEdges("group_resume", "Retomar")
     }
 
+    @Test fun dockMicrophoneAndDiscoverPoster() {
+        val movie = com.nuvio.app.features.home.MetaPreview("1", "movie", "Duna")
+        surface {
+            Column {
+                Box(Modifier.padding(10.dp)) {
+                    TvSearchInput(remember { DockSearchState(mutableStateOf("")) }, 250.dp, 1f,
+                        Color.White, Color.Gray, Color.White, 0)
+                }
+                CompositionLocalProvider(com.nuvio.app.core.ui.LocalInlinePosterHighlight provides true) {
+                    TvSearchWorkspace("", rememberLazyListState(), SearchUiState(),
+                        DiscoverUiState(items = listOf(movie)), false, true,
+                        com.nuvio.app.core.network.NetworkCondition.Unknown, emptySet(), emptySet(),
+                        null, {}, {}, {}, null, recent = listOf("Duna"))
+                }
+            }
+        }
+        ui.runOnIdle { assertTrue(ControllerFocusEngine.requestFocus(DockSearchVoiceId)) }
+        ui.waitForIdle()
+        capture("voice")
+        val voice = ui.onNodeWithTag("screen").captureToImage().toPixelMap()
+        assertTrue((12..17).any { voice[243,it].red > .8f })
+        assertTrue((253..257).any { voice[it,26].red > .8f })
+        ui.runOnIdle { assertTrue(ControllerFocusEngine.requestFocus("search_card_movie:1")) }
+        ui.waitForIdle()
+        capture("discover")
+        val grid = ui.onNodeWithTag("screen").captureToImage().toPixelMap()
+        val firstEdge = (145..220).firstOrNull { grid[95,it].red > .8f }
+        assertNotNull(firstEdge, "Missing top edge on the zoomed poster")
+    }
+
+    @Test fun detailSectionsHaveVisibleFocus() {
+        surface {
+            Column(Modifier.padding(24.dp)) {
+                DetailCastSection(listOf(MetaPerson("Ana")), onCastClick = { _, _ -> })
+                DetailCommentsSection(listOf(com.nuvio.app.features.trakt.TraktCommentReview(1L, "Bia", comment = "Excelente")),
+                    false, false, false, null, {}, {}, {})
+            }
+        }
+        for (name in listOf("Ana", "Bia")) {
+            val target = ui.onNodeWithText(name)
+            target.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus)
+            ui.waitForIdle()
+            target.assertIsFocused()
+            capture(name)
+            if (name == "Ana") {
+                val photo = ui.onNodeWithTag("screen").captureToImage().toPixelMap()
+                assertTrue((40..47).any { photo[it,110].red > .8f })
+            } else {
+                val box = target.fetchSemanticsNode().boundsInRoot
+                val pixels = ui.onNodeWithTag("screen").captureToImage().toPixelMap()
+                assertTrue((1..6).any { pixels[box.left.toInt()-it, box.center.y.toInt()].red > .8f })
+            }
+        }
+    }
+
+    @Test fun trailerFilterKeepsLeftEdge() {
+        surface {
+            Box(Modifier.padding(24.dp)) {
+                DetailTrailersSection(listOf(MetaTrailer("1", "", "Intro", "YouTube"),
+                    MetaTrailer("2", "", "Spoiler", "YouTube", type = "Teaser")), onTrailerClick = {})
+            }
+        }
+        val tab = ui.onNode(hasText("Trailer (1)") and hasClickAction())
+        tab.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus)
+        ui.waitForIdle()
+        capture("filter")
+        tab.assertIsFocused()
+        val box = tab.fetchSemanticsNode().boundsInRoot
+        val pixels = ui.onNodeWithTag("screen").captureToImage().toPixelMap()
+        assertTrue((1..6).any { pixels[box.left.toInt()-it, box.center.y.toInt()].red > .8f })
+    }
+
+    @Test fun bottomDetailPosterClearsHints() {
+        surface {
+            androidx.compose.foundation.lazy.LazyColumn {
+                item { Spacer(Modifier.height(400.dp)) }
+                item { DetailPosterRailSection("Similar", listOf(com.nuvio.app.features.home.MetaPreview("1", "movie", "Duna")),
+                    emptySet(), horizontalScrollPadding = 24.dp, modifier = Modifier.padding(horizontal = 24.dp),
+                    onPosterClick = {}) }
+                item { Spacer(Modifier.height(56.dp)) }
+            }
+        }
+        val poster = ui.onAllNodes(hasClickAction())[0]
+        poster.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus)
+        ui.waitForIdle()
+        capture("bottom")
+        poster.assertIsFocused()
+        assertTrue(poster.fetchSemanticsNode().boundsInRoot.bottom <= 490f)
+    }
+
+    @Test fun focusedProfileKeepsBadgeAboveRing() {
+        val profile = com.nuvio.app.features.profiles.NuvioProfile(name = "Ana", pinEnabled = true)
+        var editing by mutableStateOf(false)
+        ControllerFocusEngine.deferNavigationToCompose = true
+        surface {
+            com.nuvio.app.features.profiles.TvProfilePicker(listOf(profile), editing, true, false,
+                onProfileClick = {}, onAdd = {}, onManage = {}, onBack = null)
+        }
+        for (edit in listOf(false, true)) {
+            ui.runOnIdle { editing = edit }
+            ui.waitForIdle()
+            ui.onNodeWithTag("tv_picker_profile_1").assertIsFocused()
+            val icon = ui.onNodeWithContentDescription(if (edit) "Edit" else "PIN required", useUnmergedTree = true)
+            icon.assertIsDisplayed()
+            capture(if (edit) "edit-avatar" else "pin")
+        }
+    }
+
+    @Test fun seriesFocusStopsAtSeasonsBeforeEpisodes() {
+        fun episode(s: Int, e: Int) = CinemaFilm(episodeCode(s, e)!!, "Show $s-$e", "2001-01-01")
+        val show = FranchiseProgress(10, "Example", emptyList(),
+            (1..2).flatMap { s -> (1..8).map { episode(s, it) } }, series = CinemaSeries("series", "tt123", "Show"))
+        surface { CinemaCollectionContent(show, {}, {}) }
+        ui.mainClock.autoAdvance = false
+        val engine = ControllerFocusEngine
+        fun send(event: ControllerEvent, id: String) {
+            ui.runOnIdle { assertTrue(engine.handleEvent(event)) }
+            ui.mainClock.advanceTimeBy(500)
+            ui.waitForIdle()
+            assertEquals(id, engine.focusedNodeId.value)
+        }
+        ui.runOnIdle { assertTrue(engine.requestFocus("collection_next_10")) }
+        send(ControllerEvent.Navigate(ControllerDirection.Down), "collection_10_season_1")
+        send(ControllerEvent.Navigate(ControllerDirection.Right), "collection_10_season_2")
+        send(ControllerEvent.ButtonPressed(XboxButton.A), "collection_10_season_2")
+        ui.onNodeWithTag("collection_rail_season_2").assertExists()
+        capture("collection-season")
+        send(ControllerEvent.Navigate(ControllerDirection.Down), "collection_10_film_${episodeCode(2,1)}")
+        send(ControllerEvent.Navigate(ControllerDirection.Up), "collection_10_season_2")
+    }
+
     @Test fun trophyFiltersHaveTopAndLeftClearance() {
         surface { TrophyRoomContent(CinemaState(), {}, {}, {}, showBack = false) }
         val label = ui.onNode(hasText("Movies  0") and hasClickAction())
@@ -207,7 +338,7 @@ class DirectionalFocus80Test {
             surface {
                 Box(Modifier.fillMaxSize()) {
                     androidx.compose.foundation.lazy.LazyColumn(
-                        Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = TvLibraryHintInset),
+                        Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = TvFullHintInset),
                     ) {
                         items(5) { index ->
                             Box(Modifier.fillMaxWidth().height(106.dp).padding(horizontal = 20.dp, vertical = 6.dp)

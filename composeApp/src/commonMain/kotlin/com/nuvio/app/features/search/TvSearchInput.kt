@@ -278,7 +278,7 @@ internal fun TvSearchInput(
             Box(
                 Modifier.size(27.dp * scale)
                     .controllerFocusable(DockSearchClearId, zone = ControllerFocusZone.Navigation,
-                        groupKey = "top_nav", shape = shape, selectLabel = label, onSelect = clear)
+                        groupKey = "top_nav", shape = shape, focusInside = true, selectLabel = label, onSelect = clear)
                     .clip(shape)
                     .semantics { contentDescription = label }
                     .clickable(onClick = clear),
@@ -291,7 +291,7 @@ internal fun TvSearchInput(
             Box(
                 Modifier.size(29.dp * scale)
                     .controllerFocusable(DockSearchVoiceId, zone = ControllerFocusZone.Navigation,
-                        groupKey = "top_nav", shape = shape, selectLabel = voiceLabel, onSelect = toggleVoice)
+                        groupKey = "top_nav", shape = shape, focusInside = true, selectLabel = voiceLabel, onSelect = toggleVoice)
                     .clip(shape)
                     .clickable(role = Role.Button, onClick = toggleVoice)
                     .semantics { contentDescription = voiceLabel },

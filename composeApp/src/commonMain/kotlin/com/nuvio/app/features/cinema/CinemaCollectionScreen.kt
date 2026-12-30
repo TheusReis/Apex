@@ -248,6 +248,9 @@ internal fun CinemaCollectionContent(item: FranchiseProgress, onBack: () -> Unit
                         Row(Modifier.controllerFocusable(
                             id = "collection_next_${item.id}", shape = CircleShape, selectLabel = action,
                             isDefaultFocus = true, onFocused = { previewId = null }, onSelect = open,
+                            onMoveDown = {
+                                seasonNumbers.size > 1 && ControllerFocusEngine.requestFocus("collection_${item.id}_season_$activeSeason", triggerScroll = false)
+                            },
                         ).clip(CircleShape).background(if (platinum) ice else colors.textPrimary)
                             .clickable(onClick = open).padding(horizontal = 18.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -295,30 +298,35 @@ internal fun FilmRail(
     val colors = MaterialTheme.nuvio.colors
     fun focusId(film: CinemaFilm) = "collection_${item.id}_film_${film.id}"
     val stepPx = with(LocalDensity.current) { (width + 16.dp).toPx() }
-    fun page(direction: Int) {
-        val count = (state.layoutInfo.viewportSize.width / stepPx).toInt().coerceAtLeast(2) - 1
-        scope.launch { state.animateScrollBy(direction * count * stepPx) }
-    }
+    fun seasonId(number: Int) = "collection_${item.id}_season_$number"
+    val railGroup = "collection_films_${item.id}$suffix"
     Column {
         Row(Modifier.fillMaxWidth().padding(horizontal = inset).heightIn(min = 36.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (season != null && seasonNumbers.size > 1) {
                 Box(Modifier.weight(1f)) {
-                    SeasonTabs(seasonNumbers, season, onSeasonSelected)
+                    SeasonTabs(seasonNumbers, season, onSeasonSelected) { tabs, number, shape ->
+                        fun moveTab(step: Int): Boolean {
+                            val index = seasonNumbers.indexOf(number) + step
+                            val next = seasonNumbers.getOrNull(index) ?: return true
+                            return ControllerFocusEngine.navigateLazyRowIndex(
+                                tabs, index, seasonNumbers.size, step > 0, scope, seasonId(next),
+                            )
+                        }
+                        Modifier.controllerFocusable(
+                            id = seasonId(number), groupKey = "collection_seasons_${item.id}", shape = shape,
+                            onMoveLeft = { moveTab(-1) }, onMoveRight = { moveTab(1) },
+                            onMoveUp = { ControllerFocusEngine.requestFocus("collection_next_${item.id}") },
+                            onMoveDown = { ControllerFocusEngine.focusFirstInGroup(railGroup) },
+                            onSelect = { onSeasonSelected(number) },
+                        )
+                    }
                 }
             } else {
                 Text(if (season == null) stringResource(Res.string.cinema_films)
                     else stringResource(Res.string.episodes_season, season),
                     Modifier.weight(1f), color = colors.textPrimary, style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold)
-            }
-            if (state.canScrollBackward || state.canScrollForward) {
-                ProfileAction("rail_previous$suffix", htpcText("Anteriores", "Previous"), Modifier.testTag("rail_previous$suffix"),
-                    icon = Icons.AutoMirrored.Filled.ArrowBack, iconOnly = true, enabled = state.canScrollBackward,
-                    background = ProfileActionBackground.Subtle) { page(-1) }
-                ProfileAction("rail_next$suffix", htpcText("Próximos", "Next"), Modifier.testTag("rail_next$suffix"),
-                    icon = Icons.AutoMirrored.Filled.ArrowForward, iconOnly = true, enabled = state.canScrollForward,
-                    background = ProfileActionBackground.Subtle) { page(1) }
             }
         }
         ProvideControllerRowLazyListState(state) {
@@ -351,7 +359,8 @@ internal fun FilmRail(
                     val shape = RoundedCornerShape(14.dp)
                     Column(Modifier.width(width), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Box(Modifier.fillMaxWidth().aspectRatio(if (episode) 16f / 9f else 2f / 3f).controllerFocusable(
-                            id = focusId(film), groupKey = "collection_films_${item.id}$suffix", posterFocus = true,
+                            id = focusId(film), groupKey = railGroup, posterFocus = true,
+                            onMoveUp = { season != null && seasonNumbers.size > 1 && ControllerFocusEngine.requestFocus(seasonId(season), triggerScroll = false) },
                             focusScale = 1.04f, selectLabel = film.title, shape = shape,
                             onMoveLeft = { move(-1) }, onMoveRight = { move(1) },
                             onFocused = { onFocus(film) }, onSelect = open,

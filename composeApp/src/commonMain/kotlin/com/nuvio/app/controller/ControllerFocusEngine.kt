@@ -2854,7 +2854,7 @@ fun Modifier.controllerFocusable(
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
     val libraryInset = if (isFocused && htpc && effectiveZone == ControllerFocusZone.Content &&
         ControllerManager.screenContext.value.screenType == ControllerScreenType.Library
-    ) TvLibraryHintInset else 0.dp
+    ) TvFullHintInset else 0.dp
     val focusBottomInsetPx = with(androidx.compose.ui.platform.LocalDensity.current) {
         maxOf(focusBottomInset, libraryInset).toPx()
     }

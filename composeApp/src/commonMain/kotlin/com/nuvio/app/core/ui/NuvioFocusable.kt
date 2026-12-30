@@ -54,12 +54,12 @@ internal fun Modifier.tvFocusGroup(horizontal: Boolean? = null): Modifier {
 }
 
 @Composable
-internal fun Modifier.tvFocusAboveHints(): Modifier {
+internal fun Modifier.tvFocusAboveHints(clearance: Dp = TvControllerHintSafeArea): Modifier {
     if (LocalDesktopTvMode.current?.enabled != true) return this
     val requester = remember { BringIntoViewRequester() }
     var size by remember { mutableStateOf(IntSize.Zero) }
     var focused by remember { mutableStateOf(false) }
-    val bottomInset = with(LocalDensity.current) { TvControllerHintSafeArea.toPx() }
+    val bottomInset = with(LocalDensity.current) { clearance.toPx() }
     LaunchedEffect(focused, size, bottomInset) {
         if (focused && size != IntSize.Zero) {
             requester.bringIntoView(Rect(0f, 0f, size.width.toFloat(), size.height + bottomInset))

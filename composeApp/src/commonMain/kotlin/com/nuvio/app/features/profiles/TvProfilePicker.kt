@@ -30,7 +30,7 @@ import com.nuvio.app.ApexSetupFrame
 import com.nuvio.app.apexBackdrop
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -207,28 +207,31 @@ private fun ProfilePickerTile(
     ) {
         val navigating = rememberIsControllerNavigationActive()
         val highlighted = enabled && (hovered || (focused && navigating))
-        Box(Modifier.size(avatarSize + 8.dp).then(
-            if (navigating) Modifier.tvDirectionalFocus(CircleShape, enabled && focused) else Modifier
-        ), contentAlignment = Alignment.Center) {
-            if (enabled && hovered && !navigating) Box(Modifier.matchParentSize().border(2.dp, Color(0xFFFF9959), CircleShape))
-            if (profile == null) {
-                Box(Modifier.size(avatarSize).background(ProfileWhite.copy(alpha = .04f), CircleShape)
-                    .drawBehind {
-                        val stroke = 1.dp.toPx()
-                        drawCircle(ProfileMuted.copy(alpha = .42f), radius = size.minDimension / 2 - stroke,
-                            style = Stroke(width = stroke, pathEffect = PathEffect.dashPathEffect(
-                                floatArrayOf(3.dp.toPx(), 3.dp.toPx()))))
-                    }, contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Add, null, Modifier.size(avatarSize / 4), tint = ProfileMuted)
-                }
-            } else {
-                HtpcAvatar(profile, avatarSize, describe = false)
-                if (editing || profile.pinEnabled) {
-                    Box(Modifier.align(Alignment.BottomEnd).size(26.dp).background(ProfileBackground, CircleShape)
-                        .border(1.dp, ProfileWhite.copy(alpha = .30f), CircleShape), contentAlignment = Alignment.Center) {
-                        Icon(if (editing) Icons.Rounded.Edit else Icons.Rounded.Lock,
-                            if (editing) htpcText("Editar", "Edit") else htpcText("Protegido por PIN", "PIN required"), Modifier.size(14.dp), tint = ProfileWhite)
+        Box(Modifier.size(avatarSize + 8.dp), contentAlignment = Alignment.Center) {
+            // Keep the PIN/edit badge above the animated avatar and its focus ring.
+            Box(Modifier.matchParentSize().then(
+                if (navigating) Modifier.tvDirectionalFocus(CircleShape, enabled && focused) else Modifier
+            ), contentAlignment = Alignment.Center) {
+                if (enabled && hovered && !navigating) Box(Modifier.matchParentSize().border(2.dp, Color(0xFFFF9959), CircleShape))
+                if (profile == null) {
+                    Box(Modifier.size(avatarSize).background(ProfileWhite.copy(alpha = .04f), CircleShape)
+                        .drawBehind {
+                            val stroke = 1.dp.toPx()
+                            drawCircle(ProfileMuted.copy(alpha = .42f), radius = size.minDimension / 2 - stroke,
+                                style = Stroke(width = stroke, pathEffect = PathEffect.dashPathEffect(
+                                    floatArrayOf(3.dp.toPx(), 3.dp.toPx()))))
+                        }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Add, null, Modifier.size(avatarSize / 4), tint = ProfileMuted)
                     }
+                } else {
+                    HtpcAvatar(profile, avatarSize, describe = false)
+                }
+            }
+            if (profile != null && (editing || profile.pinEnabled)) {
+                Box(Modifier.align(Alignment.BottomEnd).zIndex(2f).size(26.dp).background(ProfileBackground, CircleShape)
+                    .border(1.dp, ProfileWhite.copy(alpha = .30f), CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(if (editing) Icons.Rounded.Edit else Icons.Rounded.Lock,
+                        if (editing) htpcText("Editar", "Edit") else htpcText("Protegido por PIN", "PIN required"), Modifier.size(14.dp), tint = ProfileWhite)
                 }
             }
         }

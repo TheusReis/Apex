@@ -49,6 +49,8 @@ import com.nuvio.app.core.ui.tvFocusGroup
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -568,9 +570,12 @@ private fun SeasonViewModeToggle(
 }
 
 @Composable
-internal fun SeasonTabs(seasons: List<Int>, currentSeason: Int, onSelect: (Int) -> Unit) {
+internal fun SeasonTabs(
+    seasons: List<Int>, currentSeason: Int, onSelect: (Int) -> Unit,
+    tabFocus: (LazyListState, Int, Shape) -> Modifier,
+) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        SeasonTextChipScrollRow(seasons, currentSeason, defaultSeriesContentSizing(maxWidth.value), 0.dp, onSelect, null, overArtwork = false)
+        SeasonTextChipScrollRow(seasons, currentSeason, defaultSeriesContentSizing(maxWidth.value), 8.dp, onSelect, null, overArtwork = false, tabFocus = tabFocus)
     }
 }
 
@@ -584,6 +589,7 @@ private fun SeasonTextChipScrollRow(
     onSelect: (Int) -> Unit,
     onLongPress: ((Int) -> Unit)?,
     overArtwork: Boolean = com.nuvio.app.LocalDesktopTvMode.current?.enabled == true,
+    tabFocus: ((LazyListState, Int, Shape) -> Modifier)? = null,
 ) {
     val seasonListState = rememberLazyListState()
     val reduced = com.nuvio.app.LocalApexVisuals.current.reduceMotion
@@ -626,7 +632,7 @@ private fun SeasonTextChipScrollRow(
             Box(
                 modifier = Modifier
                     .semantics { selected = isSelected }
-                    .nuvioFocusBorder(chipShape)
+                    .then(tabFocus?.invoke(seasonListState, season, chipShape) ?: Modifier.nuvioFocusBorder(chipShape))
                     .clip(chipShape)
                     .background(
                         when {

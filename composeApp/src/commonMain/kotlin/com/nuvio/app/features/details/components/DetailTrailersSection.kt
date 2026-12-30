@@ -144,7 +144,9 @@ fun DetailTrailersSection(
                     if (grouped.size > 1) LazyRow(
                         state = filterState,
                         modifier = Modifier.weight(1f).tvFocusGroup(horizontal = true)
+                            .nuvioHorizontalScrollBleed(8.dp)
                             .nuvioDesktopDragScroll(filterState),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         itemsIndexed(grouped.keys.toList(), key = { _, category -> category }) { _, category ->

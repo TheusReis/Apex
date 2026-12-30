@@ -136,12 +136,12 @@ class CinemaScreenTest {
         }
         compose.waitForIdle()
         compose.onNodeWithText("Episode 1").assertDoesNotExist()
-        compose.onNodeWithTag("rail_previous_season_1").assertIsEnabled()
+        compose.onNodeWithTag("rail_previous_season_1").assertDoesNotExist()
         compose.runOnIdle { assertTrue(!opened) }
     }
 
     @Test
-    fun collectionArrowsReachLaterFilmsAndReturn() {
+    fun collectionScrollReachesLaterFilmsAndReturnsWithoutArrows() {
         val films = (1..10).map { first.copy(id = it, title = "Film $it") }
         compose.setContent {
             NuvioTheme {
@@ -151,10 +151,12 @@ class CinemaScreenTest {
             }
         }
         compose.onNodeWithText("Film 1").assertIsDisplayed()
-        compose.onNodeWithTag("rail_next").performClick()
+        compose.onNodeWithTag("rail_next").assertDoesNotExist()
+        compose.onNodeWithTag("rail_previous").assertDoesNotExist()
+        compose.onNodeWithTag("collection_rail").performScrollToIndex(4)
         compose.waitForIdle()
         compose.onNodeWithText("Film 5").assertIsDisplayed()
-        compose.onNodeWithTag("rail_previous").performClick()
+        compose.onNodeWithTag("collection_rail").performScrollToIndex(0)
         compose.waitForIdle()
         compose.onNodeWithText("Film 1").assertIsDisplayed()
     }

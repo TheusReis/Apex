@@ -1767,7 +1767,7 @@ fun MetaDetailsScreen(
                                     key = "detail-bottom-spacer",
                                     contentType = "detail-spacer",
                                 ) {
-                                    Spacer(modifier = Modifier.height(if (tvDetails) 16.dp else nuvioSafeBottomPadding(32.dp)))
+                                    Spacer(modifier = Modifier.height(if (tvDetails) com.nuvio.app.controller.TvFullHintInset else nuvioSafeBottomPadding(32.dp)))
                                 }
                             }
                         }

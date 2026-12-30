@@ -74,7 +74,9 @@ internal fun TvSearchWorkspace(
 ) {
     val browsing = query.isBlank()
     val scope = rememberCoroutineScope()
-    val gridRevealInset = with(androidx.compose.ui.platform.LocalDensity.current) { 20.dp.roundToPx() }
+    // Reserve the zoomed poster and its ring, plus the list fade when scrolled.
+    val posterInset = 20.dp
+    val gridRevealInset = with(androidx.compose.ui.platform.LocalDensity.current) { (posterInset + 18.dp).roundToPx() }
     var gridMove by remember(list) { mutableStateOf<Job?>(null) }
     val fallback = discover.items.isEmpty() && home.isNotEmpty() && discover.emptyStateReason in
         listOf(DiscoverEmptyStateReason.NoActiveAddons, DiscoverEmptyStateReason.NoDiscoverCatalogs)
@@ -146,7 +148,7 @@ internal fun TvSearchWorkspace(
             val layout = list.layoutInfo
             val item = layout.visibleItemsInfo.firstOrNull { it.index == targetRow }
             val safeTop = layout.viewportStartOffset + if (list.canScrollBackward) gridRevealInset else 0
-            if (item != null && item.offset >= safeTop && item.offset + item.size <= layout.viewportEndOffset &&
+            if (item != null && item.offset >= safeTop && item.offset + item.size + layout.beforeContentPadding <= layout.viewportEndOffset &&
                 ControllerFocusEngine.requestFocus(id, triggerScroll = false)
             ) return true
             gridMove = scope.launch {
@@ -222,7 +224,7 @@ internal fun TvSearchWorkspace(
             }
             NuvioScreen(
                 Modifier.weight(1f).padding(top = 4.dp).listTopFade(list, ProfileBackground),
-                horizontalPadding = screenPadding, topPadding = 8.dp,
+                horizontalPadding = screenPadding, topPadding = posterInset,
                 listState = list, transparentBackground = true,
             ) {
                 when {
