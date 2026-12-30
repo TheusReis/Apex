@@ -1610,6 +1610,7 @@ fun MetaDetailsScreen(
                                                 actions = if (isSectionEnabled(MetaScreenSectionKey.ACTIONS)) {
                                                     {
                                                         DetailActions(
+                                                            medalMeta = meta,
                                                             playLabel = playButtonLabel,
                                                             playEnabled = isPrimaryPlayEnabled,
                                                             isSaved = isSaved,
@@ -1667,9 +1668,6 @@ fun MetaDetailsScreen(
                                         }
                                     }
 
-                                    item(key = "detail-medal") {
-                                        com.apex.app.features.cinema.DetailMedal(meta, Modifier.padding(horizontal = 20.dp))
-                                    }
                                     configuredMetaSectionItems(
                                         settings = if (useTabletLayout) {
                                             metaScreenSettingsUiState.copy(
@@ -2803,6 +2801,7 @@ private fun ConfiguredMetaSections(
         when (key) {
             MetaScreenSectionKey.ACTIONS -> {
                 DetailActions(
+                    medalMeta = meta,
                     playLabel = playButtonLabel,
                     playEnabled = isPrimaryPlayEnabled,
                     isSaved = isSaved,

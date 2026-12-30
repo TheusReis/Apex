@@ -10,7 +10,8 @@ import com.apex.app.features.details.MetaCompany
 import com.apex.app.features.details.toMetaPreview
 import com.apex.app.features.home.TvHeroInfo
 import com.apex.app.features.home.components.TvHeroFacts
-import com.apex.app.features.cinema.DetailMedal
+import com.apex.app.features.cinema.LocalCinemaDetail
+import com.apex.app.features.cinema.registeredMedal
 import com.apex.app.core.ui.ApexDesktopAnimation
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -388,8 +389,10 @@ fun DesktopDetailHero(
                 onLongClick = onSaveLongClick,
             )
             val pinned = shuffleAction?.takeIf { shuffleEnabled } ?: saveAction.takeIf { tvDetails }
+            val hasMedal = LocalCinemaDetail.current != null || meta.registeredMedal() != null
             DetailActionButtons(
-                modifier = Modifier.widthIn(max = if (tvDetails) 350.dp else 520.dp),
+                medalMeta = meta,
+                modifier = Modifier.widthIn(max = if (!tvDetails) 520.dp else if (hasMedal) 402.dp else 350.dp),
                 playLabel = if (isPrimaryPlayEnabled) playButtonLabel else stringResource(Res.string.playback_unavailable),
                 playEnabled = isPrimaryPlayEnabled,
                 pinnedAction = pinned,
@@ -434,7 +437,6 @@ fun DesktopDetailHero(
                     onActionFocused()
                 },
             )
-            DetailMedal(meta)
         }
 
         if (heroTrailerSourceUrl != null) {

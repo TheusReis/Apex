@@ -111,6 +111,45 @@ class CinemaScreenTest {
     }
 
     @Test
+    fun episodeNoticeStaysInsideTheCardAndUsesTheCountedEpisode() {
+        val original = first.copy(id = episodeCode(1, 12)!!, title = "Falha na Comunicação", posterPath = null, backdropPath = null)
+        val alternate = original.copy(id = episodeCode(2, 19)!!)
+        val neighbor = original.copy(id = episodeCode(2, 20)!!, title = "Outro episódio")
+        val seen = mutableStateOf(false)
+        val cardWidth = mutableStateOf(196.dp)
+        var selected: CinemaFilm? = null
+        compose.setContent {
+            ApexTheme {
+                val show = near.copy(series = CinemaSeries("series", "tt0273855", "Eu, a Patroa e as Crianças"),
+                    watched = if (seen.value) listOf(original) else emptyList(),
+                    remaining = if (seen.value) listOf(neighbor) else listOf(original, neighbor),
+                    episodeAliases = mapOf(alternate.id to original.id), artworkPath = null)
+                androidx.compose.material3.Surface(Modifier.size(620.dp, 238.dp).testTag("episode-preview")) {
+                    FilmRail(show, listOf(alternate, neighbor), 12.dp, cardWidth.value,
+                        {}, { selected = it }, season = 2)
+                }
+            }
+        }
+        for (width in listOf(196.dp, 286.dp)) for (watched in listOf(false, true)) {
+            compose.runOnIdle { seen.value = watched; cardWidth.value = width; selected = null }
+            val card = compose.onNodeWithText(alternate.title).assertIsDisplayed()
+            card.assert(hasText("01E12", substring = true))
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            compose.onNodeWithText("01E12", substring = true, useUnmergedTree = true)
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertTrue(layouts.isNotEmpty() && layouts.none { it.isLineEllipsized(0) })
+            assertEquals(card.getUnclippedBoundsInRoot().bottom,
+                compose.onNodeWithText(neighbor.title).getUnclippedBoundsInRoot().bottom)
+            if (System.getenv("NUVIO_CINEMA_PREVIEW") == "1") {
+                val image = compose.onNodeWithTag("episode-preview").captureToImage().toAwtImage()
+                javax.imageio.ImageIO.write(image, "png", java.io.File("build/episode-notice-${width.value.toInt()}-$watched.png"))
+            }
+            card.performClick()
+            compose.runOnIdle { assertEquals(original, selected) }
+        }
+    }
+
+    @Test
     fun draggingEpisodeCardsScrollsWithoutOpeningAnEpisode() {
         val episodes = (1..10).map { first.copy(id = episodeCode(1, it)!!, title = "Episode $it") }
         val show = near.copy(series = CinemaSeries("series", "tt123", "Show"), remaining = episodes,

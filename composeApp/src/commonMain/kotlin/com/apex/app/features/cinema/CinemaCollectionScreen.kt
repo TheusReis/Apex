@@ -377,16 +377,34 @@ internal fun FilmRail(
                                     0f to Color.Transparent, .60f to background.copy(alpha = .70f),
                                     1f to background.copy(alpha = .95f),
                                 )))
-                                Column(Modifier.align(Alignment.BottomStart).padding(12.dp),
+                                val reference = canonical ?: item.creditedBy[film.id]
+                                val compactNotice = reference != null && width < 240.dp
+                                Column(Modifier.align(Alignment.BottomStart).padding(if (compactNotice) 9.dp else 12.dp),
                                     verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     val season = episodeSeason(film.id)
                                     val number = episodeNumber(film.id)
                                     Text(htpcText("T$season · E$number", "S$season · E$number"),
                                         style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onBackground.copy(alpha = .82f))
-                                    Text(film.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                    Text(film.title, maxLines = if (compactNotice) 1 else 2, overflow = TextOverflow.Ellipsis,
                                         style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onBackground)
+                                    if (reference != null) {
+                                        val s = episodeSeason(reference).toString().padStart(2, '0')
+                                        val e = episodeNumber(reference).toString().padStart(2, '0')
+                                        val via = seen && (canonical == null || playable.id !in item.creditedBy)
+                                        Text(
+                                            when {
+                                                via && compactNotice -> htpcText("Conta via T${s}E$e", "Via S${s}E$e")
+                                                via -> htpcText("Contabilizado via T${s}E$e", "Counted via S${s}E$e")
+                                                compactNotice -> htpcText("Mesmo que T${s}E$e", "Same as S${s}E$e")
+                                                else -> htpcText("Mesmo episódio que T${s}E$e", "Same episode as S${s}E$e")
+                                            },
+                                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = .84f),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             } else film.posterPath?.let { CinemaImage(it, "w342", Modifier.fillMaxSize()) }
                             // VerifiedCinema partitions watched entries by server verification, even at level zero.
@@ -405,15 +423,6 @@ internal fun FilmRail(
                                         .background(if (item.hasPlatinum) colors.accent else colors.textPrimary).padding(5.dp).size(16.dp),
                                     tint = if (item.hasPlatinum) colors.onAccent else colors.background)
                             }
-                        }
-                        val reference = canonical ?: item.creditedBy[film.id]
-                        if (reference != null) {
-                            val s = episodeSeason(reference).toString().padStart(2, '0')
-                            val e = episodeNumber(reference).toString().padStart(2, '0')
-                            val via = seen && (canonical == null || playable.id !in item.creditedBy)
-                            Text(if (via) htpcText("Já contabilizado pelo T${s}E$e", "Counted via S${s}E$e")
-                                else htpcText("Mesmo episódio que T${s}E$e", "Same episode as S${s}E$e"),
-                                color = colors.textPrimary, style = MaterialTheme.typography.labelMedium)
                         }
                         if (!episode) {
                             Text(film.title, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,

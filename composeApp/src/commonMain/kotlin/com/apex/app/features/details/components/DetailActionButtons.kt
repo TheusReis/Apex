@@ -62,6 +62,8 @@ import com.apex.app.core.ui.appIconPainter
 import com.apex.app.core.ui.apexFocusBorder
 import com.apex.app.core.ui.secondaryClick
 import com.apex.app.core.ui.backdropControlColor
+import com.apex.app.features.cinema.DetailMedal
+import com.apex.app.features.details.MetaDetails
 import apex.composeapp.generated.resources.Res
 import apex.composeapp.generated.resources.action_play
 import apex.composeapp.generated.resources.details_actions_menu_label
@@ -97,6 +99,7 @@ fun DetailActionButtons(
     focusPrimaryOnEntry: Boolean = false,
     onActionFocused: () -> Unit = {},
     playProgress: Float? = null,
+    medalMeta: MetaDetails? = null,
 ) {
     val playPainter = appIconPainter(AppIconResource.PlayerPlay)
     val tvMode = LocalDesktopTvMode.current?.enabled == true
@@ -297,6 +300,9 @@ fun DetailActionButtons(
                     }
                 }
             }
+            if (medalMeta != null && (tvMode || menuProgress == 0f)) {
+                DetailMedal(medalMeta, iconButtonSize)
+            }
         }
     }
 
@@ -347,6 +353,7 @@ fun DetailActions(
     onWatchedClick: () -> Unit,
     onSaveClick: () -> Unit,
     onSaveLongClick: (() -> Unit)?,
+    medalMeta: MetaDetails? = null,
 ) {
     val shuffleAction = onShuffleClick?.let { onClick ->
         DetailSecondaryAction(
@@ -357,6 +364,7 @@ fun DetailActions(
         )
     }
     DetailActionButtons(
+        medalMeta = medalMeta,
         playLabel = if (playEnabled) playLabel else stringResource(Res.string.playback_unavailable),
         playEnabled = playEnabled,
         pinnedAction = shuffleAction?.takeIf { shuffleEnabled },
