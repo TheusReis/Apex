@@ -26,7 +26,9 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.semantics.SemanticsActions
 import com.apex.app.core.ui.ApexTheme
 import com.apex.app.core.ui.ApexScreen
-import com.apex.app.features.cinema.trophyRoomPreview
+import com.apex.app.features.cinema.CinemaFilm
+import com.apex.app.features.cinema.FranchiseProgress
+import com.apex.app.features.cinema.MedalRank
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.coroutines.runBlocking
@@ -198,7 +200,14 @@ class SocialProfilePresentationTest {
 
     @Test
     fun demoAwardAppearsInOverviewWithoutJoiningTheEarnedAchievements() {
-        val preview = trophyRoomPreview(portuguese = false).single { it.name == "Harry Potter" }
+        // Production builds omit the demo gallery. Supply the featured award directly.
+        val preview = FranchiseProgress(
+            id = 1241,
+            name = "Harry Potter",
+            watched = (1..8).map { CinemaFilm(it, "Harry Potter", null) },
+            remaining = emptyList(),
+            verifiedLevel = MedalRank.Imperial.ordinal + 1,
+        )
         compose.setContent {
             ApexTheme {
                 SocialProfilePage(remote, "matheus", "Matheus", "", "", SocialProfileCounts(), false, "",

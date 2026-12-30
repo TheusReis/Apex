@@ -380,31 +380,33 @@ private fun SocialWatching(rows: List<LiveActivity>, person: (String) -> SocialP
         }
         rows.forEachIndexed { index, activity ->
             if (index > 0) HorizontalDivider(color = ProfileWhite.copy(alpha = .08f))
-            val author = person(activity.slug)
-            val open = { onPerson(author.slug) }
-            val interactions = remember(author.slug) { MutableInteractionSource() }
-            val hovered by interactions.collectIsHoveredAsState()
-            val highlight by animateFloatAsState(if (hovered) .065f else 0f, tween(130))
-            Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(vertical = 6.dp)
-                .controllerFocusable(id = "social_live_${author.slug}",
-                    shape = ProfileCardShape, selectLabel = author.displayName, onSelect = open)
-                .clip(ProfileCardShape).background(Color.White.copy(alpha = highlight))
-                .clickable(interactionSource = interactions, indication = null, onClick = open)
-                .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SocialAvatar(author, 32.dp)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    val current = activity.playback?.localized()
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(author.displayName, Modifier.weight(1f, fill = false), color = ProfileWhite,
-                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (current?.paused == true) SocialCaption("Pausado")
+            key(activity.slug.lowercase()) {
+                val author = person(activity.slug)
+                val open = { onPerson(author.slug) }
+                val interactions = remember { MutableInteractionSource() }
+                val hovered by interactions.collectIsHoveredAsState()
+                val highlight by animateFloatAsState(if (hovered) .065f else 0f, tween(130))
+                Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(vertical = 6.dp)
+                    .controllerFocusable(id = "social_live_${author.slug}",
+                        shape = ProfileCardShape, selectLabel = author.displayName, onSelect = open)
+                    .clip(ProfileCardShape).background(Color.White.copy(alpha = highlight))
+                    .clickable(interactionSource = interactions, indication = null, onClick = open)
+                    .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SocialAvatar(author, 32.dp)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        val current = activity.playback?.localized()
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(author.displayName, Modifier.weight(1f, fill = false), color = ProfileWhite,
+                                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (current?.paused == true) SocialCaption("Pausado")
+                        }
+                        Text(current?.title ?: activity.event?.displayTitle().orEmpty(), color = ProfileMuted,
+                            style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    Text(current?.title ?: activity.event?.displayTitle().orEmpty(), color = ProfileMuted,
-                        style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    activity.event?.let { SocialArtwork(it, 58.dp) }
                 }
-                activity.event?.let { SocialArtwork(it, 58.dp) }
             }
         }
     }
@@ -537,9 +539,10 @@ private fun FeedMedal(event: SocialEvent, size: Dp) {
 }
 
 @Composable
-private fun SocialArtwork(event: SocialEvent, width: Dp) {
-    val artwork by produceState(event.artwork, event.id, event.type, event.artwork) {
-        if (value == null) {
+private fun SocialArtwork(event: SocialEvent, width: Dp) = key(event.type, event.id, event.artwork) {
+    // A new media item must start without the previous item's resolved backdrop.
+    val artwork by produceState(event.artwork) {
+        if (event.artwork == null) {
             try {
                 val settings = TmdbSettingsRepository.snapshot()
                 if (settings.enabled) value = TmdbMetadataService.fetchLocalizedBackdrop(event.id, event.type, settings.language)

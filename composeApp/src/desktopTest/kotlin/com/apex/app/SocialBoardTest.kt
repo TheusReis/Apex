@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -16,6 +18,10 @@ import apex.composeapp.generated.resources.Res
 import apex.composeapp.generated.resources.party_title
 import org.jetbrains.compose.resources.stringResource
 import org.junit.Rule
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
+import java.util.Base64
+import javax.imageio.ImageIO
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -23,6 +29,50 @@ import kotlin.test.assertTrue
 
 class SocialBoardTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun liveArtworkFollowsTheViewerAndTheCurrentMovie() {
+        fun artwork(rgb: Int): String {
+            val image = BufferedImage(16, 9, BufferedImage.TYPE_INT_RGB)
+            for (y in 0 until image.height) for (x in 0 until image.width) image.setRGB(x, y, rgb)
+            val bytes = ByteArrayOutputStream()
+            ImageIO.write(image, "png", bytes)
+            return "data:image/png;base64," + Base64.getEncoder().encodeToString(bytes.toByteArray())
+        }
+        val red = SocialEvent("ana", "", "Assistindo agora", "Vermelho", "red", "movie", artwork = artwork(0xff0000))
+        val blue = SocialEvent("bia", "", "Assistindo agora", "Azul", "blue", "movie", artwork = artwork(0x0000ff))
+        val rows = mutableStateOf(listOf(red, blue))
+        val people = listOf(SocialPerson("ana", "Ana", ""), SocialPerson("bia", "Bia", "")).associateBy { it.slug }
+        compose.setContent {
+            ApexTheme {
+                Box(Modifier.size(960.dp, 480.dp)) {
+                    SocialBoard(true, "Amigos mútuos", "", false, emptyList(), emptyList(), rows.value,
+                        people, false, "", rememberLazyListState(), {}, {}, {}, {}, null, null, {}, { _, _, _ -> })
+                }
+            }
+        }
+        fun checkImage(title: String, expectRed: Boolean) {
+            val card = compose.onNodeWithTag("social_watching_card")
+            val label = compose.onNodeWithText(title, useUnmergedTree = true)
+            compose.waitUntil(5_000) {
+                val bounds = card.fetchSemanticsNode().boundsInRoot
+                val y = (label.fetchSemanticsNode().boundsInRoot.center.y - bounds.top).toInt()
+                val pixels = card.captureToImage().toPixelMap()
+                (pixels.width / 2 until pixels.width).any { x ->
+                    val color = pixels[x, y]
+                    if (expectRed) color.red > .9f && color.blue < .1f else color.blue > .9f && color.red < .1f
+                }
+            }
+        }
+        checkImage(red.name, true)
+        checkImage(blue.name, false)
+        compose.runOnIdle { rows.value = listOf(blue, red) }
+        checkImage(blue.name, false)
+        checkImage(red.name, true)
+        compose.runOnIdle { rows.value = listOf(red) }
+        checkImage(red.name, true)
+        compose.runOnIdle { rows.value = listOf(blue.copy(person = red.person)) }
+        checkImage(blue.name, false)
+    }
 
     @Test fun liveCardCombinesOffPageApexPresenceAndTraktTitleWithoutDuplicates() {
         val friend = SocialPerson("bia", "Bia", "")
