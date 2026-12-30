@@ -1,0 +1,96 @@
+package com.apex.app.features.home.components
+
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import com.apex.app.core.format.formatReleaseDateForDisplay
+import com.apex.app.core.ui.ApexPosterCard
+import com.apex.app.core.ui.LocalInlinePosterHighlight
+import com.apex.app.core.ui.ApexPosterShape
+import com.apex.app.core.ui.desktopCatalogShelfPosterBaseWidthDp
+import com.apex.app.core.ui.rememberPosterCardStyleUiState
+import com.apex.app.features.home.MetaPreview
+import com.apex.app.features.home.PosterShape
+import com.apex.app.isDesktop
+import kotlin.math.roundToInt
+
+@Composable
+fun HomePosterCard(
+    item: MetaPreview,
+    modifier: Modifier = Modifier,
+    useLandscapeBackdropMode: Boolean = false,
+    isWatched: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    showLandscapeOverlay: Boolean = true,
+    onFocused: (() -> Unit)? = null,
+    matchWatchingHeight: Boolean = false,
+) {
+    val posterCardStyle = rememberPosterCardStyleUiState()
+    val isLandscapeMode = useLandscapeBackdropMode || posterCardStyle.catalogLandscapeModeEnabled
+    val effectiveLandscapePoster = if (posterCardStyle.alwaysShowLandscapeClearlogo) null else item.landscapePoster
+    val imageUrl = if (isLandscapeMode) {
+        effectiveLandscapePoster ?: item.banner ?: item.poster
+    } else item.poster
+    val fallbackImageUrl = if (isLandscapeMode && !effectiveLandscapePoster.isNullOrBlank()) {
+        // Landscape custom poster -> fall back to original backdrop, then portrait
+        item.banner ?: item.rawPosterUrl
+    } else {
+        item.rawPosterUrl
+    }
+    val detailLine = if (isLandscapeMode || posterCardStyle.hideLabelsEnabled) {
+        null
+    } else {
+        androidx.compose.runtime.remember(item.releaseInfo) {
+            item.releaseInfo?.let { formatReleaseDateForDisplay(it) }
+        }
+    }
+
+    val sharedHoverSource = if (isDesktop && posterCardStyle.hoverPreviewEnabled && !LocalInlinePosterHighlight.current) {
+        remember { MutableInteractionSource() }
+    } else {
+        null
+    }
+
+    HomePosterHoverPreview(
+        item = item,
+        isWatched = isWatched,
+        onClick = onClick,
+        onLongClick = onLongClick,
+        anchorInteractionSource = sharedHoverSource,
+    ) { hoverModifier ->
+        ApexPosterCard(
+            media = item,
+            title = item.name,
+            imageUrl = imageUrl,
+            modifier = modifier.then(hoverModifier),
+            fallbackImageUrl = fallbackImageUrl,
+            basePosterWidthDp = desktopCatalogShelfPosterBaseWidthDp(posterCardStyle.widthDp).let { width ->
+                when {
+                    !matchWatchingHeight -> width
+                    isLandscapeMode || item.posterShape == PosterShape.Landscape -> (width * 1.2f).roundToInt()
+                    item.posterShape == PosterShape.Poster -> (continueWatchingLandscapeCardHeight(width).value * .675f).roundToInt()
+                    else -> continueWatchingLandscapeCardHeight(width).value.roundToInt()
+                }
+            },
+            shape = if (isLandscapeMode) ApexPosterShape.Landscape else item.posterShape.toNuvioPosterShape(),
+            detailLine = detailLine,
+            showTitleBelow = !posterCardStyle.hideLabelsEnabled,
+            bottomLeftLogoUrl = if (isLandscapeMode && showLandscapeOverlay && effectiveLandscapePoster.isNullOrBlank()) item.logo else null,
+            bottomLeftText = if (isLandscapeMode && showLandscapeOverlay && effectiveLandscapePoster.isNullOrBlank() && item.logo.isNullOrBlank() && !posterCardStyle.hideLabelsEnabled) item.name else null,
+            isWatched = isWatched,
+            onClick = onClick,
+            onLongClick = onLongClick,
+            hoverInteractionSource = sharedHoverSource,
+            onFocused = onFocused,
+        )
+    }
+}
+
+private fun PosterShape.toNuvioPosterShape(): ApexPosterShape =
+    when (this) {
+        PosterShape.Poster -> ApexPosterShape.Poster
+        PosterShape.Square -> ApexPosterShape.Square
+        PosterShape.Landscape -> ApexPosterShape.Landscape
+    }

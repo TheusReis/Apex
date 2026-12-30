@@ -4,7 +4,7 @@ import SwiftUI
 import UIKit
 import ComposeApp
 
-private let nuvioBackgroundColor = UIColor(
+private let apexBackgroundColor = UIColor(
     red: 0.051,
     green: 0.051,
     blue: 0.051,
@@ -19,7 +19,7 @@ private enum NuvioComposeHost {
 
     static func wrap(
         _ contentController: UIViewController,
-        backgroundColor: UIColor = nuvioBackgroundColor,
+        backgroundColor: UIColor = apexBackgroundColor,
         disablesInteractiveContentPopGesture: Bool = false,
         verticalBar: VerticalBar? = nil,
         hinge: Hinge? = nil,
@@ -942,9 +942,9 @@ private struct NativeToolbarReadabilityFade: View {
             .fill(
                 LinearGradient(
                     stops: [
-                        .init(color: Color(uiColor: nuvioBackgroundColor), location: 0),
-                        .init(color: Color(uiColor: nuvioBackgroundColor).opacity(0.78), location: 0.55),
-                        .init(color: Color(uiColor: nuvioBackgroundColor).opacity(0), location: 1),
+                        .init(color: Color(uiColor: apexBackgroundColor), location: 0),
+                        .init(color: Color(uiColor: apexBackgroundColor).opacity(0.78), location: 0.55),
+                        .init(color: Color(uiColor: apexBackgroundColor).opacity(0), location: 1),
                     ],
                     startPoint: .top,
                     endPoint: .bottom
@@ -1464,7 +1464,7 @@ struct NativeNavContentView: View {
                         legacyTabs
                     }
                 } else {
-                    Color(uiColor: nuvioBackgroundColor)
+                    Color(uiColor: apexBackgroundColor)
                         .ignoresSafeArea(.all)
                 }
             }

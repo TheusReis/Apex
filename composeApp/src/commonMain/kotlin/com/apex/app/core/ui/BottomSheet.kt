@@ -1,0 +1,275 @@
+package com.apex.app.core.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import com.apex.app.controller.ControllerFocusEngine
+import com.apex.app.controller.ControllerFocusZone
+import com.apex.app.controller.ControllerManager
+import com.apex.app.controller.RegisterControllerHandler
+import com.apex.app.controller.controllerFocusable
+import com.apex.app.isWindows
+import kotlinx.coroutines.delay
+
+private var bottomSheetActionFocusCounter = 0
+
+private val SheetShape = RoundedCornerShape(ApexTokens.Space.s28)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ApexModalBottomSheet(
+    onDismissRequest: () -> Unit,
+    sheetState: SheetState,
+    modifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.apex.colors.surfaceSheet,
+    contentColor: Color = MaterialTheme.apex.colors.textPrimary,
+    showDragHandle: Boolean = true,
+    fullHeight: Boolean = false,
+    onBack: () -> Unit = onDismissRequest,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    // Sheets are Compose overlays with their own scrollable content. Let Compose own focus while a
+    // sheet is visible: arrow keys then scroll long option lists natively, instead of the spatial
+    // engine moving between registered rows without being able to scroll the sheet.
+    val tvSettings = ControllerFocusEngine.tvSettingsActive
+    if (!tvSettings) {
+        val focusManager = LocalFocusManager.current
+        // Route the desktop arrows/pad into this popup's focus owner while it is visible.
+        DisposableEffect(focusManager) {
+            ComposePopupFocus.push(focusManager)
+            onDispose { ComposePopupFocus.pop(focusManager) }
+        }
+        DisposableEffect(Unit) {
+            val previousDefer = ControllerFocusEngine.deferNavigationToCompose
+            ControllerFocusEngine.deferNavigationToCompose = false
+            ControllerFocusEngine.clearFocus()
+            onDispose { ControllerFocusEngine.deferNavigationToCompose = previousDefer }
+        }
+        RegisterControllerHandler(
+            key = "nuvio_bottom_sheet",
+            onBack = {
+                onBack()
+                true
+            },
+        )
+        // Escape is captured by the AWT dispatcher before Compose sees it; put the sheet on top of the
+        // Escape stack so it closes instead of leaving the page underneath.
+        PlatformBackHandler(enabled = true) {
+            onBack()
+        }
+        LaunchedEffect(Unit) {
+            if (!ControllerManager.isNavigationActive.value) return@LaunchedEffect
+            delay(220)
+            // Sheets made of action rows are driven by the spatial engine (white ring + bring-into-view);
+            // forms without rows fall back to Compose focus.
+            if (!ControllerFocusEngine.focusFirstInGroup("bottom_sheet_actions")) {
+                focusManager.clearFocus(force = true)
+                focusManager.moveFocus(FocusDirection.Next)
+            }
+        }
+    }
+
+    if (usesNativeApexBottomSheet) {
+        ApexNativeModalBottomSheet(
+            onDismissRequest = onDismissRequest,
+            modifier = modifier,
+            containerColor = containerColor,
+            contentColor = contentColor,
+            showDragHandle = showDragHandle,
+            fullHeight = fullHeight,
+            content = content,
+        )
+    } else {
+        val tokens = MaterialTheme.apex
+        ModalBottomSheet(
+            onDismissRequest = onDismissRequest,
+            sheetState = sheetState,
+            shape = RectangleShape,
+            containerColor = Color.Transparent,
+            contentColor = contentColor,
+            scrimColor = tokens.colors.overlayScrim,
+            dragHandle = null,
+        ) {
+            CompositionLocalProvider(LocalBottomInsetsConsumed provides true) {
+                if (tvSettings) TvSheetFocus(onBack)
+                Column(
+                    modifier = modifier
+                        .then(if (tvSettings) Modifier.tvOptionsFocusRing() else Modifier)
+                        .padding(ApexTokens.Space.s10)
+                        .clip(SheetShape)
+                        .background(containerColor)
+                        .border(tokens.borders.thin, SurfaceEdge, SheetShape),
+                ) {
+                    if (showDragHandle) {
+                        ApexBottomSheetDragHandle(Modifier.align(Alignment.CenterHorizontally))
+                    }
+                    if (isWindows) {
+                        // Inside the sheet's draggable, so content scrolls before
+                        // the sheet can claim its drag. Keep the handle outside
+                        // this scope so dragging it still moves the sheet.
+                        Column(modifier = Modifier.platformTouchScroll(), content = content)
+                    } else {
+                        content()
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ApexBottomSheetDivider(
+    modifier: Modifier = Modifier,
+) {
+    val tokens = MaterialTheme.apex
+    HorizontalDivider(
+        modifier = modifier.padding(horizontal = tokens.spacing.screenHorizontal),
+        thickness = tokens.borders.hairline,
+        color = tokens.colors.borderDefault,
+    )
+}
+
+@Composable
+fun ApexBottomSheetActionRow(
+    title: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    selected: Boolean = false,
+    focusId: String? = null,
+    trailingContent: (@Composable RowScope.() -> Unit)? = null,
+) {
+    val tokens = MaterialTheme.apex
+    val actionFocusId = remember(focusId) {
+        focusId ?: "bottom_sheet_action_${++bottomSheetActionFocusCounter}"
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            // Compose owns focus inside sheets; the border must be outside the clickable target.
+            .apexFocusBorder(tokens.shapes.compactCard)
+            .controllerFocusable(
+                id = actionFocusId,
+                zone = ControllerFocusZone.Overlay,
+                groupKey = "bottom_sheet_actions",
+                selectLabel = title,
+                onSelect = onClick,
+            )
+            .padding(horizontal = ApexTokens.Space.s8)
+            .heightIn(min = ApexTokens.Space.s56)
+            .clip(tokens.shapes.compactCard)
+            .background(if (selected) tokens.colors.accent.copy(alpha = tokens.opacity.hover) else Color.Transparent)
+            .tvPadAction(onSelect = onClick)
+            .clickable(onClick = onClick)
+            .padding(ApexTokens.Space.s8),
+        horizontalArrangement = Arrangement.spacedBy(ApexTokens.Space.s14),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Box(
+                modifier = Modifier
+                    .size(ApexTokens.Space.s36)
+                    .clip(tokens.shapes.compactCard)
+                    .background(tokens.colors.accent.copy(alpha = tokens.opacity.selected)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = tokens.colors.accent,
+                    modifier = Modifier.size(ApexTokens.Icon.md),
+                )
+            }
+        }
+        Text(
+            text = title,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = if (selected) FontWeight.SemiBold else null,
+            color = tokens.colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        trailingContent?.invoke(this)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+suspend fun dismissApexBottomSheet(
+    sheetState: SheetState,
+    onDismiss: () -> Unit,
+) {
+    if (usesNativeApexBottomSheet) {
+        dismissNativeApexBottomSheet()
+    } else if (sheetState.isVisible) {
+        sheetState.hide()
+    }
+    onDismiss()
+}
+
+@Composable
+private fun ApexBottomSheetDragHandle(modifier: Modifier = Modifier) {
+    val tokens = MaterialTheme.apex
+    Box(
+        modifier = modifier
+            .padding(top = ApexTokens.Space.s10, bottom = ApexTokens.Space.s4)
+            .size(width = ApexTokens.Space.s36, height = ApexTokens.Space.s4)
+            .clip(tokens.shapes.chip)
+            .background(tokens.colors.borderStrong),
+    )
+}
+
+@Composable
+private fun TvSheetFocus(onBack: () -> Unit) {
+    val manager = LocalFocusManager.current
+    val back = androidx.compose.runtime.rememberUpdatedState(onBack)
+    DisposableEffect(manager) {
+        ComposePopupFocus.push(manager, capturesController = true, tvPad = true) { event ->
+            if (event is com.apex.app.controller.ControllerEvent.ButtonPressed &&
+                event.button == com.apex.app.controller.XboxButton.B
+            ) {
+                back.value()
+                true
+            } else false
+        }
+        onDispose { ComposePopupFocus.pop(manager) }
+    }
+    PlatformBackHandler(enabled = true) { back.value() }
+    LaunchedEffect(manager) {
+        androidx.compose.runtime.withFrameNanos { }
+        manager.moveFocus(FocusDirection.Next)
+    }
+}

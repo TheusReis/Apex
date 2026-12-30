@@ -24,7 +24,7 @@ try {
     $previewArgs = @('-p', $repoRoot, ':composeApp:hotRunDesktop', '--auto', '--console=plain',
         '-Pcompose.reload.jbr.autoProvisioningEnabled=true')
     if ($Components) {
-        $previewArgs += @('--mainClass', 'com.nuvio.app.UiPreviewKt',
+        $previewArgs += @('--mainClass', 'com.apex.app.UiPreviewKt',
             '-x', ':composeApp:buildWindowsPlayerBridge',
             '-x', ':composeApp:prepareWindowsPlayerRuntime',
             '-x', ':composeApp:generateWindowsPlayerRuntimeIndex')

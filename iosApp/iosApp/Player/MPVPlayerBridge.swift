@@ -6,7 +6,7 @@ import ComposeApp
 
 // MARK: - Player Bridge Implementation (Kotlin protocol conformance)
 
-final class MPVPlayerBridgeImpl: NSObject, NuvioPlayerBridge {
+final class MPVPlayerBridgeImpl: NSObject, ApexPlayerBridge {
 
     private var playerVC: MPVPlayerViewController?
 
@@ -1568,8 +1568,8 @@ final class MPVPlayerViewController: UIViewController {
 
 // MARK: - Bridge Creator (implements Kotlin protocol)
 
-final class MPVPlayerBridgeCreator: NSObject, NuvioPlayerBridgeCreator {
-    func createBridge() -> any NuvioPlayerBridge {
+final class MPVPlayerBridgeCreator: NSObject, ApexPlayerBridgeCreator {
+    func createBridge() -> any ApexPlayerBridge {
         return MPVPlayerBridgeImpl()
     }
 }
@@ -1578,6 +1578,6 @@ final class MPVPlayerBridgeCreator: NSObject, NuvioPlayerBridgeCreator {
 
 enum NuvioPlayerRegistration {
     static func register() {
-        NuvioPlayerBridgeFactory.shared.registerFactory(creator: MPVPlayerBridgeCreator())
+        ApexPlayerBridgeFactory.shared.registerFactory(creator: MPVPlayerBridgeCreator())
     }
 }

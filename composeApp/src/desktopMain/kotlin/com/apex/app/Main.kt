@@ -1,0 +1,400 @@
+package com.apex.app
+
+import com.apex.app.features.autosync.AutoSyncPreferencesDesktop
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.awt.SwingWindow
+import androidx.compose.ui.configureSwingGlobalsForCompose
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import org.jetbrains.compose.resources.painterResource
+import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowPosition
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import androidx.compose.ui.unit.dp
+import com.apex.app.core.deeplink.handleAppUrl
+import com.apex.app.controller.DesktopVirtualKeyboardHost
+import com.apex.app.core.diagnostics.SentryInitializer
+import com.apex.app.core.storage.DesktopJnaBootstrap
+import com.apex.app.core.ui.ApexTheme
+import com.apex.app.core.ui.ProvideDesktopWindowInsets
+import com.apex.app.core.ui.platformTouchScroll
+import com.apex.app.features.discordrpc.DiscordPresenceManager
+import com.apex.app.features.p2p.P2pStreamingEngine
+import com.apex.app.features.player.PlatformPlayerSurface
+import com.apex.app.features.player.desktop.DesktopAppFullscreenController
+import com.apex.app.features.player.desktop.DesktopHostOs
+import com.apex.app.features.player.desktop.DesktopWindowGeometry
+import com.apex.app.features.player.desktop.DesktopWindowModeStorage
+import com.apex.app.features.player.desktop.NativePlayerBridge
+import com.apex.app.features.player.desktop.applyNativeDesktopWindowChrome
+import com.apex.app.features.player.desktop.configureMacosWindowBeforePeer
+import com.apex.app.features.player.desktop.installDesktopAppFullscreenShortcuts
+import com.apex.app.features.player.desktop.macosTitleBarDoubleClick
+import com.apex.app.features.player.desktop.MacosAppMenuBar
+import com.apex.app.features.player.desktop.preloadNativePlayerBridgeAsync
+import com.apex.app.features.player.desktop.registerDesktopAppFullscreenToggle
+import com.apex.app.features.player.desktop.requestWindowsStartupFocus
+import com.apex.app.features.player.desktop.trackMaximizedBoundsForCurrentScreen
+import com.apex.app.features.profiles.ProfileRepository
+import com.apex.app.features.settings.AppIconRepository
+import com.apex.app.features.settings.applyDesktopRendererPreference
+import com.apex.app.features.settings.brandedIconResource
+import com.apex.app.features.settings.AppIconOption
+import java.awt.Desktop
+import javax.imageio.ImageIO
+import java.awt.Color as AwtColor
+import javax.swing.JComponent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+private val ApexDesktopNativeBackground = AwtColor(0x0D, 0x0D, 0x0D)
+private const val MacosDarkAquaAppearance = "NSAppearanceNameDarkAqua"
+
+@OptIn(ExperimentalComposeUiApi::class)
+fun main(args: Array<String>) {
+    if (DesktopHostOs.current == DesktopHostOs.WINDOWS) {
+        val homeStore = com.apex.app.core.storage.DesktopStorage.store("nuvio_home_catalog_settings")
+        com.apex.app.features.home.personalHomeStore =
+            com.apex.app.features.home.PersonalHomeStore(homeStore::getString, homeStore::putString)
+        val listStore = com.apex.app.core.storage.DesktopStorage.store("nuvio_library_display_settings")
+        com.apex.app.features.library.savedCollectionStore =
+            com.apex.app.features.library.SavedCollectionStore(listStore::getString, listStore::putString)
+        val socialStore = com.apex.app.core.storage.DesktopStorage.store("nuvio_social")
+        SocialSync.configure(
+            "nihqzetdwhygkggitivy",
+            if (System.getenv("NUVIO_SOCIAL_DISABLED") == "1") "" else "sb_publishable_ZDR6vsHWf7nDjVgPMsQDmg_ab4h0LO1",
+            socialStore::getString,
+            { key, value -> socialStore.putString(key, value) },
+        )
+    }
+    // On Linux, initialize GTK BEFORE AWT/Compose/Skia to prevent GdkDisplayManager
+    // type registration conflict (Skiko partially loads GDK without full GTK init).
+    if (System.getProperty("os.name", "").lowercase().contains("linux")) {
+        runCatching { NativePlayerBridge.initGtkEarly() }
+    }
+    applyDesktopRendererPreference()
+    DesktopJnaBootstrap.configure()
+    SentryInitializer.start()
+    configureDesktopChrome()
+    configureLinuxSwingGlobalsBeforeAwt()
+    installDesktopOpenUriHandler()
+    handleDesktopLaunchArgs(args)
+    preloadNativePlayerBridgeAsync()
+    // Load cached profile data synchronously so the profile color is available
+    // on the very first Compose frame (matching Android's SharedPreferences behavior).
+    val hadProfiles = ProfileRepository.loadCachedProfiles()
+    AppIconRepository.ensureLoaded()
+    AutoSyncPreferencesDesktop.initialize()
+    DiscordPresenceManager.start()
+
+    application {
+        remember { DesktopPreviewStore().also { com.apex.app.features.details.DetailPreviews.store = it } }
+        val appIconState by AppIconRepository.state.collectAsState()
+        val smokePlayerUrl = (
+            System.getProperty("nuvio.desktop.smokePlayerUrl")
+                ?: System.getenv("NUVIO_DESKTOP_SMOKE_PLAYER_URL")
+            )
+            ?.takeIf { it.isNotBlank() }
+        // The desktop distribution always uses the HTPC shell; the isolated player smoke test is the only exception.
+        val supportsTvMode = smokePlayerUrl == null
+        val apexBrand = DesktopHostOs.current == DesktopHostOs.WINDOWS
+        val finishSetup = remember {
+            if (!apexBrand || smokePlayerUrl != null) return@remember null
+            val store = com.apex.app.core.storage.DesktopStorage.store("apex_setup")
+            val complete = store.getBoolean("complete") ?: hadProfiles.also {
+                store.putBoolean("complete", it)
+            }
+            if (complete) null else ({ store.putBoolean("complete", true) })
+        }
+        val brandName = ApexName
+        val wasFullscreenOnLastExit = remember { DesktopWindowModeStorage.loadWasFullscreen() }
+        val wasMaximizedOnLastExit = remember { DesktopWindowModeStorage.loadWasMaximized() }
+        val savedGeometry = remember { DesktopWindowModeStorage.loadWindowedGeometry() }
+        val restoresMaximizedWindowPlacement = DesktopHostOs.current != DesktopHostOs.MACOS
+        val initialPlacement = when {
+            wasFullscreenOnLastExit && DesktopHostOs.current != DesktopHostOs.WINDOWS -> {
+                WindowPlacement.Fullscreen
+            }
+            wasMaximizedOnLastExit == false && savedGeometry != null -> {
+                WindowPlacement.Floating
+            }
+            restoresMaximizedWindowPlacement -> {
+                WindowPlacement.Maximized
+            }
+            else -> WindowPlacement.Floating
+        }
+        val isStartingMaximizedOrFullscreen =
+            initialPlacement == WindowPlacement.Maximized || initialPlacement == WindowPlacement.Fullscreen
+        val maxScreenBounds = remember {
+            runCatching {
+                java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+            }.getOrNull()
+        }
+        val initialWidth = when {
+            isStartingMaximizedOrFullscreen && maxScreenBounds != null -> maxScreenBounds.width.dp
+            savedGeometry != null -> savedGeometry.width.dp
+            else -> 1280.dp
+        }
+        val initialHeight = when {
+            isStartingMaximizedOrFullscreen && maxScreenBounds != null -> maxScreenBounds.height.dp
+            savedGeometry != null -> savedGeometry.height.dp
+            else -> 820.dp
+        }
+        val windowState = rememberWindowState(
+            width = initialWidth,
+            height = initialHeight,
+            position = savedGeometry?.let { WindowPosition.Absolute(x = it.x.dp, y = it.y.dp) }
+                ?: WindowPosition.PlatformDefault,
+            // Windows fullscreen is emulated natively (see DesktopAppFullscreenController)
+            // rather than driven by WindowPlacement, so it's restored separately below.
+            placement = initialPlacement,
+        )
+        val fullscreenController = remember { DesktopAppFullscreenController() }
+        val closeApplication = {
+            P2pStreamingEngine.shutdown()
+            DiscordPresenceManager.shutdown()
+            SentryInitializer.close()
+            exitApplication()
+        }
+
+        SwingWindow(
+            onCloseRequest = closeApplication,
+            title = if (smokePlayerUrl == null) brandName else "$brandName Player Smoke",
+            state = windowState,
+            icon = painterResource(brandedIconResource(appIconState.selected, apexBrand)),
+            init = ::configureMacosWindowBeforePeer,
+        ) {
+            var startupFocusRequested by remember(window) { mutableStateOf(false) }
+            MacosAppMenuBar(
+                onCloseRequest = closeApplication,
+                onMinimizeRequest = { windowState.isMinimized = true },
+            )
+            SideEffect {
+                window.background = ApexDesktopNativeBackground
+                window.rootPane.background = ApexDesktopNativeBackground
+                window.contentPane.background = ApexDesktopNativeBackground
+                (window.contentPane as? JComponent)?.isOpaque = true
+            }
+            LaunchedEffect(window, appIconState.selected) {
+                if (apexBrand && appIconState.selected == AppIconOption.ORIGINAL) return@LaunchedEffect
+                val backgroundSuffix = "-transparent"
+                val iconPath = "icons/app-icon-${appIconState.selected.key}$backgroundSuffix.png"
+                val loader = Thread.currentThread().contextClassLoader
+                withContext(Dispatchers.IO) {
+                    runCatching { loader.getResourceAsStream(iconPath)?.use { ImageIO.read(it) } }.getOrNull()
+                }?.let { image ->
+                    window.iconImages = listOf(image)
+                }
+            }
+
+            LaunchedEffect(window) {
+                applyNativeDesktopWindowChrome(window)
+                installLinuxExtendedMouseButtons()
+                installWindowsTouchScroll()
+                // Windows fullscreen is emulated natively and isn't reflected by
+                // WindowPlacement, so it must be re-applied once the window peer exists.
+                if (!supportsTvMode) {
+                    fullscreenController.applyRestoredFullscreenState(window, windowState, wasFullscreenOnLastExit)
+                }
+            }
+            LaunchedEffect(window, supportsTvMode) {
+                if (supportsTvMode) {
+                    // The Compose effect can run before Swing shows the peer. Applying fullscreen
+                    // and requesting activation after that point lets Windows give it input focus.
+                    while (!window.isShowing) delay(16)
+                    val fullscreen = wasFullscreenOnLastExit
+                    if (fullscreenController.isFullscreen(window, windowState) != fullscreen) {
+                        fullscreenController.toggle(window, windowState)
+                    }
+                    if (DesktopHostOs.current == DesktopHostOs.WINDOWS && !startupFocusRequested && !windowState.isMinimized) {
+                        startupFocusRequested = true
+                        requestWindowsStartupFocus(window)
+                    }
+                }
+            }
+            LaunchedEffect(windowState) {
+                // Covers OS-driven placement changes too (e.g. the native macOS
+                // green-button fullscreen toggle), not just our own shortcuts.
+                if (DesktopHostOs.current != DesktopHostOs.WINDOWS) {
+                    snapshotFlow { windowState.placement }
+                        .collect { placement ->
+                            DesktopWindowModeStorage.saveWasFullscreen(placement == WindowPlacement.Fullscreen)
+                        }
+                }
+            }
+            LaunchedEffect(windowState) {
+                // Only persist geometry while windowed: fullscreen/native-Windows-fullscreen
+                // coordinates aren't a meaningful "windowed position" to restore later.
+                snapshotFlow { Triple(windowState.placement, windowState.position, windowState.size) }
+                    .collect { (placement, position, size) ->
+                        val isFullscreen = fullscreenController.isFullscreen(window, windowState)
+                        if (!isFullscreen && restoresMaximizedWindowPlacement) {
+                            DesktopWindowModeStorage.saveWasMaximized(placement == WindowPlacement.Maximized)
+                        }
+                        val isWindowed = placement == WindowPlacement.Floating && !isFullscreen && !windowState.isMinimized
+                        if (isWindowed && position.isSpecified) {
+                            val geometry = DesktopWindowGeometry(
+                                x = position.x.value,
+                                y = position.y.value,
+                                width = size.width.value,
+                                height = size.height.value,
+                            )
+                            // Keep writes ordered while snapshotFlow coalesces intermediate drag events.
+                            withContext(Dispatchers.IO) { DesktopWindowModeStorage.saveWindowedGeometry(geometry) }
+                        }
+                    }
+            }
+            DisposableEffect(window, windowState) {
+                val unregisterFullscreenToggle = registerDesktopAppFullscreenToggle(
+                    handler = { targetWindow ->
+                        if (targetWindow == null || targetWindow === window) {
+                            fullscreenController.toggle(window, windowState)
+                            DesktopWindowModeStorage.saveWasFullscreen(
+                                fullscreenController.isFullscreen(window, windowState),
+                            )
+                        }
+                    },
+                    isFullscreen = { targetWindow ->
+                        (targetWindow == null || targetWindow === window) &&
+                            fullscreenController.isFullscreen(window, windowState)
+                    },
+                )
+                val uninstallFullscreenShortcuts = installDesktopAppFullscreenShortcuts(window)
+                val untrackMaximizedBounds = window.trackMaximizedBoundsForCurrentScreen()
+                onDispose {
+                    fullscreenController.dispose(window)
+                    uninstallFullscreenShortcuts()
+                    untrackMaximizedBounds()
+                    unregisterFullscreenToggle()
+                }
+            }
+
+            if (smokePlayerUrl == null) {
+                var scalePercent by remember { mutableStateOf(if (supportsTvMode) DesktopTvDockStorage.loadInterfaceScale() else 100) }
+                fun updateScale(percent: Int) {
+                    val next = percent.coerceIn(TvInterfaceScaleRange)
+                    if (next != scalePercent) {
+                        DesktopTvDockStorage.saveInterfaceScale(next)
+                        scalePercent = next
+                    }
+                }
+                if (supportsTvMode) DisposableEffect(window) {
+                    val uninstall = installTvScaleShortcuts(window) { delta -> updateScale(scalePercent + delta) }
+                    onDispose(uninstall)
+                }
+                val dock = remember {
+                    TvDockConfiguration(TvDockPreferences(
+                        size = TvDockSize.Small,
+                        idleBehavior = TvDockIdleBehavior.AlwaysVisible,
+                    ))
+                }
+                ClickableHandCursor(window)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .platformTouchScroll()
+                        .macosTitleBarDoubleClick(window = window, windowState = windowState),
+                ) {
+                    ProvideDesktopWindowInsets(
+                        isFullscreen = windowState.placement == WindowPlacement.Fullscreen,
+                    ) {
+                        CompositionLocalProvider(
+                            LocalDesktopTvMode provides if (supportsTvMode) DesktopTvMode(true) {} else null,
+                            LocalApexBrand provides apexBrand,
+                            LocalFinishApexSetup provides finishSetup,
+                            LocalFriendshipDemo provides friendshipDemoContent(),
+                            LocalTvInterfaceScale provides TvInterfaceScale(scalePercent, ::updateScale),
+                            LocalTvDockConfiguration provides dock,
+                        ) {
+                            if (supportsTvMode) {
+                                ProvideApexVisuals { DesktopVirtualKeyboardHost { MiddleClickAutoscroll { App() } } }
+                                if (apexBrand) com.apex.app.features.updater.ApexMigrationPrompt()
+                            } else {
+                                MiddleClickAutoscroll { App() }
+                            }
+                        }
+                    }
+                }
+            } else {
+                // The player surface reads LocalApexPlatformDensity, which only
+                // ApexTheme provides — the bare smoke harness must supply it too.
+                ApexTheme {
+                    PlatformPlayerSurface(
+                        sourceUrl = smokePlayerUrl,
+                        modifier = Modifier.fillMaxSize(),
+                        onControllerReady = {},
+                        onSnapshot = {},
+                        onError = {},
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun configureDesktopChrome() {
+    if (System.getProperty("os.name").contains("mac", ignoreCase = true)) {
+        System.setProperty("apple.awt.application.appearance", MacosDarkAquaAppearance)
+        // AWT only installs a window's JMenuBar in the macOS screen menu bar when this is set
+        // before AWT starts; otherwise it would be drawn inside our full-window-content window.
+        System.setProperty("apple.laf.useScreenMenuBar", "true")
+    }
+}
+
+// application {} applies Compose's Swing globals, which on Linux include Skiko's
+// display-scale detection (it sets sun.java2d.uiScale). AWT reads that property
+// once, when its graphics environment starts, and installDesktopOpenUriHandler()
+// starts it before application {} runs, which left the UI at 1x on HiDPI Linux
+// desktops (#514). Apply the globals before anything touches AWT.
+@OptIn(ExperimentalComposeUiApi::class)
+private fun configureLinuxSwingGlobalsBeforeAwt() {
+    if (DesktopHostOs.current != DesktopHostOs.LINUX) return
+    if (System.getProperty("compose.application.configure.swing.globals") != "true") return
+    // Skiko's detection overwrites sun.java2d.uiScale, so keep an explicitly
+    // set scale (the documented #514 workaround) working by skipping it.
+    configureSwingGlobalsForCompose(
+        useAutoDpiOnLinux = System.getProperty("sun.java2d.uiScale") == null &&
+            System.getProperty("skiko.linux.autodpi", "true") == "true",
+    )
+}
+
+private fun installDesktopOpenUriHandler() {
+    if (!Desktop.isDesktopSupported()) return
+    val desktop = runCatching { Desktop.getDesktop() }.getOrNull() ?: return
+    if (!desktop.isSupported(Desktop.Action.APP_OPEN_URI)) return
+
+    runCatching {
+        desktop.setOpenURIHandler { event ->
+            event.uri
+                ?.toString()
+                ?.trim()
+                ?.takeIf(::isDesktopAppUrl)
+                ?.let(::handleAppUrl)
+        }
+    }
+}
+
+private fun handleDesktopLaunchArgs(args: Array<String>) {
+    args.asSequence()
+        .map(String::trim)
+        .filter(::isDesktopAppUrl)
+        .forEach(::handleAppUrl)
+}
+
+private fun isDesktopAppUrl(value: String): Boolean =
+    value.startsWith("apex-watch://room/", ignoreCase = true) ||
+        value.startsWith("nuvio://", ignoreCase = true) ||
+        value.startsWith("stremio://", ignoreCase = true)

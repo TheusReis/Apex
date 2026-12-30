@@ -6,7 +6,7 @@ gradle.afterProject { app ->
         dependsOn 'desktopTestClasses'
         classpath = tests.get().classpath
         javaLauncher.set(tests.get().javaLauncher)
-        mainClass.set('com.nuvio.app.ApexBenchmark')
+        mainClass.set('com.apex.app.ApexBenchmark')
         minHeapSize = '512m'
         maxHeapSize = '512m'
         def home = temporaryDir.toPath().resolve('isolated').toFile()

@@ -1,0 +1,379 @@
+package com.apex.app.features.player
+
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.systemGestures
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.apex.app.core.ui.LocalFold
+import com.apex.app.controller.ControllerDirection
+import com.apex.app.controller.ControllerEvent
+import com.apex.app.controller.ControllerFocusEngine
+import com.apex.app.controller.XboxButton
+import com.apex.app.controller.audio.ControllerSoundPlayer
+import com.apex.app.features.addons.AddonRepository
+import com.apex.app.isDesktop
+import com.apex.app.features.details.MetaDetailsRepository
+import com.apex.app.features.details.MetaScreenSettingsRepository
+import com.apex.app.features.p2p.P2pSettingsRepository
+import com.apex.app.features.p2p.P2pStreamingEngine
+import com.apex.app.features.watched.WatchedRepository
+import com.apex.app.features.watchprogress.WatchProgressRepository
+import apex.composeapp.generated.resources.Res
+import apex.composeapp.generated.resources.compose_player_airs_prefix
+import apex.composeapp.generated.resources.compose_player_downloaded
+import apex.composeapp.generated.resources.compose_player_resize_fill
+import apex.composeapp.generated.resources.compose_player_resize_fit
+import apex.composeapp.generated.resources.compose_player_resize_stretch
+import apex.composeapp.generated.resources.compose_player_resize_zoom
+import apex.composeapp.generated.resources.generic_unknown
+import apex.composeapp.generated.resources.parental_alcohol
+import apex.composeapp.generated.resources.parental_frightening
+import apex.composeapp.generated.resources.parental_nudity
+import apex.composeapp.generated.resources.parental_profanity
+import apex.composeapp.generated.resources.parental_severity_mild
+import apex.composeapp.generated.resources.parental_severity_moderate
+import apex.composeapp.generated.resources.parental_severity_severe
+import apex.composeapp.generated.resources.parental_violence
+import apex.composeapp.generated.resources.compose_player_tba
+import org.jetbrains.compose.resources.stringResource
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+internal fun PlayerScreenContent(args: PlayerScreenArgs) {
+    val defaults by remember {
+        PlayerSettingsRepository.ensureLoaded()
+        PlayerSettingsRepository.uiState
+    }.collectAsStateWithLifecycle()
+    val playerSettingsUiState = if (isDesktop && args.parentMetaType == "series") {
+        val repository = com.apex.app.features.shuffle.EpisodeShuffleRepository
+        val profile by remember(args.profileId) { repository.ensureLoaded(); repository.uiState }.collectAsStateWithLifecycle()
+        val override = remember(profile, args.profileId, args.parentMetaId) {
+            val current = if (args.profileId == com.apex.app.features.profiles.ProfileRepository.activeProfileId)
+                profile else repository.readProfile(args.profileId)
+            current.autoplayOverrides[args.parentMetaId]
+        }
+        remember(defaults, override) {
+            if (override == null) defaults else defaults.copy(streamAutoPlayNextEpisodeEnabled = override)
+        }
+    } else defaults
+    val p2pSettingsUiState by remember {
+        P2pSettingsRepository.ensureLoaded()
+        P2pSettingsRepository.uiState
+    }.collectAsStateWithLifecycle()
+    val p2pStreamingState by P2pStreamingEngine.state.collectAsStateWithLifecycle()
+    val metaScreenSettingsUiState by remember {
+        MetaScreenSettingsRepository.ensureLoaded()
+        MetaScreenSettingsRepository.uiState
+    }.collectAsStateWithLifecycle()
+    val watchedUiState by remember {
+        WatchedRepository.ensureLoaded()
+        WatchedRepository.uiState
+    }.collectAsStateWithLifecycle()
+    val watchProgressUiState by remember {
+        WatchProgressRepository.ensureLoaded()
+        WatchProgressRepository.uiState
+    }.collectAsStateWithLifecycle()
+    val sourceStreamsState by PlayerStreamsRepository.sourceState.collectAsStateWithLifecycle()
+    val episodeStreamsRepoState by PlayerStreamsRepository.episodeStreamsState.collectAsStateWithLifecycle()
+    val metaUiState by MetaDetailsRepository.uiState.collectAsStateWithLifecycle()
+    val addonsUiState by AddonRepository.uiState.collectAsStateWithLifecycle()
+    val addonSubtitles by SubtitleRepository.addonSubtitles.collectAsStateWithLifecycle()
+    val isLoadingAddonSubtitles by SubtitleRepository.isLoading.collectAsStateWithLifecycle()
+
+    val runtime = remember { PlayerScreenRuntime(args) }
+    runtime.args = args
+    val controllerScope = rememberCoroutineScope()
+    val tvLayout = com.apex.app.LocalDesktopTvMode.current?.enabled == true
+    runtime.useTvControls = tvLayout
+    val routeActive = LocalPlayerRouteActive.current
+    val isRouteActive = routeActive()
+
+    // While the player is on screen, keyboard arrows and the gamepad drive playback (seek, volume,
+    // play/pause, modals) instead of moving focus around the hidden app shell behind it.
+    DisposableEffect(runtime, controllerScope, tvLayout, routeActive, isRouteActive) {
+        if (!isRouteActive) return@DisposableEffect onDispose {}
+        val unregisterCommands = PlayerControllerBridge.register(controllerScope, routeActive) { command ->
+            runtime.handlePlayerControllerCommand(command)
+        }
+        val stickShortcut = TvPlayerRightStickShortcut()
+        val unregisterEvents = ControllerFocusEngine.registerPlayerEventHandler(routeActive) controllerInput@{ event ->
+            if (runtime.openingNextEpisode != null) {
+                if (event is ControllerEvent.ButtonPressed && event.button == XboxButton.B) {
+                    runtime.dismissNextEpisodeOpening()
+                }
+                return@controllerInput true
+            }
+            if (tvLayout && event is ControllerEvent.ButtonPressed && event.button == XboxButton.B) {
+                return@controllerInput runtime.dispatchTvBack() || PlayerControllerBridge.dispatch(PlayerCommand.Back)
+            }
+            if (tvLayout && event is ControllerEvent.AnalogScroll) {
+                if (!runtime.isPanelOpen) {
+                    val input = stickShortcut.update(event)
+                    if (input != null && runtime.playerController?.dispatchTvPlaybackInput(input) != true) {
+                        when (input) {
+                            TvPlaybackInput.VolumeUp -> PlayerControllerBridge.dispatch(PlayerCommand.VolumeUp)
+                            TvPlaybackInput.VolumeDown -> PlayerControllerBridge.dispatch(PlayerCommand.VolumeDown)
+                            else -> Unit
+                        }
+                    }
+                } else {
+                    stickShortcut.reset()
+                }
+                return@controllerInput true
+            }
+            if (tvLayout && event is ControllerEvent.ButtonPressed && event.button in
+                setOf(XboxButton.X, XboxButton.Y, XboxButton.Menu, XboxButton.View)
+            ) return@controllerInput true
+            if (tvLayout && !runtime.isPanelOpen) {
+                val input = event.toTvPlaybackInput()
+                if (input != null && runtime.playerController?.dispatchTvPlaybackInput(input) == true) {
+                    return@controllerInput true
+                }
+            }
+            when (event) {
+                is ControllerEvent.Navigate -> {
+                    val handled = when (event.direction) {
+                        ControllerDirection.Left -> PlayerControllerBridge.dispatch(PlayerCommand.SeekBack)
+                        ControllerDirection.Right -> PlayerControllerBridge.dispatch(PlayerCommand.SeekForward)
+                        ControllerDirection.Up -> PlayerControllerBridge.dispatch(PlayerCommand.VolumeUp)
+                        ControllerDirection.Down -> PlayerControllerBridge.dispatch(PlayerCommand.VolumeDown)
+                    }
+                    if (handled) ControllerSoundPlayer.playNavigate()
+                    handled
+                }
+                is ControllerEvent.ButtonPressed -> when (event.button) {
+                    XboxButton.A -> PlayerControllerBridge.dispatch(PlayerCommand.TogglePlayback)
+                    XboxButton.B -> PlayerControllerBridge.dispatch(PlayerCommand.Back)
+                    XboxButton.X -> PlayerControllerBridge.dispatch(PlayerCommand.Audio)
+                    XboxButton.Y -> PlayerControllerBridge.dispatch(PlayerCommand.Subtitles)
+                    XboxButton.LB, XboxButton.LT -> PlayerControllerBridge.dispatch(PlayerCommand.SeekBack)
+                    XboxButton.RB, XboxButton.RT -> PlayerControllerBridge.dispatch(PlayerCommand.SeekForward)
+                    XboxButton.Menu -> PlayerControllerBridge.dispatch(PlayerCommand.Episodes)
+                    XboxButton.View -> PlayerControllerBridge.dispatch(PlayerCommand.Sources)
+                    XboxButton.RS -> if (runtime.nextEpisodeInfo?.hasAired == true && !runtime.partyBlocksControl()) {
+                        runtime.playNextEpisode()
+                        true
+                    } else false
+                    else -> false
+                }
+                else -> false
+            }
+        }
+        onDispose {
+            unregisterEvents()
+            unregisterCommands()
+        }
+    }
+
+    // The engine publishes a playback snapshot every 250ms. Reading the raw snapshot from this
+    // scope would recompose the whole player subtree four times per second, so the values
+    // below are exposed through derived states that only change when the values do.
+    val isPlaying by remember(runtime) {
+        derivedStateOf { runtime.playbackSnapshot.isPlaying }
+    }
+    val videoSize by remember(runtime) {
+        derivedStateOf {
+            IntSize(runtime.playbackSnapshot.videoWidth, runtime.playbackSnapshot.videoHeight)
+        }
+    }
+    val keepScreenAwake by remember(runtime) {
+        derivedStateOf {
+            runtime.errorMessage == null &&
+                (runtime.playbackSnapshot.isPlaying ||
+                    (runtime.shouldPlay && runtime.playbackSnapshot.isLoading))
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = args.modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.type == PointerEventType.Press) {
+                            if (event.button == PointerButton.Back) {
+                                event.changes.forEach { it.consume() }
+                            } else if (event.button == PointerButton.Forward) {
+                                event.changes.forEach { it.consume() }
+                            }
+                        }
+                    }
+                }
+            },
+    ) {
+        val density = LocalDensity.current
+        val horizontalSafePadding = playerHorizontalSafePadding()
+        val isInPip = rememberIsInPictureInPicture()
+        val dockPartyPanel = LocalFold.current == null && !isInPip && maxWidth > maxHeight
+        val partyPanelWidth = if (dockPartyPanel) minOf(420.dp, maxWidth * 0.45f) else 420.dp
+        val animatedPartyPanelInset by animateDpAsState(
+            targetValue = if (runtime.showPartyPanel && dockPartyPanel) partyPanelWidth else 0.dp,
+            animationSpec = tween(if (runtime.showPartyPanel) 250 else 200),
+            label = "partyPanelInset",
+        )
+        val partyPanelInset = if (dockPartyPanel && !isDesktop) animatedPartyPanelInset else 0.dp
+        val playerWidth = maxWidth - partyPanelInset
+        val metrics = remember(playerWidth) { PlayerLayoutMetrics.fromWidth(playerWidth) }
+
+        runtime.scope = rememberCoroutineScope()
+        runtime.hapticFeedback = LocalHapticFeedback.current
+        runtime.gestureController = rememberPlayerGestureController(
+            restoreBrightness = playerSettingsUiState.touchGesturesEnabled,
+        )
+        runtime.playerSettingsUiState = playerSettingsUiState
+        runtime.p2pSettingsUiState = p2pSettingsUiState
+        runtime.p2pStreamingState = p2pStreamingState
+        runtime.metaScreenSettingsUiState = metaScreenSettingsUiState
+        runtime.watchedUiState = watchedUiState
+        runtime.watchProgressUiState = watchProgressUiState
+        runtime.sourceStreamsState = sourceStreamsState
+        runtime.episodeStreamsRepoState = episodeStreamsRepoState
+        runtime.metaUiState = metaUiState
+        runtime.addonsUiState = addonsUiState
+        runtime.addonSubtitles = mergeStreamAndAddonSubtitles(addonSubtitles, runtime.externalSubtitles)
+        runtime.isLoadingAddonSubtitles = isLoadingAddonSubtitles
+        runtime.horizontalSafePadding = horizontalSafePadding
+        runtime.metrics = metrics
+        runtime.sliderEdgePadding = horizontalSafePadding + metrics.horizontalPadding
+        runtime.overlayBottomPadding = if (isDesktop || playerSettingsUiState.useLegacyPlayerLayout) {
+            sliderOverlayBottomPadding(metrics)
+        } else {
+            playerTimelineBottomInsets(metrics).asPaddingValues().calculateBottomPadding() +
+                72.dp + PlayerSliderOverlayGap
+        }
+        runtime.sideGestureSystemEdgeExclusionPx = with(density) {
+            PlayerSideGestureSystemEdgeExclusion.toPx()
+        }
+        // Left/right system gesture insets are only non-zero when the device uses
+        // gesture navigation, so this keeps the edge back swipe working there and
+        // changes nothing for 3-button navigation.
+        val systemGestureInsets = WindowInsets.systemGestures
+        val layoutDirection = LocalLayoutDirection.current
+        runtime.horizontalSeekSystemEdgeExclusionPx = maxOf(
+            systemGestureInsets.getLeft(density, layoutDirection),
+            systemGestureInsets.getRight(density, layoutDirection),
+        ).toFloat()
+        runtime.resizeModeFitLabel = stringResource(Res.string.compose_player_resize_fit)
+        runtime.resizeModeFillLabel = stringResource(Res.string.compose_player_resize_fill)
+        runtime.resizeModeZoomLabel = stringResource(Res.string.compose_player_resize_zoom)
+        runtime.resizeModeStretchLabel = stringResource(Res.string.compose_player_resize_stretch)
+        runtime.downloadedLabel = stringResource(Res.string.compose_player_downloaded)
+        runtime.airsPrefix = stringResource(Res.string.compose_player_airs_prefix)
+        runtime.tbaLabel = stringResource(Res.string.compose_player_tba)
+        runtime.genericUnknownLabel = stringResource(Res.string.generic_unknown)
+        runtime.parentalGuideLabels = ParentalGuideLabels(
+            nudity = stringResource(Res.string.parental_nudity),
+            violence = stringResource(Res.string.parental_violence),
+            profanity = stringResource(Res.string.parental_profanity),
+            alcohol = stringResource(Res.string.parental_alcohol),
+            frightening = stringResource(Res.string.parental_frightening),
+            severe = stringResource(Res.string.parental_severity_severe),
+            moderate = stringResource(Res.string.parental_severity_moderate),
+            mild = stringResource(Res.string.parental_severity_mild),
+        )
+        if (runtime.playerMetaVideos.isEmpty()) {
+            runtime.playerMetaVideos = MetaDetailsRepository.peek(
+                args.parentMetaType,
+                args.parentMetaId,
+            )?.videos ?: emptyList()
+        }
+        val settingsResizeMode = playerSettingsUiState.resizeMode.supportedOnCurrentPlatform()
+        if (runtime.lastSyncedSettingsResizeMode != settingsResizeMode) {
+            runtime.resizeMode = settingsResizeMode
+            runtime.lastSyncedSettingsResizeMode = settingsResizeMode
+        }
+        runtime.resetIdentityStateIfNeeded()
+
+        EnterImmersivePlayerMode(keepScreenAwake = keepScreenAwake)
+        ManagePlayerPictureInPicture(
+            isPlaying = isPlaying,
+            videoSize = videoSize,
+        )
+        runtime.BindPlayerRuntimeEffects()
+        runtime.RenderPlayerRuntimeUi(
+            partyPanelWidth = partyPanelWidth,
+            partyPanelInset = partyPanelInset,
+            dockPartyPanel = dockPartyPanel,
+        )
+    }
+}
+
+internal class TvPlayerRightStickShortcut {
+    private val clock = kotlin.time.TimeSource.Monotonic.markNow()
+    private var lastInput: TvPlaybackInput? = null
+    private var nextRepeatMs = 0L
+
+    fun update(
+        event: ControllerEvent.AnalogScroll,
+        nowMs: Long = clock.elapsedNow().inWholeMilliseconds,
+    ): TvPlaybackInput? {
+        val vertical = kotlin.math.abs(event.dy)
+        val horizontal = kotlin.math.abs(event.dx)
+        if (maxOf(vertical, horizontal) < 0.55f || vertical == horizontal) {
+            reset()
+            return null
+        }
+        val input = if (horizontal > vertical) {
+            if (event.dx < 0f) TvPlaybackInput.BrightnessDown else TvPlaybackInput.BrightnessUp
+        } else {
+            if (event.dy < 0f) TvPlaybackInput.VolumeUp else TvPlaybackInput.VolumeDown
+        }
+        if (input == lastInput && nowMs < nextRepeatMs) return null
+        lastInput = input
+        nextRepeatMs = nowMs + 240L
+        return input
+    }
+
+    fun reset() {
+        lastInput = null
+    }
+}
+
+internal fun ControllerEvent.toTvPlaybackInput(): TvPlaybackInput? = when (this) {
+    is ControllerEvent.Navigate -> when (direction) {
+        ControllerDirection.Left -> if (isRepeat) TvPlaybackInput.HoldLeft else TvPlaybackInput.Left
+        ControllerDirection.Right -> if (isRepeat) TvPlaybackInput.HoldRight else TvPlaybackInput.Right
+        ControllerDirection.Up -> TvPlaybackInput.Up
+        ControllerDirection.Down -> TvPlaybackInput.Down
+    }
+    is ControllerEvent.ButtonPressed -> when (button) {
+        XboxButton.A -> TvPlaybackInput.Select
+        XboxButton.B -> TvPlaybackInput.Back
+        XboxButton.LB -> TvPlaybackInput.SeekBack
+        XboxButton.RB -> TvPlaybackInput.SeekForward
+        XboxButton.LT -> TvPlaybackInput.PreviewBack
+        XboxButton.RT -> TvPlaybackInput.PreviewForward
+        else -> null
+    }
+    is ControllerEvent.ButtonReleased -> when (button) {
+        XboxButton.LT -> TvPlaybackInput.ReleasePreviewBack
+        XboxButton.RT -> TvPlaybackInput.ReleasePreviewForward
+        else -> null
+    }
+    else -> null
+}

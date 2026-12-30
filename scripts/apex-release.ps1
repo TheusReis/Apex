@@ -16,7 +16,7 @@ try {
     $bytes = [Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($secret), $null, 'CurrentUser')
     try { $rsa.ImportPkcs8PrivateKey($bytes, [ref]$null) } finally { [Array]::Clear($bytes, 0, $bytes.Length) }
     $public = [Convert]::ToBase64String($rsa.ExportSubjectPublicKeyInfo())
-    $source = Get-Content "$root/composeApp/src/desktopMain/kotlin/com/nuvio/app/features/updater/ApexUpdate.kt" -Raw
+    $source = Get-Content "$root/composeApp/src/desktopMain/kotlin/com/apex/app/features/updater/ApexUpdate.kt" -Raw
     if (!$source.Contains($public)) { throw 'A chave de publicação não corresponde ao Apex.' }
     $hash = [Security.Cryptography.IncrementalHash]::CreateHash('SHA256')
     $inputFile = $msi.OpenRead()

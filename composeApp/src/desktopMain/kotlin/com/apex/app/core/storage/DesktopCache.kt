@@ -1,0 +1,125 @@
+package com.apex.app.core.storage
+
+import java.io.FileNotFoundException
+import java.net.JarURLConnection
+import java.net.URL
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+
+internal object DesktopCache {
+    fun installVersionedFiles(namespace: String, files: Map<String, ByteArray>): Path {
+        require(files.isNotEmpty())
+        val directory = versionedDirectory(namespace, files)
+        files.forEach { (relativePath, bytes) ->
+            writeIfChanged(resolveTarget(directory, relativePath), bytes)
+        }
+        return directory
+    }
+
+    fun installVersionedResources(namespace: String, resources: Map<String, URL>): Path {
+        require(resources.isNotEmpty())
+        val directory = versionedDirectory(
+            namespace,
+            resourceStamps(resources),
+        )
+        resources.forEach { (relativePath, url) ->
+            val target = resolveTarget(directory, relativePath)
+            if (!Files.exists(target)) {
+                url.openConnection().apply { useCaches = false }.getInputStream().use { input ->
+                    writeAtomically(target) { pending -> Files.copy(input, pending, StandardCopyOption.REPLACE_EXISTING) }
+                }
+            }
+        }
+        return directory
+    }
+
+    private fun versionedDirectory(namespace: String, versionInputs: Map<String, ByteArray>): Path {
+        require(namespace.isNotBlank())
+        val digest = MessageDigest.getInstance("SHA-256")
+        versionInputs.toSortedMap().forEach { (path, bytes) ->
+            digest.update(path.toByteArray(Charsets.UTF_8))
+            digest.update(0)
+            digest.update(bytes)
+        }
+        val version = digest.digest().joinToString("") { byte -> "%02x".format(byte) }.take(24)
+        val directory = DesktopStorage.cacheDir.resolve(namespace).resolve(version).normalize()
+        require(directory.startsWith(DesktopStorage.cacheDir))
+        return directory
+    }
+
+    private fun resolveTarget(directory: Path, relativePath: String): Path {
+        val target = directory.resolve(relativePath).normalize()
+        require(target.startsWith(directory))
+        return target
+    }
+
+    // The native runtime contains several files in one JAR. Read its directory once
+    // per installation check without leaving a cached file handle on Windows.
+    private fun resourceStamps(resources: Map<String, URL>): Map<String, ByteArray> {
+        val stamps = mutableMapOf<String, ByteArray>()
+        val archives = mutableMapOf<String, MutableList<Pair<String, JarURLConnection>>>()
+        for ((name, url) in resources) {
+            val jar = if (url.protocol == "jar") url.openConnection() as? JarURLConnection else null
+            if (jar != null && jar.jarFileURL.protocol == "file") {
+                archives.getOrPut(jar.jarFileURL.toExternalForm()) { mutableListOf() }.add(name to jar)
+            } else {
+                stamps[name] = resourceStamp(url).toByteArray()
+            }
+        }
+        for (entries in archives.values) {
+            val first = entries.first().second
+            first.useCaches = false
+            first.jarFile.use { archive ->
+                for ((name, connection) in entries) {
+                    val entry = archive.getJarEntry(connection.entryName)
+                        ?: throw FileNotFoundException(connection.entryName)
+                    stamps[name] = "${entry.size}:${entry.crc}".toByteArray()
+                }
+            }
+        }
+        return stamps
+    }
+
+    private fun resourceStamp(url: URL): String =
+        if (url.protocol == "file") {
+            val path = Path.of(url.toURI())
+            "${Files.size(path)}:${Files.getLastModifiedTime(path).toMillis()}"
+        } else {
+            val connection = url.openConnection().apply { useCaches = false }
+            if (connection is JarURLConnection) {
+                connection.jarFile.use {
+                    val entry = connection.jarEntry
+                    "${entry.size}:${entry.crc}"
+                }
+            } else {
+                connection.getInputStream().use { "${connection.contentLengthLong}:${connection.lastModified}" }
+            }
+        }
+
+    private fun writeIfChanged(target: Path, bytes: ByteArray) {
+        if (Files.exists(target) && Files.readAllBytes(target).contentEquals(bytes)) return
+        writeAtomically(target) { pending -> Files.write(pending, bytes) }
+    }
+
+    internal fun writeAtomically(target: Path, write: (Path) -> Unit) {
+        Files.createDirectories(target.parent)
+        val pending = Files.createTempFile(target.parent, target.fileName.toString(), ".part")
+        try {
+            write(pending)
+            runCatching {
+                Files.move(
+                    pending,
+                    target,
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING,
+                )
+            }.getOrElse {
+                Files.move(pending, target, StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally {
+            runCatching { Files.deleteIfExists(pending) }
+        }
+    }
+}

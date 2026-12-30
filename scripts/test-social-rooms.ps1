@@ -30,16 +30,16 @@ gradle.beforeProject { p ->
     $arguments = @('--configure-on-demand','--no-configuration-cache','--console=plain',
         '-I','build/room-isolation.gradle','-Pkotlin.compiler.execution.strategy=in-process',
         '-Pkotlin.incremental=false',':composeApp:desktopTest','--rerun',
-        '--tests','com.nuvio.app.SocialRoomClientsTest','--tests','com.nuvio.app.SocialRoomsTest',
-        '--tests','com.nuvio.app.SocialBoardTest','--tests','com.nuvio.app.SocialTest',
-        '--tests','com.nuvio.app.SocialProfilePresentationTest',
-        '--tests','com.nuvio.app.features.party.PartyChatTest','--tests','com.nuvio.app.features.party.PartyScreenTest',
-        '--tests','com.nuvio.app.features.party.PartyStreamTest','--tests','com.nuvio.app.features.party.PartySyncTest',
+        '--tests','com.apex.app.SocialRoomClientsTest','--tests','com.apex.app.SocialRoomsTest',
+        '--tests','com.apex.app.SocialBoardTest','--tests','com.apex.app.SocialTest',
+        '--tests','com.apex.app.SocialProfilePresentationTest',
+        '--tests','com.apex.app.features.party.PartyChatTest','--tests','com.apex.app.features.party.PartyScreenTest',
+        '--tests','com.apex.app.features.party.PartyStreamTest','--tests','com.apex.app.features.party.PartySyncTest',
         '-x',':composeApp:buildWindowsPlayerBridge','-x',':composeApp:prepareWindowsPlayerRuntime',
         '-x',':composeApp:generateWindowsPlayerRuntimeIndex')
     & .\gradlew.bat @arguments
     if ($LASTEXITCODE) { throw 'Falha na validação desktop das salas.' }
-    $result = [xml](Get-Content 'build/room-isolated/composeApp/test-results/desktopTest/TEST-com.nuvio.app.SocialRoomClientsTest.xml' -Raw)
+    $result = [xml](Get-Content 'build/room-isolated/composeApp/test-results/desktopTest/TEST-com.apex.app.SocialRoomClientsTest.xml' -Raw)
     if ($result.testsuite.skipped -ne '0') { throw 'O teste com dois clientes não foi executado.' }
     Write-Host 'Teste concluído. Capturas disponíveis em composeApp/build/social-*.png.'
 } finally {
