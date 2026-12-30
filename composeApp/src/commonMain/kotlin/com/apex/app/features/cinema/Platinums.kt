@@ -40,7 +40,9 @@ internal class PlatinumBook(private val profileId: Int, load: (Int) -> String?) 
         return collections.map { item ->
             if (item.qualifiesForPlatinum && item.id !in awards) {
                 val dates = item.watched.mapNotNull { film ->
-                    times[item.id.takeIf { it < 0 } to film.id]?.let(EpisodeReleaseDatePlatform::localIsoDateAtEpochMs)
+                    (listOf(film.id) + item.episodeAliases.filterValues { it == film.id }.keys)
+                        .mapNotNull { times[item.id.takeIf { it < 0 } to it] }.minOrNull()
+                        ?.let(EpisodeReleaseDatePlatform::localIsoDateAtEpochMs)
                         ?.takeIf { it <= today && it >= film.releaseDate.orEmpty() }
                 }
                 val reliable = dates.size == item.total
@@ -54,7 +56,8 @@ internal class PlatinumBook(private val profileId: Int, load: (Int) -> String?) 
             // A missing original film makes progress incomplete. Do not erase the record
             // during partial sync or a tracking source change.
             val award = awards[item.id]?.takeIf { original ->
-                item.remaining.none { it.id in original.filmIds }
+                val required = original.filmIds.mapTo(mutableSetOf()) { item.episodeAliases[it] ?: it }
+                item.remaining.none { it.id in required }
             }
             item.copy(platinum = award)
         }

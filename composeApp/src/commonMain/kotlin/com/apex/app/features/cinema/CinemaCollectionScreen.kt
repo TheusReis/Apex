@@ -77,7 +77,7 @@ internal fun CinemaCollectionScreen(route: CinemaCollectionRoute, onBack: () -> 
         val series = collection.series
         val portuguese = Locale.current.language == "pt"
         val seasons = remember(collection) {
-            if (series == null) emptyList() else (collection.watched + collection.remaining)
+            if (series == null) emptyList() else (collection.watched + collection.remaining + collection.alternateEpisodes)
                 .map { episodeSeason(it.id) }.distinct()
         }
         var translation by remember(series, portuguese, settings.apiKey) { mutableStateOf<TmdbDetailText?>(null) }
@@ -136,12 +136,13 @@ internal fun FranchiseProgress.withEpisodeTitles(text: TmdbDetailText?): Franchi
         return film.copy(title = title)
     }
     return copy(name = text?.title?.name ?: name, watched = watched.map(::localize),
-        remaining = remaining.map(::localize))
+        remaining = remaining.map(::localize), alternateEpisodes = alternateEpisodes.map(::localize))
 }
 
 @Composable
 internal fun CinemaCollectionContent(item: FranchiseProgress, onBack: () -> Unit, onFilm: (CinemaFilm) -> Unit) {
-    val films = remember(item) { (item.watched + item.remaining).sortedBy { it.releaseDate } }
+    val counted = remember(item) { (item.watched + item.remaining).sortedBy { it.releaseDate } }
+    val films = remember(item) { counted + item.alternateEpisodes }
     val seasons = remember(films, item.series) {
         if (item.series == null) emptyMap() else films.sortedByDescending { it.id }
             .groupBy { episodeSeason(it.id) }
@@ -149,7 +150,7 @@ internal fun CinemaCollectionContent(item: FranchiseProgress, onBack: () -> Unit
     val seasonNumbers = remember(seasons) { seasons.keys.sorted() }
     var selectedSeason by rememberSaveable(item.id) { mutableIntStateOf(1) }
     val activeSeason = selectedSeason.takeIf { it in seasons } ?: seasonNumbers.firstOrNull()
-    val target = item.remaining.firstOrNull() ?: films.first()
+    val target = item.remaining.firstOrNull() ?: counted.first()
     var previewId by rememberSaveable(item.id) { mutableStateOf<Int?>(null) }
     val preview = films.find { it.id == previewId } ?: target
     val backdrop = preview.backdropPath ?: films.firstNotNullOfOrNull { it.backdropPath }
@@ -228,9 +229,9 @@ internal fun CinemaCollectionContent(item: FranchiseProgress, onBack: () -> Unit
                             val track = Modifier.weight(1f, fill = false).width(296.dp).height(6.dp)
                             val fill = if (platinum) ice else colors.accent
                             val muted = colors.textPrimary.copy(alpha = .22f)
-                            if (films.size <= 24) {
+                            if (counted.size <= 24) {
                                 Row(track, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    films.forEach { film ->
+                                    counted.forEach { film ->
                                         Box(Modifier.weight(1f).fillMaxHeight().clip(CircleShape)
                                             .background(if (film in item.watched) fill else muted))
                                     }
@@ -348,8 +349,10 @@ internal fun FilmRail(
                 horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 itemsIndexed(films, key = { _, film -> film.id }) { index, film ->
                     val episode = item.series != null
-                    val seen = film in item.watched
-                    val open = { onFilm(film) }
+                    val canonical = item.episodeAliases[film.id]
+                    val playable = canonical?.let { id -> (item.watched + item.remaining).find { it.id == id } } ?: film
+                    val seen = playable in item.watched
+                    val open = { onFilm(playable) }
                     fun move(step: Int): Boolean {
                         val next = films.getOrNull(index + step) ?: return false
                         return ControllerFocusEngine.navigateLazyRowIndex(
@@ -387,14 +390,14 @@ internal fun FilmRail(
                                 }
                             } else film.posterPath?.let { CinemaImage(it, "w342", Modifier.fillMaxSize()) }
                             // VerifiedCinema partitions watched entries by server verification, even at level zero.
-                            val gaps = if (seen) null else com.apex.app.verifiedCinemaForActiveProfile()?.let { state ->
+                            val gaps = if (seen || canonical != null) null else com.apex.app.verifiedCinemaForActiveProfile()?.let { state ->
                                 val series = item.series
                                 if (series == null) state.gapsFor(film.id.toString())
                                 else state.gapsFor(series.id, null, episodeSeason(film.id), episodeNumber(film.id))
                             }
                             if (gaps != null) {
                                 com.apex.app.GapBadge(gaps, Modifier.align(Alignment.TopEnd).padding(8.dp))
-                            } else if (seen && item.verifiedLevel != null) {
+                            } else if (seen && canonical == null && film.id !in item.creditedBy && item.verifiedLevel != null) {
                                 VerifiedWatchBadge(Modifier.align(Alignment.TopEnd).padding(8.dp))
                             } else if (seen) {
                                 Icon(Icons.Filled.Check, stringResource(Res.string.cinema_watched),
@@ -402,6 +405,15 @@ internal fun FilmRail(
                                         .background(if (item.hasPlatinum) colors.accent else colors.textPrimary).padding(5.dp).size(16.dp),
                                     tint = if (item.hasPlatinum) colors.onAccent else colors.background)
                             }
+                        }
+                        val reference = canonical ?: item.creditedBy[film.id]
+                        if (reference != null) {
+                            val s = episodeSeason(reference).toString().padStart(2, '0')
+                            val e = episodeNumber(reference).toString().padStart(2, '0')
+                            val via = seen && (canonical == null || playable.id !in item.creditedBy)
+                            Text(if (via) htpcText("Já contabilizado pelo T${s}E$e", "Counted via S${s}E$e")
+                                else htpcText("Mesmo episódio que T${s}E$e", "Same episode as S${s}E$e"),
+                                color = colors.textPrimary, style = MaterialTheme.typography.labelMedium)
                         }
                         if (!episode) {
                             Text(film.title, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,

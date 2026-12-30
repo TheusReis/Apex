@@ -15,6 +15,7 @@ data class CinemaFilm(
     val posterPath: String? = null,
     val backdropPath: String? = null,
     val videoId: String? = null,
+    val episodeIdentity: String? = null,
 )
 
 data class FranchiseProgress(
@@ -28,6 +29,9 @@ data class FranchiseProgress(
     val series: CinemaSeries? = null,
     val verifiedLevel: Int? = null,
     val earnedOn: String? = null,
+    val alternateEpisodes: List<CinemaFilm> = emptyList(),
+    val episodeAliases: Map<Int, Int> = emptyMap(),
+    val creditedBy: Map<Int, Int> = emptyMap(),
 ) {
     val total: Int get() = watched.size + remaining.size
     val fraction: Float get() = if (total == 0) 0f else watched.size.toFloat() / total
@@ -47,6 +51,7 @@ internal data class Franchise(
     val checkedAt: Long,
     val artworkPath: String? = null,
     val series: CinemaSeries? = null,
+    val previousEpisodes: Map<Int, String> = emptyMap(),
 )
 
 @Serializable
@@ -88,11 +93,11 @@ internal fun CinemaCache.progress(ids: Set<String>, today: String): List<Franchi
             .filter { it.releaseDate != null && it.releaseDate.length == 10 && it.releaseDate <= today }
             .sortedBy { it.releaseDate }
         val localSeen = if (id < 0) episodes[id].orEmpty().mapTo(mutableSetOf()) { it.movieId } else seen
-        val (watched, remaining) = released.partition { it.id in localSeen }
-        if (watched.isEmpty()) return@mapNotNull null
-        FranchiseProgress(id, franchise.name, watched, remaining,
+        FranchiseProgress(id, franchise.name, emptyList(), emptyList(),
             series = franchise.series, logoPath = franchise.series?.logo ?: logos[id]?.path,
             artworkPath = franchise.artworkPath ?: released.firstNotNullOfOrNull { it.backdropPath ?: it.posterPath })
+            .withEpisodeCredit(released, localSeen, franchise.previousEpisodes)
+            .takeIf { it.watched.isNotEmpty() }
     }
 }
 
@@ -143,7 +148,7 @@ internal suspend fun CinemaCache.discover(
                 // A catalog without episode metadata is not a TMDB outage.
                 try {
                     source.series(id, language, now)?.let {
-                        franchises[key] = it
+                        franchises[key] = it.rememberPositions(old)
                         changes++
                     }
                 } catch (cancelled: CancellationException) {

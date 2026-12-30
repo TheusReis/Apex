@@ -98,18 +98,46 @@ export function verifiedAwards(
 ) {
   return groups.map((group) => {
     const episodic = group.id.startsWith("series:");
-    const parts = [...new Map(group.parts.map((part) => [part.key, part])).values()];
+    const catalog = [...new Map(group.parts.map((part) => [part.key, part])).values()];
+    const aliases = new Map<string, string>();
+    if (episodic) {
+      // Failure to Communicate appears in both production and broadcast order.
+      if (group.id === "series:tmdb:2692" || group.imdb === "tt0273855") {
+        const prefix = group.id.replace("series:tmdb:", "tv:");
+        const old = prefix + ":1:12";
+        const aired = prefix + ":2:19";
+        if (catalog.some(p => p.key === aired)) aliases.set(old, aired);
+        else if (catalog.some(p => p.key === old)) aliases.set(aired, old);
+      }
+      const identities = new Map<number, string>();
+      for (const part of catalog) {
+        if (!(part.id > 0)) continue;
+        const first = identities.get(part.id);
+        if (!first) identities.set(part.id, aliases.get(part.key) ?? part.key);
+        else if (first !== part.key && !aliases.has(part.key)) aliases.set(part.key, first);
+      }
+    }
+    const parts = catalog.filter(part => !aliases.has(part.key));
+    const credit = new Map<string, string>();
+    for (const part of parts) if (keys.has(part.key)) credit.set(part.key, part.key);
+    for (const [alias, target] of aliases) {
+      if (!keys.has(alias)) continue;
+      const prior = credit.get(target);
+      if (!prior || (verifiedAt[alias] && (!verifiedAt[prior] || verifiedAt[alias] < verifiedAt[prior]))) {
+        credit.set(target, alias);
+      }
+    }
     const units = new Map<number, Part[]>();
     for (const part of parts) {
       const id = part.season ?? part.id;
       units.set(id, [...(units.get(id) ?? []), part]);
     }
-    const completed = [...units.values()].filter((unit) => unit.every((part) => keys.has(part.key)));
+    const completed = [...units.values()].filter((unit) => unit.every((part) => credit.has(part.key)));
     const total = units.size;
     const count = completed.length;
     const level = medalLevel(count, total, episodic);
     const dates = completed.map((unit) =>
-      unit.map((part) => verifiedAt[part.key]).filter(Boolean).sort().at(-1)
+      unit.map((part) => verifiedAt[credit.get(part.key)!]).filter(Boolean).sort().at(-1)
     ).sort((a, b) => (a ?? "").localeCompare(b ?? ""));
     const events = [];
     for (let i = 0; i < dates.length; i++) {
@@ -122,9 +150,9 @@ export function verifiedAwards(
     return {
       collection: group.id, name: group.name, count, total, completed: count, level,
       seal: level > 0, episodes: episodic
-        ? { episodeTotal: parts.length, episodeVerified: parts.filter((part) => keys.has(part.key)).length }
+        ? { episodeTotal: parts.length, episodeVerified: parts.filter((part) => credit.has(part.key)).length }
         : {},
-      events, group: { ...group, parts },
+      events, group: { ...group, parts: catalog },
     };
   });
 }

@@ -10,7 +10,9 @@ import com.apex.app.features.cinema.CinemaState
 import com.apex.app.features.cinema.FilmCompletions
 import com.apex.app.features.cinema.FranchiseProgress
 import com.apex.app.features.cinema.PlatinumNotice
+import com.apex.app.features.cinema.withEpisodeCredit
 import com.apex.app.features.cinema.episodeCode
+import com.apex.app.features.cinema.episodeNumber
 import com.apex.app.features.cinema.episodeSeason
 import com.apex.app.features.cinema.medalProgress
 import com.apex.app.features.cinema.medalRank
@@ -90,6 +92,7 @@ internal fun verifiedCinema(data: JsonObject, profileId: Int, username: String):
         dates = verified.filter(verifiedMovieKey::matches).associate { it.substringAfter(':') to dates.str(it).take(10).ifBlank { null } },
         aliases = aliases.filterValues { it.startsWith("movie:") }.mapValues { it.value.substringAfter(':') },
     )
+    val verifiedEpisodes = verified.filter { it.startsWith("tv:") }.groupBy { it.substringBeforeLast(':').substringBeforeLast(':') }
     val collections = (data["collections"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().mapNotNull { group ->
         val key = group.str("id")
         val name = group.str("name")
@@ -110,16 +113,30 @@ internal fun verifiedCinema(data: JsonObject, profileId: Int, username: String):
             val title = if (episodic) "T$season · E$episode  ${part.str("title")}" else part.str("title")
             part.str("key") to CinemaFilm(partId, title, part.str("date"),
                 part.str("poster").ifBlank { null }, part.str("backdrop").ifBlank { null },
-                series?.let { "${it.id}:$season:$episode" })
+                series?.let { "${it.id}:$season:$episode" },
+                series?.let { part.str("id").toLongOrNull()?.takeIf { it > 0 }?.toString() })
         }.sortedBy { (_, part) -> part.releaseDate }
-        val (watched, remaining) = parts.partition { (media, _) -> media in verified }
-        val award = FranchiseProgress(id, name, watched.map { it.second }, remaining.map { it.second },
+        val prefix = key.removePrefix("series:tmdb:")
+        val seen = if (episodic) verifiedEpisodes["tv:$prefix"].orEmpty().mapNotNullTo(mutableSetOf<Int>()) { media ->
+            episodeCode(media.substringBeforeLast(':').substringAfterLast(':').toIntOrNull(),
+                media.substringAfterLast(':').toIntOrNull())
+        } else mutableSetOf()
+        parts.filter { it.first in verified }.mapTo(seen) { it.second.id }
+        val award = FranchiseProgress(id, name, emptyList(), emptyList(),
             artworkPath = group.str("artwork").ifBlank { null }, series = series,
-            verifiedLevel = group.str("level").toIntOrNull() ?: 0)
+            verifiedLevel = group.str("level").toIntOrNull() ?: 0).withEpisodeCredit(parts.map { it.second }, seen)
         val rank = award.medalRank ?: return@mapNotNull award
         val progress = award.medalProgress()
         val threshold = if (episodic && progress.available == 1) 1 else progress.threshold(rank)
-        val completions = parts.groupBy { (_, film) -> if (episodic) episodeSeason(film.id) else film.id }
+        val creditedParts = parts.filter { it.second.id !in award.episodeAliases }.map { (media, film) ->
+            val candidates = award.episodeAliases.filterValues { it == film.id }.keys.map { source ->
+                "tv:$prefix:${episodeSeason(source)}:${episodeNumber(source)}"
+            }
+            val first = (candidates + media).filter { it in verified }
+                .minByOrNull { dates.str(it).ifBlank { "9999" } }
+            (first ?: media) to film
+        }
+        val completions = creditedParts.groupBy { (_, film) -> if (episodic) episodeSeason(film.id) else film.id }
             .values.filter { unit -> unit.all { it.first in verified } }
             .mapNotNull { unit ->
                 val days = unit.map { dates.str(it.first).take(10) }

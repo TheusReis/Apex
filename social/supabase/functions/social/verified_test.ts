@@ -43,3 +43,30 @@ Deno.test("a verified episode supplies a seal but cannot award an incomplete sea
   expect(finished.level, 1);
   expect(finished.events.map((event) => event.rank), [1]);
 });
+
+Deno.test("production and broadcast order share one credit without changing verification", () => {
+  const pilot = { key: "tv:2692:1:1", id: 1, title: "Pilot", season: 1, episode: 1, date: "2001-01-01" };
+  const old = { ...pilot, key: "tv:2692:1:12", id: 2, episode: 12, title: "Failure to Communicate" };
+  const aired = { ...old, key: "tv:2692:2:19", id: 3, season: 2, episode: 19 };
+  for (const parts of [[pilot, old, aired], [pilot, aired], [pilot, old]]) {
+    for (const history of [[old.key], [aired.key], [old.key, aired.key]]) {
+      const keys = new Set([pilot.key, ...history]);
+      const [award] = verifiedAwards([{ id: "series:tmdb:2692", name: "Show", parts }], keys,
+        { [old.key]: "2025-01-01", [aired.key]: "2025-02-01" });
+      expect(award.episodes, { episodeTotal: 2, episodeVerified: 2 });
+      expect(award.count, award.total);
+      expect([...keys], [pilot.key, ...history]);
+      expect(award.group.parts.length, parts.length);
+    }
+  }
+});
+
+Deno.test("identical titles need a shared episode ID in other shows", () => {
+  const a = { key: "tv:99:1:1", id: 1, title: "Pilot", season: 1, episode: 1, date: "2001-01-01" };
+  const b = { ...a, key: "tv:99:2:1", season: 2 };
+  for (const id of [1, 2]) {
+    const [award] = verifiedAwards([{ id: "series:tmdb:99", name: "Show", parts: [a, { ...b, id }] }],
+      new Set([b.key]), {});
+    expect(award.episodes, { episodeTotal: id, episodeVerified: 1 });
+  }
+});

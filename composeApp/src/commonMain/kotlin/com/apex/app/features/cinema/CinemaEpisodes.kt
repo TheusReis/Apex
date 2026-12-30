@@ -96,7 +96,8 @@ internal fun MetaDetails.episodeCollection(key: String, language: String, now: L
         if (!video.available) return@mapNotNull null
         val date = video.released?.take(10)?.takeIf { it.matches(isoDay) } ?: return null
         CinemaFilm(code, "T${video.season} · E${video.episode}  ${video.title}", date,
-            video.seasonPoster ?: poster, video.thumbnail ?: background, video.id)
+            video.seasonPoster ?: poster, video.thumbnail ?: background, video.id,
+            video.episodeIdentity(show.id, imdbId))
     }.distinctBy { it.id }.sortedByDescending { it.id }
     if (episodes.isEmpty()) return null
     return Franchise(name, episodes, language, now, background ?: poster, show)
