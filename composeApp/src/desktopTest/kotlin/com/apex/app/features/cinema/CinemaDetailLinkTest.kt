@@ -78,7 +78,7 @@ class CinemaDetailLinkTest {
         }
         compose.onNodeWithText("2/3", substring = true).assertIsDisplayed()
         compose.runOnIdle { assertTrue(focus.moveFocus(FocusDirection.Down)) }
-        compose.onNodeWithText(series.name).assertIsFocused().performClick()
+        compose.onNodeWithText("2/3").assertIsFocused().performClick()
         compose.runOnIdle { assertTrue(opened) }
         capture("hero")
     }
@@ -105,6 +105,62 @@ class CinemaDetailLinkTest {
         compose.onNodeWithText("100%").assertIsDisplayed()
         compose.onNodeWithText(chapters, substring = true).assertDoesNotExist()
         compose.onNodeWithText("2025", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun medalMatchesBeforeHistoryAndAcrossTrackers() {
+        val show = MetaDetails("tmdb:tv:19885", "series", "Sherlock")
+        val id = seriesId("series|tt1475582")
+        val known = series.copy(id = id, series = CinemaSeries("series", "tt1475582", "Sherlock"))
+        assertEquals(worldArt[id], worldArt[show.registeredMedal()])
+        assertEquals(known, CinemaState(1, listOf(known)).collectionFor(show, 1))
+        assertNull(CinemaState(1, listOf(known)).collectionFor(show, 2))
+        assertNull(CinemaState(1, listOf(known)).collectionFor(meta.copy(id = "tmdb:1", tmdbCollectionId = null), 1))
+        assertNull(show.copy(id = "unknown").registeredMedal())
+        assertEquals(264, meta.copy(tmdbCollectionId = 264).registeredMedal())
+    }
+
+    @Test
+    fun detailPreview() {
+        val title = MetaDetails("tt1475582", "series", "Sherlock", releaseInfo = "2010–2017",
+            runtime = "90 min", description = "Um detetive e um médico dividem um apartamento na Baker Street e investigam crimes em Londres.")
+        val id = seriesId("series|tt1475582")
+        val seasons = (1..4).map { CinemaFilm(it * 100000 + 1, "Episode", null) }
+        val level = mutableStateOf(-1)
+        val locked = runBlocking { getString(Res.string.detail_medal_locked) }
+        compose.setContent {
+            ApexTheme {
+                val n = if (level.value > 0) 3 else 1
+                val item = FranchiseProgress(id, title.name, seasons.take(n), seasons.drop(n),
+                    series = CinemaSeries(title.type, title.id, title.name), verifiedLevel = level.value)
+                val detail = if (level.value < 0) null else CinemaDetail(item) {}
+                CompositionLocalProvider(LocalDesktopTvMode provides DesktopTvMode(true) {}, LocalCinemaDetail provides detail) {
+                    androidx.compose.material3.Surface(Modifier.size(960.dp, 410.dp).testTag("preview"),
+                        color = androidx.compose.ui.graphics.Color(0xff101218)) {
+                        DesktopDetailHero(
+                            meta = title, viewportHeight = 660.dp, focusPrimaryOnEntry = false,
+                            onActionFocused = {}, showOverallRatings = false, isMdbListActive = false,
+                            playButtonLabel = "Assistir", isPrimaryPlayEnabled = true, isSaved = false,
+                            isWatched = false, onHeightChanged = {}, heroTrailerSourceUrl = null,
+                            heroTrailerReady = false, heroTrailerMuted = true, onHeroTrailerMuteToggle = {},
+                            onPlayClick = {}, onPlayLongClick = null, onShuffleClick = null, shuffleEnabled = false,
+                            onWatchedClick = {}, onSaveClick = {}, onSaveLongClick = null,
+                        )
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText(locked).assertIsDisplayed().assertHasNoClickAction()
+        for (rank in listOf(0, 2)) {
+            compose.runOnIdle { level.value = rank }
+            compose.onNodeWithText(if (rank == 0) "1/4" else "3/4").assertIsDisplayed().assertHasClickAction()
+            if (rank == 0) compose.onNodeWithText(locked).assertIsDisplayed()
+            else compose.onNodeWithText(locked).assertDoesNotExist()
+            if (System.getenv("NUVIO_CINEMA_PREVIEW") == "1") {
+                val image = compose.onNodeWithTag("preview").captureToImage().toAwtImage()
+                javax.imageio.ImageIO.write(image, "png", java.io.File("build/detail-medal-$rank.png"))
+            }
+        }
     }
 
     private fun capture(tag: String) {

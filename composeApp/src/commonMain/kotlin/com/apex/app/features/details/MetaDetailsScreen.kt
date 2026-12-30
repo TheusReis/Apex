@@ -1231,10 +1231,7 @@ fun MetaDetailsScreen(
                         metaScreenSettingsUiState.items.any { it.key == key && it.enabled }
                     }
                     val tvDetails = com.apex.app.LocalDesktopTvMode.current?.enabled == true
-                    val cinemaDetail = if (tvDetails && !hasEpisodes && onOpenCinemaCollection != null &&
-                        tmdbSettingsUiState.enabled && tmdbSettingsUiState.useCollections &&
-                        isSectionEnabled(MetaScreenSectionKey.COLLECTION)
-                    ) {
+                    val cinemaDetail = if (onOpenCinemaCollection != null) {
                         rememberCinemaDetail(meta, onOpenCinemaCollection)
                     } else null
                     val restoreEpisodeId = remember(detailActive, meta.id, tvDetails) {
@@ -1670,6 +1667,9 @@ fun MetaDetailsScreen(
                                         }
                                     }
 
+                                    item(key = "detail-medal") {
+                                        com.apex.app.features.cinema.DetailMedal(meta, Modifier.padding(horizontal = 20.dp))
+                                    }
                                     configuredMetaSectionItems(
                                         settings = if (useTabletLayout) {
                                             metaScreenSettingsUiState.copy(

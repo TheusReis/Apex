@@ -44,8 +44,11 @@ internal fun CinemaState.collectionFor(meta: MetaDetails, activeProfile: Int): F
     if (profileId != activeProfile) return null
     seriesKey(meta.type, meta.id)?.let { key ->
         val id = seriesId(key)
+        val imdb = meta.imdbId?.let { seriesKey(meta.type, it) }?.let(::seriesId)
+        val art = worldArt[id] ?: imdb?.let(worldArt::get)
         return collections.find { item ->
-            item.id == id || (item.verifiedLevel != null && item.series?.id?.let {
+            item.id == id || item.id == imdb || (art != null && worldArt[item.id] == art) ||
+                (item.verifiedLevel != null && item.series?.id?.let {
                 it == meta.id || it == meta.imdbId || it.removePrefix("imdb:") == meta.id.removePrefix("imdb:")
             } == true)
         }
@@ -57,6 +60,7 @@ internal fun CinemaState.collectionFor(meta: MetaDetails, activeProfile: Int): F
     val parts = meta.collectionItems.mapNotNullTo(mutableSetOf()) { it.id.removePrefix("tmdb:").toIntOrNull() }
     if (movie == null && parts.isEmpty()) return null
     return collections.firstOrNull { item ->
+        if (item.series != null || item.id < 0) return@firstOrNull false
         fun matches(film: CinemaFilm) = film.id == movie || film.id in parts
         item.watched.any(::matches) || item.remaining.any(::matches)
     }
@@ -72,7 +76,7 @@ internal fun rememberCinemaDetail(meta: MetaDetails, onOpen: (Int, Int) -> Unit)
             CinemaDetail(item) { latestOpen(active, item.id) }
         }
     }
-    return key(active, meta.id, meta.type, meta.tmdbCollectionId, meta.collectionItems) {
+    return key(active, meta.id, meta.imdbId, meta.type, meta.tmdbCollectionId, meta.collectionItems) {
         val stream = CinemaRepository.uiState
         val selected = remember { stream.map { it.collectionFor(meta, active) }.distinctUntilChanged() }
         val item by selected.collectAsStateWithLifecycle(initialValue = stream.value.collectionFor(meta, active))

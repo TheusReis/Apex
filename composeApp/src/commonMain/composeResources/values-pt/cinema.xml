@@ -68,6 +68,8 @@
     <string name="inspect_back">Voltar</string>
     <string name="inspect_previous">Anterior</string>
     <string name="inspect_next">Próxima</string>
+    <string name="detail_medal_locked">Conquista bloqueada</string>
+    <string name="detail_medal_rank">Conquista · %1$s</string>
     <string name="medal_silver">Prata</string>
     <string name="medal_gold">Ouro</string>
     <string name="medal_sapphire">Safira</string>

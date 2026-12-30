@@ -9,7 +9,7 @@ import androidx.compose.ui.graphics.drawscope.*
 internal class BarrelMotion(private val source: ImageBitmap) : LivingScene {
     private val pivot = Offset(200f, 200f)
     private val lettering = polygon(
-        65,195, 94,146, 343,146, 349,154, 345,168, 322,172,
+        65,195, 94,146, 341,146, 347,155, 345,168, 322,172,
         313,187, 303,189, 286,209, 255,210, 226,250, 74,250, 65,240
     )
     private val gold = source.pigment(0f, 2.6f, 0f, -193f)
@@ -21,20 +21,18 @@ internal class BarrelMotion(private val source: ImageBitmap) : LivingScene {
         val paint = Paint()
         canvas.drawImage(source, Offset.Zero, paint)
         canvas.clipPath(lettering)
-        canvas.saveLayer(Rect(0f, 0f, 400f, 400f), paint)
-        canvas.drawImage(source.pigment(0f, 6f, 0f, -340f), Offset.Zero, paint)
-        paint.blendMode = BlendMode.SrcIn
-        for (row in 0..2) {
+        // Cover the entire antialiased outline before rotating the paper. A
+        // luminance mask here leaves a second, moving outline around the digits.
+        for (row in 0..1) {
             for (col in 0..1) {
                 canvas.drawImageRect(
-                    source, IntOffset(113 + 21 * col, if (row == 1) 254 else 106),
-                    IntSize(144, 36),
-                    IntOffset(62 + 144 * col, 144 + 36 * row),
-                    IntSize(144, 36), paint
+                    source, IntOffset(120 + 12 * col, if (row == 0) 90 else 254),
+                    IntSize(144, 54),
+                    IntOffset(62 + 144 * col, 144 + 54 * row),
+                    IntSize(144, 54), paint
                 )
             }
         }
-        canvas.restore()
     }
 
     override fun paint(scope: DrawScope, phase: Float) = with(scope) {

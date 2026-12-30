@@ -30,6 +30,52 @@ internal val worldArt = buildMap<Int, WorldArt> {
         }
     }
 
+    show(TrophyCategory.Series, null, 0, 1405, "tt0773262", ::SlideBoxMotion) // Dexter
+    show(TrophyCategory.Series, null, 0, 2288, "tt0455275", ::FoxRiverMotion) // Prison Break
+    show(TrophyCategory.Series, null, 0, 71446, "tt6468322", ::BanknoteMotion) // La Casa de Papel
+    show(TrophyCategory.Series, null, 0, 44217, "tt2306299", ::NorseShieldMotion) // Vikings
+    show(TrophyCategory.Series, null, 0, 19885, "tt1475582", ::BakerStreetMotion) // Sherlock
+
+    show(TrophyCategory.Series, null, 0, 2692, "tt0273855", ::DrivewayMotion) // My Wife and Kids
+    show(TrophyCategory.Series, null, 0, 252, "tt0460637", ::BrooklynMotion) // Everybody Hates Chris
+    show(TrophyCategory.Series, null, 0, 1892, "tt0098800", ::BelAirMotion) // The Fresh Prince of Bel-Air
+    show(TrophyCategory.Series, null, 0, 1418, "tt0898266", ::AtomMotion) // The Big Bang Theory
+    show(TrophyCategory.Series, null, 0, 1100, "tt0460649", ::UmbrellaMotion) // How I Met Your Mother
+
+    put(363369, WorldArt(null, 0, illustration = ::TitanFistMotion)) // Pacific Rim
+    put(185103, WorldArt(null, 0, illustration = ::MoonHotelMotion)) // Hotel Transylvania
+    put(435259, WorldArt(null, 0, illustration = ::SpellCaseMotion)) // Fantastic Beasts
+    put(14740, WorldArt(null, 0, illustration = ::DriftingCrateMotion)) // Madagascar
+    put(86119, WorldArt(null, 0, illustration = ::VegasDiceMotion)) // The Hangover
+
+    put(63043, WorldArt(null, 0, illustration = ::LightGridMotion)) // TRON
+    put(52984, WorldArt(null, 0, illustration = ::MapLensMotion)) // National Treasure
+    put(137696, WorldArt(null, 0, illustration = ::FlowerDoorMotion)) // Monsters, Inc.
+    put(137697, WorldArt(null, 0, illustration = ::DiveMaskMotion)) // Finding Nemo
+    put(391860, WorldArt(null, 0, illustration = ::TailorMotion)) // Kingsman
+
+    put(422837, WorldArt(null, 0, illustration = ::OrigamiNeonMotion)) // Blade Runner
+    put(1733, WorldArt(null, 0, illustration = ::ScarabMotion)) // The Mummy
+    put(304, WorldArt(null, 0, illustration = ::CasinoVaultMotion)) // Ocean's
+    put(77816, WorldArt(null, 0, illustration = ::DumplingMotion)) // Kung Fu Panda
+    put(89137, WorldArt(null, 0, illustration = ::LongshipMotion)) // How to Train Your Dragon
+
+    put(9888, WorldArt(null, 0, illustration = ::PaintCanMotion)) // Home Alone
+    put(86055, WorldArt(null, 0, illustration = ::FlashbulbMotion)) // Men in Black
+    put(2883, WorldArt(null, 0, illustration = ::RoninMotion)) // Kill Bill
+    put(87118, WorldArt(null, 0, illustration = ::RouteMotion)) // Cars
+    put(8354, WorldArt(null, 0, illustration = ::AcornMotion)) // Ice Age
+
+    put(556, WorldArt(null, 0, illustration = ::ShutterMotion)) // Spider-Man (2002)
+    put(125574, WorldArt(null, 0, illustration = ::VoltageMotion)) // The Amazing Spider-Man
+    put(573436, WorldArt(null, 0, illustration = ::HalftoneMotion)) // Spider-Verse
+    show(TrophyCategory.Series, null, 0, 2316, "tt0386676", ::StaplerMotion) // The Office (US)
+    show(TrophyCategory.Series, null, 0, 136315, "tt14452776", ::CounterMotion) // The Bear
+    put(2366, WorldArt(null, 0, illustration = ::FinMotion)) // Jaws
+    put(2980, WorldArt(null, 0, illustration = ::SpecterMotion)) // Ghostbusters
+    put(230, WorldArt(null, 0, illustration = ::LapelMotion)) // The Godfather
+    show(TrophyCategory.Series, null, 0, 1668, "tt0108778", ::FountainMotion) // Friends
+    show(TrophyCategory.Series, null, 0, 93405, "tt10919420", ::SugarMotion) // Squid Game
     show(TrophyCategory.Series, null, 0, 4607, "tt0411008", ::HatchMotion)
     show(TrophyCategory.Series, null, 0, 95396, "tt11280740", ::TerminalMotion)
     show(TrophyCategory.Series, null, 0, 1920, "tt0098936", ::CurtainMotion)

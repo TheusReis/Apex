@@ -10,8 +10,7 @@ import com.apex.app.features.details.MetaCompany
 import com.apex.app.features.details.toMetaPreview
 import com.apex.app.features.home.TvHeroInfo
 import com.apex.app.features.home.components.TvHeroFacts
-import com.apex.app.features.cinema.CinemaDetailLink
-import com.apex.app.features.cinema.LocalCinemaDetail
+import com.apex.app.features.cinema.DetailMedal
 import com.apex.app.core.ui.ApexDesktopAnimation
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -435,10 +434,7 @@ fun DesktopDetailHero(
                     onActionFocused()
                 },
             )
-            LocalCinemaDetail.current?.let { cinema ->
-                Spacer(Modifier.height(12.dp))
-                CinemaDetailLink(cinema, compact = true)
-            }
+            DetailMedal(meta)
         }
 
         if (heroTrailerSourceUrl != null) {

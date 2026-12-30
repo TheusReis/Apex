@@ -332,6 +332,90 @@ class PlatinumEmblemTest {
         726871, 553717, seriesId("anime|tt0877057"), seriesId("anime|tt0409591")
     ), "NUVIO_FILM_ANIME_FRAMES")
 
+    @Test
+    fun newFilmAndSeriesPrintsLoop() {
+        val films = listOf(2366, 2980, 230)
+        val shows = listOf(1668 to "tt0108778", 93405 to "tt10919420")
+        films.forEach { assertEquals(TrophyCategory.Films, worldArt.getValue(it).category) }
+        val ids = films + shows.map { (tmdb, imdb) ->
+            val id = seriesId("series|$imdb")
+            val art = worldArt.getValue(id)
+            assertEquals(TrophyCategory.Series, art.category)
+            assertEquals(art, worldArt.getValue(seriesId("series|tmdb:tv:$tmdb")))
+            id
+        }
+        assertEquals(5, ids.map { worldArt.getValue(it) }.distinct().size)
+        verifyScenes(ids, "NUVIO_NEW_PRINT_FRAMES")
+    }
+
+    @Test
+    fun cityPrintsLoopAndKeepSpiderCollectionsSeparate() {
+        val films = listOf(556, 125574, 573436)
+        val arts = (films + 531241).map { worldArt[it] ?: classicPrints.getValue(it) }
+        assertEquals(4, arts.distinct().size)
+        assertTrue(arts.all { it.category == TrophyCategory.Films })
+        assertEquals(Story.Web, storyFor(arts.last()))
+        val shows = listOf(2316 to "tt0386676", 136315 to "tt14452776").map { (tmdb, imdb) ->
+            val id = seriesId("series|$imdb")
+            assertEquals(TrophyCategory.Series, worldArt.getValue(id).category)
+            assertEquals(worldArt.getValue(id), worldArt.getValue(seriesId("series|tmdb:tv:$tmdb")))
+            id
+        }
+        verifyScenes(films + shows, "NUVIO_CITY_FRAMES")
+    }
+
+    @Test
+    fun sitcomsAndHallowsLoop() {
+        val shows = listOf(2692 to "tt0273855", 252 to "tt0460637", 1892 to "tt0098800", 1418 to "tt0898266", 1100 to "tt0460649")
+        verifyScenes(listOf(1241) + seriesPrintIds(shows), "NUVIO_SITCOM_FRAMES")
+    }
+
+    @Test
+    fun dramaPrintsLoop() {
+        val shows = listOf(1405 to "tt0773262", 2288 to "tt0455275", 71446 to "tt6468322", 44217 to "tt2306299", 19885 to "tt1475582")
+        verifyScenes(seriesPrintIds(shows), "NUVIO_DRAMA_FRAMES")
+    }
+
+    private fun seriesPrintIds(shows: List<Pair<Int, String>>): List<Int> {
+        val ids = shows.map { (tmdb, imdb) ->
+            val id = seriesId("series|$imdb")
+            val art = worldArt.getValue(id)
+            assertEquals(TrophyCategory.Series, art.category)
+            assertEquals(art, worldArt.getValue(seriesId("series|tmdb:tv:$tmdb")))
+            id
+        }
+        assertEquals(5, ids.map { worldArt.getValue(it) }.distinct().size)
+        return ids
+    }
+
+    @Test
+    fun fiveFranchisePrintsLoop() {
+        verifyFilmPrints(listOf(9888, 86055, 2883, 87118, 8354), "NUVIO_FRANCHISE_FRAMES")
+    }
+
+    @Test
+    fun fiveAdventurePrintsLoop() {
+        verifyFilmPrints(listOf(422837, 1733, 304, 77816, 89137), "NUVIO_ADVENTURE_PRINTS")
+    }
+
+    @Test
+    fun fiveDiscoveryPrintsLoop() {
+        verifyFilmPrints(listOf(63043, 52984, 137696, 137697, 391860), "NUVIO_DISCOVERY_PRINTS")
+    }
+
+    @Test
+    fun fiveEscapePrintsLoop() {
+        verifyFilmPrints(listOf(363369, 185103, 435259, 14740, 86119), "NUVIO_ESCAPE_PRINTS")
+    }
+
+    private fun verifyFilmPrints(films: List<Int>, output: String) {
+        val prints = films.map { worldArt.getValue(it) }
+        assertEquals(5, prints.distinct().size)
+        assertTrue(prints.all { it.category == TrophyCategory.Films && it.illustration != null })
+        assertTrue(films.none { it in classicPrints })
+        verifyScenes(films, output)
+    }
+
     private fun verifyScenes(ids: List<Int>, outputVariable: String) {
         assertTrue(ids.all(::hasLivingScene))
         assertTrue(hasLivingScene(9818))
@@ -429,7 +513,7 @@ class PlatinumEmblemTest {
         assertEquals(corpseParty, worldArt[seriesId("series|tmdb:61178")])
         assertNotEquals(corpseParty, worldArt.getValue(737382))
         val ids = worldArt.keys.distinctBy { worldArt.getValue(it) }
-        assertEquals(91, ids.size)
+        assertEquals(131, ids.size)
         val illustrated = ids.filter { worldArt.getValue(it).sheet == worldArt.getValue(1575).sheet }
         assertEquals((0..15).toSet(), illustrated.map { worldArt.getValue(it).index }.toSet())
         compose.setContent {

@@ -19,7 +19,7 @@ internal enum class Story(val create: (ImageBitmap) -> LivingScene) {
     Bebop(::BebopMotion),
     Jungle(::JungleMotion),
     Road(::RoadMotion),
-    Wizard(::WizardMotion),
+    Wizard({ WizardMotion() }),
     Chemistry(::ChemistryMotion),
     Sheriff(::SheriffMotion),
     Raven(::RavenMotion),

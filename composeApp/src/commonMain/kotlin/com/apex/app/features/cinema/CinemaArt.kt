@@ -47,7 +47,17 @@ internal fun CollectionMedal(id: Int, modifier: Modifier, light: Float, progress
     CompositionLocalProvider(LocalDensity provides Density(1f)) {
         val frames = imageResource(Res.drawable.cinema_medal_ranks)
         val bitmap = resource?.let { imageResource(it) }
-        val illustration = remember(art) { art?.illustration?.invoke() }
+        val illustration = remember(art, inspection == null) {
+            if (inspection == null && storyFor(art) == Story.Wizard) WizardMotion()
+            else art?.illustration?.invoke()
+        }
+        val shelfFossil = if (inspection == null && bitmap != null && storyFor(art) == Story.Fossil) {
+            remember(bitmap) {
+                val cell = bitmap.width / 4
+                val pad = (cell * .02f).toInt()
+                fossilPrint(bitmap, IntOffset(cell + pad, pad), cell - 2 * pad)
+            }
+        } else null
         val scene = if (inspection != null && bitmap != null) remember(id, bitmap) {
             livingScene(id, bitmap, art)
         } else null
@@ -68,6 +78,9 @@ internal fun CollectionMedal(id: Int, modifier: Modifier, light: Float, progress
                             translate(edge.toFloat(), edge.toFloat())
                             scale(factor, factor, Offset.Zero)
                         }) { illustration.paint(this, inspection?.value ?: 0f) }
+                    } else if (shelfFossil != null) {
+                        drawImage(shelfFossil, dstOffset = IntOffset(edge, edge),
+                            dstSize = IntSize(diameter, diameter), filterQuality = FilterQuality.Medium)
                     } else if (bitmap != null) {
                         val columns = if (art == null || art.sheet == Res.drawable.cinema_supernatural) 1 else 4
                         val index = art?.index ?: 0
@@ -75,8 +88,9 @@ internal fun CollectionMedal(id: Int, modifier: Modifier, light: Float, progress
                         val pad = (cell * .02f).toInt()
                         val crop = cell.toInt() - pad * 2
 
-                        drawImage(bitmap, IntOffset((index % columns * cell).toInt() + pad,
-                            (index / columns * cell).toInt() + pad), IntSize(crop, crop),
+                        val origin = IntOffset((index % columns * cell).toInt() + pad,
+                            (index / columns * cell).toInt() + pad)
+                        drawImage(bitmap, origin, IntSize(crop, crop),
                             IntOffset(edge, edge), IntSize(diameter, diameter),
                             filterQuality = FilterQuality.Medium)
                         if (scene != null && inspection != null) {
@@ -84,7 +98,9 @@ internal fun CollectionMedal(id: Int, modifier: Modifier, light: Float, progress
                             withTransform({
                                 translate(edge.toFloat(), edge.toFloat())
                                 scale(factor, factor, Offset.Zero)
-                            }) { scene.paint(this, inspection.value) }
+                            }) {
+                                scene.paint(this, inspection.value)
+                            }
                         }
                     }
                 }
@@ -121,4 +137,3 @@ internal fun FilmSculpture(goal: Int, earned: Boolean, modifier: Modifier) {
     }
     }
 }
-

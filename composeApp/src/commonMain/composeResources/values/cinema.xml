@@ -68,6 +68,8 @@
     <string name="inspect_back">Back</string>
     <string name="inspect_previous">Previous</string>
     <string name="inspect_next">Next</string>
+    <string name="detail_medal_locked">Achievement locked</string>
+    <string name="detail_medal_rank">Achievement · %1$s</string>
     <string name="medal_silver">Silver</string>
     <string name="medal_gold">Gold</string>
     <string name="medal_sapphire">Sapphire</string>
